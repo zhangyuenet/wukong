@@ -1,0 +1,108 @@
+# Copyright 2026 Yue Zhang
+# SPDX-License-Identifier: Apache-2.0
+"""Lining scans up: each scan's heading error is found, about the vehicle's position."""
+
+import math
+
+import numpy as np
+from wukong_perception.register import align_scans, PlaneModel
+
+# A box house: north 12..22, east -6.5..6.5, walls 5.5 m high, a flat roof.
+# 盒子形的房屋：北 12..22、东 -6.5..6.5，墙高 5.5 米，平屋顶。
+N0, N1, E0, E1, TOP = 12.0, 22.0, -6.5, 6.5, 5.5
+
+
+def _surfaces(step=0.1):
+    """Return (points, normals) on the house and the ground round it."""
+    pts, nrm = [], []
+
+    def grid(a, b, da, db):
+        u, v = np.meshgrid(np.arange(0, 1, step / da), np.arange(0, 1, step / db))
+        return a[None] + np.outer(u.ravel(), b[0]) + np.outer(v.ravel(), b[1])
+    for (p0, du, dv, n) in [
+            ((N0, E0, 0), (0, E1 - E0, 0), (0, 0, TOP), (-1, 0, 0)),     # south wall
+            ((N1, E0, 0), (0, E1 - E0, 0), (0, 0, TOP), (1, 0, 0)),      # north wall
+            ((N0, E0, 0), (N1 - N0, 0, 0), (0, 0, TOP), (0, -1, 0)),     # west wall
+            ((N0, E1, 0), (N1 - N0, 0, 0), (0, 0, TOP), (0, 1, 0)),      # east wall
+            ((N0, E0, TOP), (N1 - N0, 0, 0), (0, E1 - E0, 0), (0, 0, 1)),  # roof
+            ((-8.0, -22.0, 0), (40.0, 0, 0), (0, 44.0, 0), (0, 0, 1))]:  # ground
+        du, dv = np.array(du, float), np.array(dv, float)
+        p = grid(np.array(p0, float), (du, dv), np.linalg.norm(du), np.linalg.norm(dv))
+        on_house = (p[:, 0] > N0) & (p[:, 0] < N1) & (p[:, 1] > E0) & (p[:, 1] < E1)
+        if n == (0, 0, 1) and p0[2] == 0:
+            p = p[~on_house]                                     # no ground under the house
+        pts.append(p)
+        nrm.append(np.tile(np.array(n, float), (len(p), 1)))
+    return np.vstack(pts), np.vstack(nrm)
+
+
+def _scan(pts, nrm, at, heading, error_deg, reach=18.0, half_fov_deg=40.0):
+    """Return what a level camera at `at` facing `heading` sees, converted with the heading off."""
+    rel = pts - np.asarray(at)
+    rng = np.linalg.norm(rel, axis=1)
+    bearing = np.arctan2(rel[:, 1], rel[:, 0])
+    off = np.abs((bearing - heading + math.pi) % (2 * math.pi) - math.pi)
+    seen = ((rng < reach) & (off < math.radians(half_fov_deg))
+            & (np.einsum('ij,ij->i', nrm, -rel) > 0)
+            & (np.abs(rel[:, 2]) < rng * math.tan(math.radians(29))))
+    p = pts[seen]
+    e = math.radians(error_deg)
+    cs, sn = math.cos(e), math.sin(e)
+    r = p[:, :2] - np.asarray(at[:2])
+    out = p.copy()
+    out[:, 0] = at[0] + cs * r[:, 0] - sn * r[:, 1]
+    out[:, 1] = at[1] + sn * r[:, 0] + cs * r[:, 1]
+    return out
+
+
+def _ring(errors, alt=7.0, radius=14.0):
+    centre = ((N0 + N1) / 2, (E0 + E1) / 2)
+    stations, clouds = [], []
+    pts, nrm = _surfaces()
+    for k, err in enumerate(errors):
+        a = 2 * math.pi * k / len(errors)
+        at = (centre[0] + radius * math.cos(a), centre[1] + radius * math.sin(a), alt)
+        heading = math.atan2(centre[1] - at[1], centre[0] - at[0])
+        stations.append(at)
+        clouds.append(_scan(pts, nrm, at, heading, err))
+    return stations, clouds
+
+
+def test_each_scans_heading_error_is_found():
+    # As in Gazebo: several degrees off right after takeoff, then a degree or two
+    # either way. 和 Gazebo 中一样：刚起飞时差好几度，之后正负一两度。
+    errors = [-6.0, -1.4, 0.4, 1.5, 0.9, -1.5, -2.3, 0.7]
+    stations, clouds = _ring(errors)
+    out, al = align_scans(clouds, [s[:2] for s in stations])
+    found = np.array(al.headings)
+    assert np.max(np.abs(found + np.array(errors))) < 0.6, found
+    assert all(abs(s[0]) < 0.15 and abs(s[1]) < 0.15 for s in al.shifts)
+    assert min(al.matched) > 0.3
+    # The north wall, seen 6 degrees off from the first station, is back in place:
+    # before, its ends were half a metre out. 第一站偏了 6 度看到的北墙回到原处
+    # （原来两端偏出半米以上）。
+
+    def off(cloud):
+        wall = cloud[(np.abs(cloud[:, 0] - N1) < 1.0) & (cloud[:, 2] > 0.5)
+                     & (cloud[:, 2] < TOP - 0.3)]
+        return np.percentile(np.abs(wall[:, 0] - N1), 95)
+    assert off(clouds[0]) > 0.5 and off(out[0]) < 0.1
+
+
+def test_scans_left_out_or_matching_nothing_stay_as_they_are():
+    stations, clouds = _ring([2.0, -1.0, 1.0, 0.0])
+    far = np.column_stack([np.full(400, 80.0), np.linspace(70.0, 90.0, 400), np.full(400, 3.0)])
+    clouds = clouds + [far, clouds[1].copy()]
+    centres = [s[:2] for s in stations] + [(75.0, 80.0), stations[1][:2]]
+    out, al = align_scans(clouds, centres, survey=[True] * 5 + [False])
+    assert np.array_equal(out[4], far) and al.headings[4] == 0.0     # nothing to match
+    assert np.array_equal(out[5], clouds[5]) and al.headings[5] == 0.0   # not taking part
+
+
+def test_planes_are_found_on_walls_and_roofs_but_not_at_corners():
+    pts, nrm = _surfaces(step=0.1)
+    m = PlaneModel(pts, 0.6)
+    at = m.lookup(np.array([[N0, 0.1, 2.0], [17.1, 0.1, TOP], [N0, E0, 2.0]]))
+    assert at[0] >= 0 and abs(m.normals[at[0]][0]) > 0.99     # the south wall faces north-south
+    assert at[1] >= 0 and abs(m.normals[at[1]][2]) > 0.99     # the roof is level
+    assert at[2] == -1                                         # a corner is no plane

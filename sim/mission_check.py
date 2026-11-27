@@ -44,21 +44,36 @@ from wukong_perception.geometry import depth_rays, depth_to_points  # noqa: E402
 class RayCastDepth:
     """Stands in for DepthCamera: renders the generated world instead of reading ROS."""
 
-    def __init__(self, tris: np.ndarray, drift: float = 0.0, seed: int = 0) -> None:
+    def __init__(self, tris: np.ndarray, drift: float = 0.0, seed: int = 0,
+                 heading_drift: float = 0.0) -> None:
         self.tris = tris
         self.clouds, self.labels, self.poses = [], [], []
-        # Position-estimate error, a random walk like GPS noise: the image is
-        # rendered from the true pose, converted with the estimated one.
-        # 模拟位置估计漂移：用真实位姿渲染，用带误差的位姿转换。
+        # Pose-estimate error, a random walk from scan to scan: the image is
+        # rendered from the true pose, converted with the estimated one. drift
+        # (m) is the position's, like GPS noise; heading_drift (deg) the
+        # heading's, which in Gazebo is the larger: it starts that far off, as
+        # PX4's did just after takeoff (-6 deg), then wanders within it.
+        # 模拟位姿估计误差，逐次扫描随机游走：用真实位姿渲染，用带误差的位姿转换。drift
+        # 是位置误差（米，类似 GPS 噪声）；heading_drift 是航向误差（度），Gazebo 中它是
+        # 主要的：一开始就偏这么多（PX4 刚起飞时偏 -6 度），之后在这个范围内游走。
         self.drift = drift
+        self.heading_drift = math.radians(heading_drift)
         self.rng = np.random.default_rng(seed)
         self.err = np.zeros(3)
-        # The frames the voxel map has not taken yet, in order: the scans and,
-        # with flight_step, frames along each leg (stride 8); each (camera,
-        # ends, hit, free). 体素地图还没取走的深度帧，按顺序：扫描，以及设了 flight_step
-        # 时沿每段航线每隔这么远取的一帧；每帧为（相机, 终点, 击中, 能否计为空）。
+        self.herr = -self.heading_drift
+        # The frames the voxel map has not taken yet, in order: the scans and
+        # frames along each leg, every flight_step metres (stride 8; 0 for
+        # none), as DepthCamera takes them in flight; each (camera, ends, hit,
+        # free). 体素地图还没取走的深度帧，按顺序：扫描，以及沿每段航线每隔 flight_step
+        # 米取的一帧（为 0 时不取），和 DepthCamera 在飞行中一样；每帧为（相机, 终点,
+        # 击中, 能否计为空）。
         self._map: List[tuple] = []
-        self.flight_step = 0.0
+        self.flight_step = 1.0
+
+    def _estimate(self, pose: Sequence[float]) -> Tuple[float, ...]:
+        """Return the pose as the vehicle estimates it, with the errors of the moment."""
+        return (pose[0] + self.err[0], pose[1] + self.err[1], pose[2] + self.err[2],
+                pose[3] + self.herr) + tuple(pose[4:])
 
     def capture(self, label: str, pose: Sequence[float], done: Callable[[bool], None]) -> None:
         depth = raycast.render_depth(self.tris, pose, stride=4)
@@ -66,14 +81,18 @@ class RayCastDepth:
             self.err = np.clip(self.err + self.rng.normal(0, self.drift / 3, 3),
                                -self.drift, self.drift)
             self.err[2] *= 0.5
-        est = (pose[0] + self.err[0], pose[1] + self.err[1], pose[2] + self.err[2]) + \
-            tuple(pose[3:])
+        if self.heading_drift:
+            self.herr = float(np.clip(self.herr + self.rng.normal(0, self.heading_drift / 3),
+                                      -self.heading_drift, self.heading_drift))
+        est = self._estimate(pose)
         self.clouds.append(depth_to_points(depth, K, est, stride=4))
         self.rays = getattr(self, 'rays', []) + [depth_rays(depth, K, est, stride=4)]
         self._map.append((*self.rays[-1], True))
-        self.errors = getattr(self, 'errors', []) + [tuple(self.err)]
+        self.errors = getattr(self, 'errors', []) + [(*self.err, math.degrees(self.herr))]
         self.labels.append(label)
-        self.poses.append(tuple(pose) + (0.0,) * (6 - len(pose)))
+        # The pose it was converted with, as DepthCamera keeps it. 和 DepthCamera 一样，
+        # 记下转换时用的位姿。
+        self.poses.append(tuple(est) + (0.0,) * (6 - len(est)))
         done(True)
 
     def in_flight(self, a: Sequence[float], b: Sequence[float], heading: float) -> None:
@@ -84,7 +103,7 @@ class RayCastDepth:
         for k in range(1, n + 1):
             p = [a[i] + (b[i] - a[i]) * k * self.flight_step / math.dist(a, b) for i in range(3)]
             depth = raycast.render_depth(self.tris, (*p, heading), stride=8)
-            est = (p[0] + self.err[0], p[1] + self.err[1], p[2] + self.err[2], heading)
+            est = self._estimate((*p, heading))
             self._map.append((*depth_rays(depth, K, est, stride=8), True))
 
     def take_frames(self) -> List[tuple]:
@@ -219,8 +238,8 @@ def task_ground(task: HouseTask) -> float:
     return getattr(task, '_ground', 0.0)
 
 
-def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool = False,
-          classify: bool = True, seen_free: bool = False) -> bool:
+def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool = True,
+          classify: bool = True, fly_unseen: bool = False, heading_drift: float = 0.0) -> bool:
     gen = os.path.join(HERE, 'generated', name)
     truth = json.load(open(os.path.join(gen, 'truth.json')))
     world = load_world(os.path.join(gen, 'map.yaml'))
@@ -233,16 +252,15 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     task = HouseTask(world, GutterRequest('all gutters', house, []), start, out,
                      FakeJudge(), 'check all gutters', log=lambda m: print('  ', m),
                      facing=math.radians(truth.get('takeoff_facing_deg', 0.0)))
-    task.depth = RayCastDepth(tris, drift)
+    task.depth = RayCastDepth(tris, drift, heading_drift=heading_drift)
     if classify:
         task.classifier = TruthClassifier(truth)
     task.register = register
-    if seen_free:
-        # Class A: only through space seen free, with frames mapped in flight.
-        # A 级：只飞确认为空的空间，飞行中的深度帧也加入地图。
+    if fly_unseen:
+        # As M3 did: space not seen counts as free outside the house.
+        # 按 M3 的方式：房屋以外没看到的空间算作空。
         import dataclasses
-        task.survey = dataclasses.replace(task.survey, seen_free_only=True)
-        task.depth.flight_step = 1.0
+        task.survey = dataclasses.replace(task.survey, seen_free_only=False)
     plan = task.plan()
     print(f'== {name}')
     t0 = time.time()
@@ -280,16 +298,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--drift', type=float, default=0.0,
                     help='position-estimate error in m (random walk, like GPS noise)')
-    ap.add_argument('--register', action='store_true',
-                    help='align scans to each other before merging (experimental, off in flight)')
-    ap.add_argument('--seen-free', action='store_true',
-                    help='fly only through space seen free, mapping frames in flight (M4 class A)')
+    ap.add_argument('--heading-drift', type=float, default=0.0,
+                    help='heading-estimate error in degrees (starts that far off, then a '
+                         'random walk within it, as in Gazebo)')
+    ap.add_argument('--no-register', action='store_true',
+                    help='do not line the survey scans up before measuring the eaves')
+    ap.add_argument('--fly-unseen', action='store_true',
+                    help='plan as M3 did, space not seen counting as free outside the house '
+                         '(by default only through space seen free, M4 class A)')
     ap.add_argument('--no-classify', action='store_true',
                     help='skip the house-type judgement (the drone must then refuse to inspect)')
     args = ap.parse_args(argv)
     # Every scenario is checked, also after one fails. 一个场景失败后其余的照样检查。
-    results = [check(n, args.verbose, args.drift, args.register, not args.no_classify,
-                     args.seen_free)
+    results = [check(n, args.verbose, args.drift, not args.no_register, not args.no_classify,
+                     args.fly_unseen, args.heading_drift)
                for n in args.scenarios]
     return 0 if all(results) else 1
 

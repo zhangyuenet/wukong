@@ -23,3 +23,9 @@ def test_house_judgement_is_added():
     text = understood_with_house('Check all gutters.', SimpleNamespace(house=c))
     assert text.startswith('Check all gutters. House: detached, 2 storey(s)')
     assert text.endswith('a garage on the left')
+
+
+def test_a_house_judged_with_low_confidence_is_flagged_in_the_report():
+    c = Classification('detached', 1, 'none', None, None, 'low', 'a plain gable end', 'model')
+    text = understood_with_house('Check all gutters.', SimpleNamespace(house=c))
+    assert '(model, low confidence)' in text and 'Unsure what kind of house' in text

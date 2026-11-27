@@ -117,8 +117,10 @@ def _parse_args(argv):
     p.add_argument('--out', default=None, help='output directory for photos and report')
     p.add_argument('--judge-timeout', type=float, default=120.0,
                    help='seconds to wait for photo judgements after landing')
-    p.add_argument('--seen-free', action='store_true',
-                   help='fly the survey and photos only through space seen free (M4 class A)')
+    p.add_argument('--fly-unseen', action='store_true',
+                   help='plan as M3 did, space not seen counting as free outside the house '
+                        '(not safe; for comparison). By default the survey and photos fly '
+                        'only through space seen free (M4 class A)')
     p.add_argument('--depth-clock', default=PX4_CLOCK, choices=CLOCKS,
                    help=f'clock the depth images are stamped with: {PX4_CLOCK} for Gazebo '
                         f'(the simulation clock PX4 runs on), {COMPANION_CLOCK} for a real '
@@ -172,9 +174,9 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
         task = HouseTask(world, request, start, out_dir, judge, args.instruction, log=say,
                          facing=facing)
         task.depth_clock = args.depth_clock
-        if args.seen_free:
-            task.survey = dataclasses.replace(task.survey, seen_free_only=True)
-            say('[run_task] flying only through space seen free')
+        if args.fly_unseen:
+            task.survey = dataclasses.replace(task.survey, seen_free_only=False)
+            say('[run_task] planning as M3 did: space not seen counts as free outside the house')
         if not args.offline:       # judge the kind of house from a photo 根据照片判断房屋类型
             task.classifier = ClaudeClassifier(args.model)
         else:                      # sim only: the scenario's truth stands in for Claude
@@ -268,9 +270,13 @@ def understood_with_house(understood: str, task: HouseTask) -> str:
     写报告时因此崩溃过）。
     """
     house = getattr(task, 'house', None)
-    if isinstance(house, Classification):
-        return f'{understood} House: {house.describe()}. {house.notes}'
-    return understood
+    if not isinstance(house, Classification):
+        return understood
+    text = f'{understood} House: {house.describe()}. {house.notes}'
+    if house.confidence == 'low':
+        text += (' Unsure what kind of house this is: inspected as judged, so check '
+                 'that it is the right home before relying on the result.')
+    return text
 
 
 def main(argv: Optional[List[str]] = None) -> int:

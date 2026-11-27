@@ -168,7 +168,6 @@ def _row_answer(unit=((11.0, -3.25), (11.0, 3.25)), confidence='high', end_unit=
 @pytest.mark.parametrize('answer, error, why', [
     (None, RuntimeError('network down'), 'could not judge'),
     (_row_answer(unit=None), None, 'begins and ends'),
-    (_row_answer(confidence='low'), None, 'unsure'),
     (_row_answer(unit=((11.0, 6.0), (11.0, 12.0))), None, 'not the one the drone looked at'),
 ])
 def test_unsure_house_is_not_inspected(answer, error, why):
@@ -185,6 +184,18 @@ def test_unsure_house_is_not_inspected(answer, error, why):
 def test_clear_row_answer_goes_on_with_the_survey():
     t = _classified(_row_answer())
     assert t._classify() is None and t.is_row
+
+
+def test_an_answer_with_low_confidence_is_still_used():
+    # Regression: in Gazebo a plain gable end was judged right (detached, one
+    # storey) but with low confidence, and nothing was inspected. The report
+    # says how sure it was. 回归测试：Gazebo 中没有门窗的山墙被判断对了，但把握不大，
+    # 于是什么都没检查。报告里写明判断的把握。
+    from wukong_mission.classify import Classification
+    t = _classified(Classification('detached', 1, 'none', None, None, 'low', 'test', 'model'))
+    assert t._classify() is None and not t.is_row and t.house.confidence == 'low'
+    t = _classified(_row_answer(confidence='low'))
+    assert t._classify() is None and t.is_row     # the home read still has to be the one seen
 
 
 def test_party_walls_are_carried_square_to_each_eave():

@@ -40,7 +40,7 @@ from wukong_flight.skills import (Decide, GoTo, HeightField, Limits, ReturnHome,
 from wukong_perception.geometry import DEPTH_RANGE, Eave, merge
 from wukong_perception.heightmap import (building_rectangle, buildings, eave_lines, edge_cells,
                                          FreeSpace, ground_height, HeightMap, Rectangle)
-from wukong_perception.register import merge_registered, register_scans
+from wukong_perception.register import align_scans, Alignment
 from wukong_perception.voxels import Column, VoxelMap
 
 from .explore import (back_along, ExploreConfig, legs_facing_ahead, reach, sloped, Stop,
@@ -89,11 +89,14 @@ class SurveyConfig:
     open_column_radius: float = 3.5
     # M4 class A (docs/OBSTACLE_AVOIDANCE.md, L2): fly only where the voxel map
     # has seen the way free; where it has not, fly the part seen free, look
-    # along the rest and decide again, or skip that stop. Off until depth frames
-    # are also mapped in flight: from a hover a level camera cannot see a climb.
+    # along the rest and decide again, or skip that stop. It needs depth frames
+    # mapped in flight too: from a hover a level camera cannot see a climb.
+    # False plans as M3 did, space not seen counting as free outside the house:
+    # for comparison only (run_task --fly-unseen).
     # M4 A 级：只飞体素地图确认为空的路线；没确认的部分先飞已确认的一段，看一眼再决定，
-    # 或者跳过这一站。在飞行中的深度帧也加入地图之前不打开：悬停时水平相机看不到爬升段。
-    seen_free_only: bool = False
+    # 或者跳过这一站。飞行中的深度帧也要加入地图：悬停时水平相机看不到爬升段。
+    # False 时按 M3 的方式规划，房屋以外没看到的空间算作空，只用于对比。
+    seen_free_only: bool = True
     min_building_height: float = 2.5    # m; lower things (cars, fences) are not houses
     min_building_area: float = 20.0     # m^2
     low_offset: float = 7.0             # m out from the outline, low ring
@@ -244,10 +247,14 @@ class HouseTask(GutterTask):
         self.facing = facing
         self.advances = 0              # discovery steps taken towards the house
         self.survey = survey
-        # Aligning scans to each other (register.py) made things worse on real
-        # Gazebo data; off until better localisation (M4). 扫描配准在 Gazebo 数据上
-        # 反而更差，等 M4 有更好的定位后再用。
-        self.register = False
+        # Line the survey scans up with each other before measuring the eaves
+        # (register.align_scans): PX4's heading is off by up to several degrees,
+        # differently from scan to scan, and an eave seen from two stations came
+        # out in two places. 测量屋檐之前先把测绘扫描相互对齐：PX4 的航向误差可达数度，
+        # 每次扫描都不一样，同一条屋檐从两个站点看会落在两个位置。
+        self.register = True
+        self.alignment: Optional[Alignment] = None
+        self._aligned: Optional[Tuple[int, list]] = None   # (scans seen, scans lined up)
         self.rect: Optional[Rectangle] = None          # what the survey goes round
         self.full_rect: Optional[Rectangle] = None     # the whole building seen so far
         # Progress round the building is measured about this point, fixed after
@@ -327,23 +334,53 @@ class HouseTask(GutterTask):
         """
         if not self.depth:
             return None
-        merged = merge_registered if self.register else merge
         clouds = list(self.depth.clouds)
         ground = None
         if survey_only:
-            labels = list(getattr(self.depth, 'labels', []))
-            # Scans along the way look past the house, not at it. 沿途的扫描不是对着房屋。
-            kept = [c for c, lab in zip(clouds, labels)
-                    if not str(lab).startswith((LOOK_AROUND, LOOK_AHEAD, WAY_CHECK))]
+            survey = self._survey_scans()
+            if self.register:
+                clouds = self._lined_up()
+            kept = [c for c, s in zip(clouds, survey) if s]
             if len(kept) >= 4:
-                everything = merged(clouds)
+                everything = merge(clouds)
                 if everything is not None:
                     ground = ground_height(everything[:, 2])
                 clouds = kept
-        pts = merged(clouds)
+        pts = merge(clouds)
         if pts is None:
             return None
         return HeightMap.from_points(pts, res=0.2, ground_level=ground)
+
+    def _survey_scans(self) -> List[bool]:
+        """Return, per scan, whether it looked at the house (not on the way, nor around)."""
+        labels = list(getattr(self.depth, 'labels', []))
+        labels += [''] * (len(self.depth.clouds) - len(labels))
+        # Scans along the way look past the house, not at it. 沿途的扫描不是对着房屋。
+        return [not str(lab).startswith((LOOK_AROUND, LOOK_AHEAD, WAY_CHECK))
+                for lab in labels]
+
+    def _lined_up(self) -> list:
+        """
+        Return the scans with the survey scans lined up with each other.
+
+        Each is turned about where the vehicle was (register.align_scans); made
+        once for the scans there are, a few seconds for a survey of 30.
+        每次扫描绕当时飞机的位置旋转对齐；对已有的扫描只算一次，30 次扫描约需几秒。
+        """
+        clouds = list(self.depth.clouds)
+        if self._aligned is not None and self._aligned[0] == len(clouds):
+            return self._aligned[1]
+        poses = list(getattr(self.depth, 'poses', []))
+        if len(poses) != len(clouds):         # no pose to turn each about: as they are
+            return clouds
+        out, self.alignment = align_scans(clouds, [p[:2] for p in poses],
+                                          survey=self._survey_scans())
+        self._aligned = (len(clouds), out)
+        moved = [h for h, m in zip(self.alignment.headings, self.alignment.matched) if m > 0]
+        if moved:
+            self.log(f'[house] {len(moved)} scan(s) lined up: heading corrected by '
+                     f'{min(moved):+.1f}..{max(moved):+.1f} deg')
+        return out
 
     def on_decide(self, label: str, pose: Sequence[float]
                   ) -> Tuple[Optional[list], Optional[Limits], str]:
@@ -847,8 +884,15 @@ class HouseTask(GutterTask):
         where the home to inspect begins and ends) the drone would inspect the
         neighbours' gutters: a row taken for one long house, or a guessed
         stretch of it. Then it flies home without inspecting anything.
+        An answer the model gives with low confidence is still used: a plain
+        house (in Gazebo, a gable end without doors or windows) was judged
+        right but with low confidence, and so not inspected. The report says
+        how sure the judgement was (run_task.understood_with_house); in a row
+        the close-ups still check where the home ends.
         不确定时不检查：不知道房屋类型、或联排中目标户的户界时，可能把联排当成一栋长房子，
-        或按猜测的范围检查到邻居家的水槽。这时直接返航，什么都不检查。
+        或按猜测的范围检查到邻居家的水槽。这时直接返航，什么都不检查。模型把握不大的
+        回答仍然采用：Gazebo 中没有门窗的山墙被判断对了，但把握不大，于是没有检查。
+        报告里写明判断的把握；联排中近照照样核对户界。
         """
         from .classify import front_of
         if self.overview is None or self.full_rect is None:
@@ -869,7 +913,8 @@ class HouseTask(GutterTask):
         if c.kind == 'not_a_house':
             return 'the nearest building does not look like a house'
         if c.confidence == 'low':
-            return 'unsure what kind of house this is'
+            self.log('[house] judged with low confidence: inspecting it as judged; '
+                     'the report says so')
         self.is_row = c.kind == 'townhouse_row'
         if not self.is_row:
             return None
@@ -1155,16 +1200,19 @@ class HouseTask(GutterTask):
         hm = self._heightmap(survey_only=True)
         if hm is None:
             return None, None, 'no depth scans'
-        aligned, reg = (register_scans(self.depth.clouds) if self.register
-                        else (self.depth.clouds, None))
+        aligned = self._lined_up() if self.register else list(self.depth.clouds)
         np.save(os.path.join(self.out_dir, 'survey_points.npy'),
                 np.vstack(aligned).astype(np.float32))
+        reg = self.alignment if self.register else None
         with open(os.path.join(self.out_dir, 'registration.json'), 'w', encoding='utf-8') as f:
             json.dump({'labels': list(getattr(self.depth, 'labels', [])),
-                       'shifts': reg.shifts if reg else [], 'scores': reg.scores if reg else []},
-                      f, indent=1)
-        # Every scan on its own, with the pose it was converted with, for checking
-        # how well scans line up. 每次扫描单独保存，连同转换时用的位姿，便于检查对齐。
+                       'headings_deg': reg.headings if reg else [],
+                       'shifts': reg.shifts if reg else [],
+                       'matched': reg.matched if reg else []}, f, indent=1)
+        # Every scan on its own, as converted (before lining up), with the pose it
+        # was converted with: sim/scan_replay.py measures the eaves again from
+        # these. 每次扫描单独保存（对齐之前），连同转换时用的位姿，
+        # sim/scan_replay.py 用它们重新测量屋檐。
         np.savez_compressed(
             os.path.join(self.out_dir, 'scans.npz'),
             **{f'scan{k:02d}': c.astype(np.float32) for k, c in enumerate(self.depth.clouds)},

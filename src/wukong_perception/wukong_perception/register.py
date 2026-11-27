@@ -3,31 +3,42 @@
 """
 Line scans up with each other before merging them.
 
-Each scan is converted with the vehicle's position estimate at that moment.
-GPS noise makes that estimate wander by tens of centimetres in simulation (and
-metres on a real drone), so scans of the same wall land in different places;
-merged, they widen every roof edge and make false steps. Here each scan is
-shifted onto what the earlier scans built (point-to-plane ICP, translation
-only): ground and roofs pin the height and the roof-slope directions, walls
-the horizontal position.
-每次扫描用当时的位置估计转换，而位置估计会随 GPS 噪声漂移。这里用点到平面的
-ICP（只求平移）把每次扫描对齐到之前已对齐的扫描：地面和屋顶约束高度和坡面方向，
-墙面约束水平位置。
+Each scan is converted with the vehicle's pose estimate at that moment. In
+Gazebo the position is good to about 0.1 m, but the heading is off by up to
+several degrees, differently from one scan to the next (fitted against the
+true world: -6 deg just after takeoff, then within about 2.5 deg either way):
+at 15 m, 3 deg moves a wall 0.8 m sideways. Merged, such scans widen every
+roof edge, bend eaves and make false ones. So each scan is turned about where
+the vehicle was and shifted only a little, onto the planes (walls, roofs,
+ground) of all the others (point to plane). Turned scans of the same wall
+from two places agree only when each is turned by its own error, so, with the
+positions trusted, the errors themselves are found, not only how they differ.
+每次扫描用当时的位姿估计转换。Gazebo 中位置估计误差约 0.1 米，但航向误差可达数度，
+而且每次扫描都不一样（按真实几何拟合：刚起飞时 -6 度，之后在正负约 2.5 度以内）：
+15 米外 3 度就把墙横向推开 0.8 米。这样的扫描合并后屋檐变宽、变弯，还会多出假屋檐。
+所以每次扫描绕当时飞机的位置旋转，只允许很小的平移，对齐到其余所有扫描的平面上
+（墙、屋顶、地面；点到平面）。从两个位置看同一面墙，只有各自按自己的误差旋转时才能
+重合，所以在位置可信的前提下，求出的是误差本身，而不只是它们之间的差。
 
-Translation only: heading errors are small (well under a degree) next to
-position errors. 只做平移：朝向误差远小于位置误差。
+An earlier version only shifted each scan, taking the heading errors for
+small next to the position errors; it was worse than not lining up at all.
+早先的版本只平移、认为航向误差远小于位置误差，结果比不对齐还差。
 """
 
 from dataclasses import dataclass
+import math
 from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
 
 @dataclass
-class Registration:
-    shifts: List[Tuple[float, float, float]]   # (north, east, up) applied to each scan, m
-    scores: List[float]                        # fraction of points that matched a plane
+class Alignment:
+    """Per scan: the heading correction (deg) about its centre, the shift after it, the match."""
+
+    headings: List[float]
+    shifts: List[Tuple[float, float, float]]   # (north, east, up), m
+    matched: List[float]                       # fraction of points on the others' planes
 
 
 def _voxel_keys(p: np.ndarray, res: float) -> np.ndarray:
@@ -46,30 +57,24 @@ def _downsample(p: np.ndarray, res: float) -> np.ndarray:
 
 
 class PlaneModel:
-    """Per voxel of the reference cloud: centre and plane normal (where it is planar)."""
+    """Per voxel of a cloud: centre and plane normal, where the points there lie on a plane."""
 
     def __init__(self, p: np.ndarray, res: float, min_points: int = 6) -> None:
+        self.res = res
         keys = _voxel_keys(p, res)
         order = np.argsort(keys)
-        k, start = np.unique(keys[order], return_index=True)
-        counts = np.diff(np.append(start, len(order)))
-        keep_keys, centres, normals = [], [], []
+        k, start, counts = np.unique(keys[order], return_index=True, return_counts=True)
         ps = p[order]
-        for key, s, n in zip(k, start, counts):
-            if n < min_points:
-                continue
-            q = ps[s:s + n]
-            c = q.mean(0)
-            w, v = np.linalg.eigh(np.cov((q - c).T))
-            if w[0] > 0.2 * w[1]:          # not planar enough (a corner, clutter)
-                continue
-            keep_keys.append(key)
-            centres.append(c)
-            normals.append(v[:, 0])
-        self.keys = np.array(keep_keys, dtype=np.int64)
-        self.centres = np.array(centres).reshape(-1, 3)
-        self.normals = np.array(normals).reshape(-1, 3)
-        self.res = res
+        many = counts >= min_points
+        mean = np.add.reduceat(ps, start, axis=0) / counts[:, None]
+        outer = (np.add.reduceat(ps[:, :, None] * ps[:, None, :], start, axis=0)
+                 / counts[:, None, None])
+        cov = (outer - mean[:, :, None] * mean[:, None, :])[many]
+        w, v = np.linalg.eigh(cov) if len(cov) else (np.zeros((0, 3)), np.zeros((0, 3, 3)))
+        planar = w[:, 0] <= 0.2 * w[:, 1]          # not a corner, nor clutter
+        self.keys = k[many][planar]
+        self.centres = mean[many][planar]
+        self.normals = v[planar][:, :, 0]
 
     def lookup(self, p: np.ndarray) -> np.ndarray:
         """Return the index of the plane in each point's voxel, or -1."""
@@ -80,82 +85,140 @@ class PlaneModel:
         return np.where(self.keys[i] == keys, i, -1)
 
 
-def align(src: np.ndarray, model: PlaneModel, reach: float = 1.0, iterations: int = 8,
-          damping: float = 20.0, max_residual: float = 0.5) -> Tuple[np.ndarray, float]:
-    """
-    Find the translation that moves src onto the model's planes (point to plane).
+def _turn(p: np.ndarray, centre: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Turn p by x[0] rad about centre (north, east), then shift by x[1:]."""
+    cs, sn = np.cos(x[0]), np.sin(x[0])
+    rel = p[:, :2] - centre
+    return np.column_stack([centre[0] + cs * rel[:, 0] - sn * rel[:, 1] + x[1],
+                            centre[1] + sn * rel[:, 0] + cs * rel[:, 1] + x[2],
+                            p[:, 2] + x[3]])
 
-    Directions the planes do not pin down (along a single wall) are held near
-    zero by damping. Returns (shift, fraction of points matched).
-    约束不足的方向（例如沿着唯一一面墙）由阻尼项保持在零附近。
+
+def _residuals(q: np.ndarray, model: PlaneModel, gate: float):
+    idx = model.lookup(q)
+    ok = np.nonzero(idx >= 0)[0]
+    n = model.normals[idx[ok]]
+    r = np.einsum('ij,ij->i', n, q[ok] - model.centres[idx[ok]])
+    good = np.abs(r) < gate
+    return ok[good], n[good], r[good]
+
+
+# Prior on each correction (heading rad, north, east, up), in the units of the
+# mean squared residual: the heading is free to move several degrees, the
+# position little. 每个修正量的先验（航向弧度、北、东、上）：航向可以变动数度，位置很少。
+PRIOR = np.array([0.005, 0.05, 0.05, 0.005])
+LIMITS = np.array([math.radians(10.0), 0.6, 0.6, 1.0])
+
+
+def align_one(src: np.ndarray, centre: Sequence[float], model: PlaneModel,
+              x: Optional[np.ndarray] = None, iterations: int = 10
+              ) -> Tuple[np.ndarray, float]:
     """
-    t = np.zeros(3)
+    Find the heading correction and shift (point to plane) that put src on model's planes.
+
+    x is (heading rad, north, east, up), turned about centre (north, east).
+    Returns (x, fraction of points matched).
+    求把 src 放到模型平面上的航向修正（绕 centre 旋转）和平移。
+    """
+    c = np.asarray(centre[:2], float)
+    x = np.zeros(4) if x is None else np.array(x, float)
+    gate = min(0.5, model.res)
     frac = 0.0
     for _ in range(iterations):
-        q = src + t
-        idx = model.lookup(q)
-        ok = idx >= 0
-        if ok.sum() < 30:
-            return np.zeros(3), 0.0
-        n = model.normals[idx[ok]]
-        r = np.einsum('ij,ij->i', n, q[ok] - model.centres[idx[ok]])
-        good = np.abs(r) < max_residual
-        if good.sum() < 30:
-            return np.zeros(3), 0.0
-        a, b = n[good], -r[good]
-        step = np.linalg.solve(a.T @ a + damping * np.eye(3), a.T @ b)
-        t = np.clip(t + step, -reach, reach)
-        frac = good.sum() / len(src)
-        if np.linalg.norm(step) < 0.005:
+        q = _turn(src, c, x)
+        i, n, r = _residuals(q, model, gate)
+        if len(i) < 30:
+            return x, 0.0
+        rel = q[i, :2] - c
+        j = np.column_stack([n[:, 0] * -rel[:, 1] + n[:, 1] * rel[:, 0], n])
+        a = j.T @ j / len(i) + np.diag(PRIOR)
+        b = j.T @ r / len(i) + PRIOR * x
+        step = -np.linalg.solve(a, b)
+        x = np.clip(x + step, -LIMITS, LIMITS)
+        frac = len(i) / len(src)
+        if abs(step[0]) < 2e-4 and np.linalg.norm(step[1:]) < 0.005:
             break
-    return t, float(frac)
+    return x, frac
 
 
-def register_scans(clouds: Sequence[np.ndarray], voxel: float = 0.3, min_match: float = 0.15,
-                   coarse: Tuple[float, ...] = (1.0, 0.6)
-                   ) -> Tuple[List[np.ndarray], Registration]:
+def _search_heading(src: np.ndarray, centre: np.ndarray, model: PlaneModel, x: np.ndarray,
+                    span_deg: float = 8.0, step_deg: float = 1.0, gate: float = 0.15
+                    ) -> np.ndarray:
     """
-    Shift every scan onto the ones before it; return the shifted scans.
+    Return x with the heading (of span_deg either side) that puts most points on walls.
 
-    Scans that match too little stay where they are. Finally every shift is
-    offset by the median shift, so the merged map stays in the frame the
-    vehicle is flying in rather than in the first scan's.
-    依次把每次扫描对齐到之前已对齐的扫描；匹配太少的不动。最后减去平移量的中位数，
-    使合并后的地图仍处在飞机正在使用的坐标系中。
+    Only points on planes that are not level count: the ground and flat roofs
+    match whatever the heading. Ties go to the smaller change.
+    只统计落在非水平面上的点：地面和平屋顶无论航向如何都能匹配。
+    """
+    best, best_n = x, -1.0
+    for d in np.arange(-span_deg, span_deg + 1e-9, step_deg):
+        y = x.copy()
+        y[0] = x[0] + math.radians(d)
+        _, n, _ = _residuals(_turn(src, centre, y), model, gate)
+        score = np.count_nonzero(np.abs(n[:, 2]) < 0.7) - 1e-3 * len(src) * abs(d)
+        if score > best_n:
+            best, best_n = y, score
+    return best
+
+
+def align_scans(clouds: Sequence[np.ndarray], centres: Sequence[Sequence[float]],
+                survey: Optional[Sequence[bool]] = None, sample: int = 2500,
+                passes: int = 4, levels: Tuple[float, ...] = (1.0, 0.6, 0.3),
+                min_match: float = 0.2, seed: int = 0
+                ) -> Tuple[List[np.ndarray], Alignment]:
+    """
+    Turn and shift each scan onto all the others; return the scans so moved.
+
+    centres are the vehicle's (north, east) at each scan, about which a
+    heading error turns it. survey marks the scans that take part (default:
+    all); the others, and scans with less than min_match of their points on
+    the others' coarsest planes (they hardly overlap), stay as they are. A few
+    passes over all scans in turn, each onto the others as they are by then,
+    coarse planes to fine. The first pass leaves out the finest planes: until
+    the others are lined up, few points meet them (in Gazebo, with headings
+    4 deg off, none of row_end's scans did, and none was ever moved).
+    把每次扫描旋转、平移到其余所有扫描上；centres 为每次扫描时飞机的位置（航向误差
+    绕它旋转）。只有 survey 标记的扫描参与；落在其余扫描最粗一级平面上的点少于
+    min_match 的（几乎不重叠）不动。依次对齐每次扫描，重复几轮，平面由粗到细。第一轮
+    不用最细一级：其余扫描还没对齐时，能对上的点很少（Gazebo 中航向偏 4 度时，row_end
+    没有一次扫描对上，于是一次也没动）。
     """
     clouds = [np.asarray(c, dtype=np.float64) for c in clouds]
-    shifts, scores = [], []
-    ref: List[np.ndarray] = []
-    for c in clouds:
-        if not len(c):
-            shifts.append(np.zeros(3))
-            scores.append(0.0)
+    n = len(clouds)
+    take = [True] * n if survey is None else list(survey)
+    rng = np.random.default_rng(seed)
+    dense, small = [], []          # what the others are matched to; what is moved
+    for c, t in zip(clouds, take):
+        if not t or len(c) < 50:
+            dense.append(None)
+            small.append(None)
             continue
-        small = _downsample(c, voxel / 2)
-        t, frac = np.zeros(3), 0.0
-        if ref:
-            # Coarse to fine: large voxels catch errors of half a metre (walls,
-            # roofs and ground are still planes at that size), small ones refine.
-            # 由粗到细：大体素能抓住半米的误差，小体素再细调。
-            allref = np.vstack(ref)
-            for res in coarse + (voxel,):
-                step, frac = align(small + t, PlaneModel(allref, res), reach=1.0)
-                t = t + step
-            if frac < min_match:
-                t = np.zeros(3)
-        shifts.append(t)
-        scores.append(frac)
-        ref.append(small + t)
-    med = np.median(np.array(shifts), axis=0) if shifts else np.zeros(3)
-    shifts = [s - med for s in shifts]
-    out = [c + s for c, s in zip(clouds, shifts)]
-    return out, Registration([tuple(round(float(v), 3) for v in s) for s in shifts],
-                             [round(float(v), 3) for v in scores])
-
-
-def merge_registered(clouds: Sequence[np.ndarray]) -> Optional[np.ndarray]:
-    clouds = [c for c in clouds if c is not None and len(c)]
-    if not clouds:
-        return None
-    aligned, _ = register_scans(clouds)
-    return np.vstack(aligned)
+        d = _downsample(c, levels[-1] / 2)
+        dense.append(d)
+        small.append(d[rng.choice(len(d), sample, replace=False)] if len(d) > sample else d)
+    xs = [np.zeros(4) for _ in range(n)]
+    frac = [0.0] * n
+    active = [k for k in range(n) if small[k] is not None]
+    cs = [np.asarray(centres[k][:2], float) for k in range(n)]
+    for p in range(passes):
+        use = levels[:-1] if p == 0 and len(levels) > 1 else levels
+        for k in active:
+            others = [_turn(dense[j], cs[j], xs[j]) for j in active if j != k]
+            if not others:
+                continue
+            ref = np.vstack(others)
+            models = [PlaneModel(ref, res) for res in use]
+            # The heading is searched for until the scan has been moved; then
+            # only refined. 扫描移动过之前粗搜索航向，之后只细调。
+            x = _search_heading(small[k], cs[k], models[-1], xs[k]) if not frac[k] else xs[k]
+            first = None
+            for model in models:
+                x, f = align_one(small[k], cs[k], model, x)
+                first = f if first is None else first
+            if first >= min_match:
+                xs[k], frac[k] = x, first
+    out = [_turn(c, cs[k], xs[k]) if frac[k] else c for k, c in enumerate(clouds)]
+    return out, Alignment([round(math.degrees(x[0]), 2) for x in xs],
+                          [tuple(round(float(v), 3) for v in x[1:]) for x in xs],
+                          [round(f, 3) for f in frac])

@@ -7,7 +7,7 @@
 #   ./scripts/eval_m2.sh                    # every sim/scenarios/*.yaml
 #   ./scripts/eval_m2.sh basic rotated      # just these
 #   OFFLINE=1 ./scripts/eval_m2.sh basic    # no Claude: checks flight and perception only
-#   SEEN_FREE=1 ./scripts/eval_m2.sh        # fly only through space seen free (M4 class A)
+#   FLY_UNSEEN=1 ./scripts/eval_m2.sh       # plan as M3 did (by default only through space seen free)
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:
@@ -33,7 +33,7 @@ else
 fi
 flags=()
 [ -n "${OFFLINE:-}" ] && flags=(--offline)
-[ -n "${SEEN_FREE:-}" ] && flags+=(--seen-free)
+[ -n "${FLY_UNSEEN:-}" ] && flags+=(--fly-unseen)
 
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2
