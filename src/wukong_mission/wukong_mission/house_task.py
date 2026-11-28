@@ -104,10 +104,19 @@ class SurveyConfig:
     seen_free_only: bool = True
     min_building_height: float = 2.5    # m; lower things (cars, fences) are not houses
     min_building_area: float = 20.0     # m^2
+    # Given a rough position, once discovery can move no closer: the part of the
+    # house that must be seen from outside the circle. 给了大概位置、不能再靠近时，
+    # 从圆外至少要看到房屋多大的一部分。
+    min_part_area: float = 8.0          # m^2
     low_offset: float = 7.0             # m out from the outline, low ring
     low_altitude: float = 4.5
     high_offset: float = 10.0           # high ring: far enough to see the near roof edge
     high_above_top: float = 2.5         # m above the building's highest point
+    # The high ring must see the near roof edge, down to this far below the top,
+    # in the depth camera's view (29 deg up and down) and range (_high_ring).
+    # 高圈要在深度相机的视场（上下各 29 度）和有效距离内看到比最高点低这么多的近处屋檐。
+    eave_below_top: float = 3.0         # m
+    depth_half_vfov_deg: float = 29.0
     spacing: float = 9.0                # m between stations along a ring
     min_step_deg: float = 15.0          # each new station at least this far round
     # Townhouse rows: survey only this far either side of the takeoff point's
@@ -170,6 +179,11 @@ def _length(start: Sequence[float], route: Sequence[Sequence[float]]) -> float:
     """Return how far route is from start, through each of its points, in metres."""
     pts = [tuple(start[:3])] + [tuple(p) for p in route]
     return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+
+
+def _in_margin(planner: Planner, p: Sequence[float]) -> bool:
+    """Return whether p is within the margin of any of the planner's no-fly zones."""
+    return any(z.contains(*p[:3]) for z in planner.zones)
 
 
 def _heading_after(legs: Sequence[GoTo], heading: float) -> float:
@@ -421,7 +435,14 @@ class HouseTask(GutterTask):
             step = self._advance(pose)          # may say why it cannot move on
             if step is not None:
                 return step
-            return None, None, self.decide_note
+            if self.hint is not None:
+                # Stopped outside the circle, the depth range may reach only part
+                # of the house, too little for a whole one; the circle surely holds
+                # it. 停在圆外时，有效深度距离可能只够看到房屋的一部分，不到一整栋的
+                # 面积；而圆里一定有这栋房屋。
+                found = self._found(hm, self.survey.min_part_area)
+            if not found:
+                return None, None, self.decide_note
         target = found[0]
         self._update_building(hm, target)
         r = self.rect
@@ -545,7 +566,7 @@ class HouseTask(GutterTask):
             reach = min(reach, edge - self.world.limits.margin - 0.5)
         return reach
 
-    def _found(self, hm: HeightMap) -> list:
+    def _found(self, hm: HeightMap, min_area: Optional[float] = None) -> list:
         """
         Return the buildings that may be the house, the likeliest first.
 
@@ -557,7 +578,7 @@ class HouseTask(GutterTask):
         """
         s = self.survey
         found = buildings(hm, self.start, min_height=s.min_building_height,
-                          min_area=s.min_building_area)
+                          min_area=s.min_building_area if min_area is None else min_area)
         if self.hint is None:
             return [b for b in found if b.distance <= self.world.search_radius]
         c = self.hint.approx_center
@@ -652,6 +673,17 @@ class HouseTask(GutterTask):
         heading = float(pose[3]) if len(pose) > 3 else self.facing
         skills: List[Skill] = []
         flying: List[Tuple[float, float, float]] = []
+        if _in_margin(planner, cur):
+            # Within the margin of something seen only once here (a short depth
+            # range shows things late): back out the way it came first, facing
+            # that way, to the first point clear of it. 到了这里才看到、已在其余量
+            # 以内：先沿来路朝前退出，到第一个不在余量以内的点。
+            back = self._back_out(cur, planner)
+            legs = legs_facing_ahead(cur, heading, back, None, x)
+            skills += legs
+            heading = _heading_after(legs, heading)
+            cur = tuple(back[-1]) if back else cur
+            note = f'{note}; backing out of the margin of what was seen here'
         while self._queue:
             stop = self._queue[0]
             if stop.home:
@@ -673,6 +705,8 @@ class HouseTask(GutterTask):
                 why = 'no way there clear of what has been seen'
             else:
                 part, whole = reach(voxels, cur, route, x)
+                if not whole:
+                    part = self._checked_part(cur, part, planner)
                 too_steep_here = False
                 if not self._legal(cur, route):
                     # Never a leg steeper than class A flies, though seen free
@@ -734,6 +768,54 @@ class HouseTask(GutterTask):
         self.decide_note = note
         home = legs_facing_ahead(cur, heading, self._way_home(cur, planner), None, x)
         return skills + home + [ReturnHome()], self._flight_limits(limits), note
+
+    @staticmethod
+    def _checked_part(cur: Tuple[float, float, float], part: Sequence[Sequence[float]],
+                      planner: Planner, step: float = 0.25) -> List[Tuple[float, float, float]]:
+        """
+        Return part with its end pulled back until its last leg passes the plan check's test.
+
+        Cut where the way stops being seen free, the last leg is part of a leg
+        the planner checked whole; checked at other points along it, it may come
+        within the margin of a corner (row_middle with a 10 m depth range). Every
+        leg a plan gives must pass on its own. 在确认为空的地方截断后，最后一段只是规划器
+        整段检查过的一段的一部分；换了取样点再检查，可能碰到某个转角的余量（10 米量程下的
+        row_middle）。计划里的每一段都必须单独通过检查。
+        """
+        pts = [tuple(p) for p in part]
+        if not pts:
+            return pts
+        a = pts[-2] if len(pts) > 1 else tuple(cur[:3])
+        b = pts[-1]
+        length = math.dist(a, b)
+        s = length
+        while s > 0.1:
+            p = tuple(round(a[i] + (b[i] - a[i]) * s / length, 2) for i in range(3))
+            if planner.segment_free(a, p):
+                return pts[:-1] + [p]
+            s -= step
+        return pts[:-1]
+
+    def _back_out(self, cur: Tuple[float, float, float], planner: Planner
+                  ) -> List[Tuple[float, float, float]]:
+        """
+        Return the way back along the trail to its first point clear of every margin.
+
+        The trail is cut back to that point: the way home must not lead into the
+        margin again. 沿来路退到第一个不在任何余量以内的点；来路截到那里，回家的路线
+        不能再进入余量。
+        """
+        way = back_along(self.trail, cur, planner.segment_free)
+        for k, p in enumerate(way):
+            if not _in_margin(planner, p):
+                way = way[:k + 1]
+                break
+        if way:
+            end = tuple(way[-1])
+            last = max((i for i, q in enumerate(self.trail) if tuple(q) == end),
+                       default=len(self.trail) - 1)
+            del self.trail[last + 1:]
+        return [tuple(p) for p in way]
 
     def _route(self, planner: Planner, cur: Tuple[float, float, float],
                goal: Sequence[float]) -> Optional[List[Tuple[float, float, float]]]:
@@ -911,7 +993,56 @@ class HouseTask(GutterTask):
             route = sloped(end, route, planner.segment_free, self._in_column)
         if route is not None and self._seen_free(end, route):
             return route
-        return back_along(self.trail + list(self._flying if flying is None else flying), end)
+        back = back_along(self.trail + list(self._flying if flying is None else flying), end,
+                          planner.segment_free)
+        return self._corners_cut(end, back, planner)
+
+    def _corners_cut(self, end: Tuple[float, float, float],
+                     way: Sequence[Tuple[float, float, float]], planner: Planner
+                     ) -> List[Tuple[float, float, float]]:
+        """
+        Return way with corners cut where the straight leg may be flown.
+
+        Seen free, no steeper than class A flies, and clear on the planner's
+        map, as any other leg. The trail of a survey that crept on, a few metres
+        between looks, otherwise makes the way home long, and too many skills for
+        one plan (row_end with a 10 m depth range). From each point it goes to
+        the farthest one it may, found by doubling then halving the step.
+        拉直回家路线：直飞的一段像其他航段一样要确认为空、不比 A 级更陡、在规划器的地图上
+        空闲。测绘时每隔几米看一眼地往前挪，飞过的路线会很长，回家的技能也会超出一次计划的
+        上限（10 米量程下的 row_end）。从每个点出发直飞到能飞到的最远点，先加倍步长再折半。
+        """
+        pts = [tuple(end)] + [tuple(p) for p in way]
+        voxels, x = self._update_voxels(), self.explore
+
+        def ok(a: Tuple[float, float, float], b: Tuple[float, float, float]) -> bool:
+            if too_steep(a, b) and not (self._in_column(a) and self._in_column(b)):
+                return False
+            return (planner.segment_free(a, b)
+                    and voxels.first_blocked(a, b, x.radius, x.half_height) is None)
+
+        out, i = [], 0
+        while i < len(pts) - 1:
+            good, step = i + 1, 2
+            bad = None
+            while i + step < len(pts):
+                if not ok(pts[i], pts[i + step]):
+                    bad = i + step
+                    break
+                good, step = i + step, step * 2
+            if bad is None and good < len(pts) - 1:
+                bad = len(pts) if ok(pts[i], pts[-1]) else len(pts) - 1
+                if bad == len(pts):
+                    good = len(pts) - 1
+            while bad is not None and bad - good > 1:
+                mid = (good + bad) // 2
+                if ok(pts[i], pts[mid]):
+                    good = mid
+                else:
+                    bad = mid
+            out.append(pts[good])
+            i = good
+        return out
 
     def _in_the_way(self, here: Tuple[float, float, float], u: Tuple[float, float],
                     length: float) -> Optional[float]:
@@ -951,7 +1082,8 @@ class HouseTask(GutterTask):
         return (round(float(p[0]), 2), round(float(p[1]), 2))
 
     def _target(self, hm: HeightMap):
-        found = self._found(hm)
+        # Found, perhaps from only part of it (_after_discovery). 已经找到，可能只看到一部分。
+        found = self._found(hm, self.survey.min_part_area if self.hint is not None else None)
         return found[0] if found else None
 
     def _update_building(self, hm: HeightMap, target) -> None:
@@ -1232,6 +1364,23 @@ class HouseTask(GutterTask):
         hi = offset if ends[1] <= w.length / 2 + tol else 0.0
         return lo, hi
 
+    def _high_ring(self) -> Tuple[float, float]:
+        """
+        Return how far above the building's top the high ring flies, and how far out.
+
+        From there the near roof edge, up to eave_below_top below the top, must
+        be in the depth camera's view (2 deg to spare for tilt) and within its
+        range, less a metre. With 18.5 m that is high_above_top and high_offset;
+        a shorter range brings the ring lower and nearer. 高圈比建筑最高点高多少、
+        离轮廓多远：从那里看，比最高点低 eave_below_top 以内的近处屋檐要在深度相机的视场里
+        （留 2 度给倾斜），并在有效距离减 1 米以内。18.5 米时就是 high_above_top 和
+        high_offset；量程更短时高圈更低、更近。
+        """
+        s = self.survey
+        look = math.radians(s.depth_half_vfov_deg - 2.0)
+        above = min(s.high_above_top, (DEPTH_RANGE - 1.0) * math.sin(look) - s.eave_below_top)
+        return above, min(s.high_offset, (above + s.eave_below_top) / math.tan(look))
+
     def _angle(self, p) -> float:
         c = self.anchor
         return math.atan2(p[1] - c[1], p[0] - c[0])
@@ -1253,8 +1402,8 @@ class HouseTask(GutterTask):
         if self.ring == 'low':
             offset, alt = s.low_offset, ground + s.low_altitude
         else:
-            offset = s.high_offset
-            alt = min(max(self.building_top + s.high_above_top, ground + s.low_altitude + 1.0),
+            above, offset = self._high_ring()
+            alt = min(max(self.building_top + above, ground + s.low_altitude + 1.0),
                       lim.max_altitude)
         limits = self._survey_limits(hm)
         planner = Planner(limits, home=self.start)
@@ -1344,13 +1493,18 @@ class HouseTask(GutterTask):
         if target is None:
             self.decide_note = 'the building was lost after the survey'
             return None, None, self.decide_note
-        # No clear_below here: with the depth range at 18.5 m the ground beside the
-        # walls is in view, and in Gazebo the rays' evidence cut row_end's east
-        # eave 1.4 m short at a hip corner. It comes back with the 10 m range,
-        # from the voxel map. 这里不用 clear_below：18.5 米量程下墙根的地面看得到；在
-        # Gazebo 中射线依据让 row_end 的东侧屋檐在戗角处短了 1.4 米。切到 10 米时改用
-        # 体素地图的依据再加回来。
-        eaves = eave_lines(hm, edge_cells(hm, target.cells))
+        # Where the ground beside a wall was not seen (often, with a 10 m depth
+        # range), the voxel map shows the roof ends there: the space outside the
+        # eave is seen free from above down to below it, the rays that hit the
+        # wall crossing under it. Only seen free from above: rays through the
+        # windows cross the rooms under the roof too (FreeSpace, the lowest ray
+        # crossing, bent a Gazebo row_end eave by 1 m that way). 墙根旁的地面没看到时
+        # （10 米量程下常见），体素地图说明屋面在那里结束：屋檐外侧从上方一直到屋檐下方都
+        # 确认为空，打到墙上的射线从屋檐下方穿过。只算从上方连续为空的：透过窗户的射线也会
+        # 从屋顶下方的房间穿过（FreeSpace 取最低的空射线，Gazebo 中曾因此把 row_end 的一段
+        # 屋檐拉歪 1 米）。
+        eaves = eave_lines(hm, edge_cells(hm, target.cells,
+                                          clear_below=self._update_voxels().open_down_to))
         if self.is_row:
             # Outside the survey window the row was only glimpsed past the target
             # unit: fragments seen from there are not reliable eaves.

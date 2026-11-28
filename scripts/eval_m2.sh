@@ -8,6 +8,7 @@
 #   ./scripts/eval_m2.sh basic rotated      # just these
 #   OFFLINE=1 ./scripts/eval_m2.sh basic    # no Claude: checks flight and perception only
 #   FLY_UNSEEN=1 ./scripts/eval_m2.sh       # plan as M3 did (by default only through space seen free)
+#   DEPTH_RANGE=10 ./scripts/eval_m2.sh     # depth readings beyond 10 m dropped (default 18.5)
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:
@@ -34,6 +35,7 @@ fi
 flags=()
 [ -n "${OFFLINE:-}" ] && flags=(--offline)
 [ -n "${FLY_UNSEEN:-}" ] && flags+=(--fly-unseen)
+[ -n "${DEPTH_RANGE:-}" ] && export WUKONG_DEPTH_RANGE="$DEPTH_RANGE"
 
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2

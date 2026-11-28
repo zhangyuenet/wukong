@@ -322,6 +322,7 @@ python3 sim/mission_check.py two_storey row_end                    # 整个任�
 python3 sim/mission_check.py --heading-drift 4 two_storey           # 含航向估计误差
 python3 sim/mission_check.py --fly-unseen row_end   # 按 M3 的方式规划，只用于对比
 python3 sim/mission_check.py --steep-seen-free row_middle   # 测量坡度规则的代价
+python3 sim/mission_check.py --depth-range 10 basic two_storey   # 10 米有效深度距离
 ```
 
 `mission_check.py` 用光线投射代替深度相机，和飞行中一样沿每段航线每隔 1 米取一帧
@@ -333,7 +334,10 @@ python3 sim/mission_check.py --steep-seen-free row_middle   # 测量坡度规则
 超过 20° 的升降段数（应为 0，`-v` 列出每一段）。`--steep-seen-free` 只用于测量：
 扫过的空间已在体素地图里确认为空时，升降不受坡度限制（包括竖直升降），尽管飞的时候
 相机看不到；比较两次的飞行距离就是坡度规则的代价（`ExploreConfig.steep_seen_free`，
-Gazebo 中没有对应的开关）。
+Gazebo 中没有对应的开关）。`--depth-range 10` 丢弃 10 米以外的深度读数（默认 18.5 米，
+`geometry.DEPTH_RANGE`，也可以用环境变量 `WUKONG_DEPTH_RANGE` 设置），Gazebo 中对应
+`DEPTH_RANGE=10 ./scripts/eval_m2.sh`。现在独立屋在 10 米下可以完成，联排还不行
+（OBSTACLE_AVOIDANCE.md 第 8 节第 1 项）。
 
 ## 10. 常见问题
 

@@ -3,7 +3,7 @@
 """Unit tests for the pre-flight plan check."""
 
 from wukong_flight.skills import (Box, check_plan, GoTo, Hover, Land, Limits, ReturnHome,
-                                  Takeoff, TakePhoto)
+                                  Scan, Takeoff, TakePhoto)
 
 # The house in sim/models/wukong_house, 15 m north of home: footprint
 # north 11..19, east -5..5, ridge at 5.3 m.
@@ -117,3 +117,17 @@ def test_height_field_blocks_paths_over_low_and_high_parts():
     # cells make it up to one cell diagonal more conservative, never less.
     assert not check_plan([Takeoff(4), GoTo(8.5, 0, 4), Land()], lim).ok
     assert check_plan([Takeoff(4), GoTo(7.0, 0, 4), ReturnHome()], lim).ok
+
+
+def test_a_plan_that_starts_within_the_margin_must_get_out_first():
+    """Something seen only once the drone was there: out, never nearer, before anything else."""
+    here = (9.5, 0.0, 5.0)                                    # 1.5 m south of the wall
+    assert check_plan([GoTo(7.0, 0.0, 5.0), Scan('x'), ReturnHome()], LIMITS, initial=here).ok
+    # Along the wall is no nearer. 沿着墙走不算更近。
+    assert check_plan([GoTo(9.5, 4.0, 5.0), GoTo(7.0, 4.0, 5.0), ReturnHome()], LIMITS,
+                      initial=here).ok
+    errors = check_plan([GoTo(10.0, 0.0, 5.0), ReturnHome()], LIMITS, initial=here).errors
+    assert any('nearer no-fly box house than it starts' in e for e in errors)
+    errors = check_plan([Scan('x'), GoTo(7.0, 0.0, 5.0), ReturnHome()], LIMITS,
+                        initial=here).errors
+    assert any('move out of it first' in e for e in errors)

@@ -251,6 +251,15 @@ class PlanCheck:
         return not self.errors
 
 
+# A plan may start within a zone's margin: with a short depth range something can
+# be seen only once the drone is there. It must then get out: no leg nearer the
+# zone than where it starts, by more than one of these bands of the margin, and
+# nothing but moves until out. 计划可以从禁飞区的余量以内开始：有效深度距离短时，
+# 有些东西要飞到跟前才看得到。这时必须先出来：每一段都不比起点更靠近（误差不超过余量的
+# 一档），出来之前只能移动。
+MARGIN_BANDS = 8
+
+
 def _segment_hits(a, b, box: Box, step: float) -> bool:
     """Whether the straight segment a -> b, each (north, east, alt), enters box."""
     n = max(1, int(math.ceil(math.dist(a, b) / step)))
@@ -282,6 +291,18 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
     if not isinstance(plan[-1], TERMINAL):
         err('the last skill must be land or return_home')
     boxes = [b.inflated(limits.margin) for b in limits.no_fly]
+    bands: Dict[int, list] = {}
+
+    def nearer(z: int, p) -> Optional[NoFly]:
+        """Return zone z grown to just under p's distance from it; None if p is clear."""
+        if not boxes[z].contains(*p):
+            return None
+        if z not in bands:
+            bands[z] = [limits.no_fly[z].inflated(limits.margin * k / MARGIN_BANDS)
+                        for k in range(MARGIN_BANDS)]
+        inside = [k for k, b in enumerate(bands[z]) if b.contains(*p)]
+        k = inside[0] if inside else MARGIN_BANDS
+        return bands[z][k - 1] if k > 0 else None     # in the zone itself: any way out
 
     home = (float(start[0]), float(start[1]))
     pos = (home[0], home[1], 0.0) if initial is None else tuple(map(float, initial))
@@ -306,6 +327,11 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                 err(f'{where}: hover {skill.seconds} s is outside 0..{limits.max_hover} s')
             if isinstance(skill, (TakePhoto, Scan, Decide)) and not skill.label.strip():
                 err(f'{where}: label is empty')
+            if isinstance(skill, (Hover, TakePhoto, Scan, Decide)):
+                for box in boxes:
+                    if box.contains(*pos):
+                        err(f'{where}: within {limits.margin} m of no-fly box '
+                            f'{box.name or "?"}: move out of it first')
 
         if nxt != pos:
             if not limits.min_altitude <= nxt[2] <= limits.max_altitude:
@@ -314,10 +340,16 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
             away = math.hypot(nxt[0] - home[0], nxt[1] - home[1])
             if away > limits.max_distance:
                 err(f'{where}: {away:.1f} m from home, the limit is {limits.max_distance} m')
-            for box in boxes:
-                if _segment_hits(pos, nxt, box, limits.sample_step):
+            for z, box in enumerate(boxes):
+                inner = nearer(z, pos)
+                if inner is None and box.contains(*pos):
+                    continue                    # starts in the zone itself: any way out
+                if inner is None and _segment_hits(pos, nxt, box, limits.sample_step):
                     err(f'{where}: path from {_fmt(pos)} to {_fmt(nxt)} comes within '
                         f'{limits.margin} m of no-fly box {box.name or "?"}')
+                elif inner is not None and _segment_hits(pos, nxt, inner, limits.sample_step):
+                    err(f'{where}: path from {_fmt(pos)} to {_fmt(nxt)} goes nearer no-fly '
+                        f'box {box.name or "?"} than it starts, within its margin')
         pos = nxt
     # The final descent (land or return_home) goes straight down.
     for box in boxes:

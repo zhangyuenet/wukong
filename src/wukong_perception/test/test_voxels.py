@@ -204,3 +204,24 @@ def test_a_full_frame_is_quick():
     m.add_rays(CAM, np.asarray(CAM) + 18.5 * d, np.zeros(len(d), bool))
     assert time.perf_counter() - t0 < 5.0
     assert m.scans == 1 and math.isclose(m.res, 0.25)
+
+
+def test_open_down_to_is_how_far_down_a_column_is_seen_free_from_above():
+    """Rays to a wall cross the space in front of it low down: whatever stands there is lower."""
+    m = VoxelMap((0.0, 0.0))
+    _wall_scan(m)                                    # from 5 m up, 40 deg down to 40 deg up
+    # 6 m north the lowest ray (40 deg down) is 5 - 6 tan 40 = 0.0 m up.
+    assert m.open_down_to(6.0, 0.0) == pytest.approx(0.0, abs=m.res + 0.1)
+    assert m.open_down_to(2.0, 0.0) == pytest.approx(5.0 - 2.0 * math.tan(math.radians(40)),
+                                                     abs=m.res + 0.1)
+    assert m.open_down_to(10.0, 0.0) == math.inf     # behind the wall: never crossed
+    assert m.open_down_to(80.0, 0.0) == math.inf     # off the map
+
+
+def test_open_down_to_stops_at_a_roof_though_rays_crossed_under_it():
+    """Seen through a window, the room under a roof is free too; the roof breaks the run."""
+    m = VoxelMap((0.0, 0.0))
+    m.add_rays((5.0, 0.0, 10.0), np.array([[5.0, 0.0, 5.0]]), np.array([True]))  # onto the roof
+    m.add_rays((0.0, 0.0, 1.0), np.array([[10.0, 0.0, 1.0]]), np.array([False]))  # the window
+    assert m.states(np.array([[5.0, 0.0, 1.0]]))[0] == FREE
+    assert m.open_down_to(5.0, 0.0) == pytest.approx(5.25, abs=m.res)

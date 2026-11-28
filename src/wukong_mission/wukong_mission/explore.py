@@ -125,12 +125,17 @@ def reach(voxels: VoxelMap, start: Sequence[float], route: Sequence[Point3],
 # speeds up. A 级在竖直通道以外的最大爬升、下降坡度：水平相机上下各看 29 度，减去加速
 # 时机身前倾的余量。
 MAX_SLOPE_DEG = 20.0
+# A slope planned at the limit, cut short where its way stops being seen free
+# and rounded to the centimetre, can rise a few millimetres more than it may.
+# 按上限规划的坡度在确认为空的地方截断、取整到厘米后，可能多出几毫米。
+SLOPE_TOLERANCE = 0.01      # m
 
 
 def too_steep(a: Sequence[float], b: Sequence[float], max_slope_deg: float = MAX_SLOPE_DEG
               ) -> bool:
     """Return whether the leg a -> b climbs or descends more steeply than max_slope_deg."""
-    return _steep(a, b, math.tan(math.radians(max_slope_deg)))
+    k = math.tan(math.radians(max_slope_deg))
+    return abs(b[2] - a[2]) > k * math.dist(a[:2], b[:2]) + SLOPE_TOLERANCE
 
 
 def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Point3, Point3], bool],
@@ -274,7 +279,8 @@ def legs_facing_ahead(start: Sequence[float], heading: float, waypoints: Sequenc
     return out
 
 
-def back_along(trail: Sequence[Point3], here: Sequence[float]) -> List[Point3]:
+def back_along(trail: Sequence[Point3], here: Sequence[float],
+               free: Optional[Callable[[Point3, Point3], bool]] = None) -> List[Point3]:
     """
     Return the way back from here along the trail flown, ending above the takeoff point.
 
@@ -282,15 +288,20 @@ def back_along(trail: Sequence[Point3], here: Sequence[float]) -> List[Point3]:
     leg was flown, so it is known to be clear, and flown in reverse it is
     seen ahead again. trail: the points flown through in order, the first
     above the takeoff point. Points the drone is already at, and points on
-    a straight line between their neighbours, are left out.
-    A 级原路返回：每一段都飞过，已知可飞；倒着飞时也朝前看得见。trail 是按顺序飞过的
-    点，第一个在起飞点上方。省略飞机已经所在的点和夹在一条直线中间的点。
+    a straight line between their neighbours, are left out; given free(a, b)
+    (the plan check's test of a leg), only where the straightened leg passes
+    it too: a leg at the margin, straightened by a few millimetres, is checked
+    at other points along it and may fail. A 级原路返回：每一段都飞过，已知可飞；
+    倒着飞时也朝前看得见。trail 是按顺序飞过的点，第一个在起飞点上方。省略飞机已经所在的
+    点和夹在一条直线中间的点；给了 free(a, b)（计划检查对一段航线的检查）时，只在拉直后
+    的一段同样通过检查时省略：贴着余量的一段拉直几毫米后，检查的取样点变了，可能不通过。
     """
     path = [tuple(float(v) for v in here[:3])]      # here, then the waypoints
     for p in (tuple(q) for q in reversed(trail)):
         if math.dist(path[-1], p) < 0.1:
             continue
-        if len(path) > 1 and _between(path[-2], path[-1], p):
+        if (len(path) > 1 and _between(path[-2], path[-1], p)
+                and (free is None or free(path[-2], p))):
             path[-1] = p                               # straight on: no stop needed
         else:
             path.append(p)

@@ -87,6 +87,14 @@ def test_the_way_back_is_the_trail_in_reverse_without_needless_stops():
     assert back_along(trail[:3], (8.0, 1.0, 6.0)) == [(6.0, 0.0, 6.0), (0.0, 0.0, 6.0)]
 
 
+def test_the_way_back_straightens_a_leg_only_where_the_straight_leg_passes_the_check():
+    trail = [(0.0, 0.0, 6.0), (3.0, 0.0, 6.0), (6.0, 0.0, 6.0)]
+    # The check finds the straight leg from (6, 0) home at fault, not its two halves.
+    back = back_along(trail, (6.0, 0.0, 6.0), lambda a, b: not (a[0] == 6.0 and b[0] == 0.0))
+    assert back == [(3.0, 0.0, 6.0), (0.0, 0.0, 6.0)]
+    assert back_along(trail, (6.0, 0.0, 6.0), lambda a, b: True) == [(0.0, 0.0, 6.0)]
+
+
 def test_a_climb_can_be_checked_further_with_a_flat_body_than_a_ball():
     """With the real camera (29 deg up, 10 m) the top of a 1.5 m ball stays out of view."""
     from wukong_perception.voxels import VoxelConfig
@@ -139,6 +147,8 @@ def test_too_steep_is_more_than_twenty_degrees_up_or_down():
     assert not too_steep((0.0, 0.0, 5.0), (10.0, 0.0, 8.6))            # 19.8 deg
     assert too_steep((0.0, 0.0, 5.0), (10.0, 0.0, 8.7))
     assert too_steep((0.0, 0.0, 9.0), (0.0, 0.0, 5.0))
+    # A slope at the limit, cut and rounded to the centimetre: 20.03 deg, 2 mm over.
+    assert not too_steep((-4.2, -5.4, 9.3), (-0.6, -5.4, 10.6125))
 
 
 def _nowhere(p):

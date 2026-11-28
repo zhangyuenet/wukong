@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 import pytest
-from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, ReturnHome, Scan,
+from wukong_flight.skills import (Box, check_plan, Decide, GoTo, HeightField, ReturnHome, Scan,
                                   Takeoff, TakePhoto)
 from wukong_mission.explore import Stop, too_steep
 from wukong_mission.gutter_task import GutterRequest
@@ -380,6 +380,18 @@ def test_with_a_rough_position_discovery_moves_on_towards_it_short_of_its_circle
         '(12.5 m away)'
 
 
+def test_with_a_rough_position_part_of_the_house_will_do_once_discovery_can_go_no_closer():
+    """Stopped outside the circle, the depth range may reach only part of the house."""
+    t = HouseTask(_hinted((0.0, 20.0), 9.0), GutterRequest('x', 'house', []), (0.0, 0.0),
+                  '/tmp', FakeJudge(), 'x', facing=math.pi / 2)
+    part = _block((0.0, 12.5), (4.0, 3.0), 5.0)                   # 12 m^2 of roof in the circle
+    t.depth = _Scans(_open_ground(radius=20.0), part)
+    assert not t._found(t._heightmap())                           # not a whole house's area
+    edge = 20.0 - 9.0 - t.world.limits.margin - 0.5               # as close as it may go
+    skills, _, note = t.on_decide(DISCOVERY, (0.0, edge, 6.0, math.pi / 2))
+    assert skills is None and 'no way to judge' in note           # found; no classifier here
+
+
 @pytest.mark.parametrize('start, height, alt', [
     ((0.0, 0.0), 5.0, 10.0 * math.tan(math.radians(19.0))),         # lower than the drone
     ((0.0, 0.0), 8.0, 6.0),                                        # seen face on already
@@ -523,3 +535,42 @@ def test_class_a_changes_altitude_above_the_takeoff_point_when_that_is_shorter()
     assert legs.index(back) < 3 and back.look_at[0] < 0.0        # straight back, facing ahead
     # Chosen once per stop, lest it go back and forth. 每个站点只主动选一次，以免来回往返。
     assert not t._by_column(planner, cur, low, t._route(planner, cur, low.goal), [])
+
+
+def test_class_a_backs_out_of_the_margin_of_something_seen_only_on_arrival():
+    """A wall 1 m ahead, seen only from here: back the way it came, then on."""
+    t = _class_a([_frame((0.0, 0.0, 6.0), 0.0)])
+    t._record_trail((4.0, 0.0, 6.0))
+    t._record_trail((8.0, 0.0, 6.0))
+    wall = Box(9.0, 12.0, -3.0, 3.0, 8.0, 'wall')
+    limits = dataclasses.replace(world().limits, no_fly=(wall,))
+    t._queue = [_photo(t, 'a', (4.0, 6.0, 6.0), (4.0, 12.0))]
+    t._queue_kind = 'inspect'
+    skills, lim, note = t._run_queue((8.0, 0.0, 6.0, 0.0), limits, 'photos')
+    assert 'backing out' in note
+    moves = [(s.north, s.east, s.altitude) for s in skills if isinstance(s, GoTo)]
+    assert moves[:2] == [(8.0, 0.0, 6.0), (4.0, 0.0, 6.0)]     # turn round, back 4 m
+    assert t.trail[-1] == (4.0, 0.0, 6.0)                       # the way home starts there
+    assert check_plan(skills, lim, initial=(8.0, 0.0, 6.0)).ok
+
+
+def test_class_a_cuts_the_corners_of_the_way_home_where_it_may_fly_straight():
+    """Seen free, not too steep and clear: straight home; a house in the way keeps the corner."""
+    t = _class_a(_look_around((0.0, 0.0, 7.5)))
+    way = [(6.0, 8.0, 7.0), (0.0, 0.0, 7.0)]
+    clear = Planner(world().limits, home=(0.0, 0.0))
+    assert t._corners_cut((12.0, 0.0, 7.0), way, clear) == [(0.0, 0.0, 7.0)]
+    house = Box(5.0, 7.0, -1.0, 1.0, 8.0, 'house')
+    walled = Planner(dataclasses.replace(world().limits, no_fly=(house,)), home=(0.0, 0.0))
+    assert t._corners_cut((12.0, 0.0, 7.0), way, walled) == way
+
+
+def test_a_way_cut_short_ends_where_its_last_leg_passes_the_check_on_its_own():
+    """The cut leg is checked at other points than the whole one was: pull its end back."""
+    wall = Box(11.0, 13.0, -3.0, 3.0, 8.0, 'wall')                  # margin from 9 m north
+    planner = Planner(dataclasses.replace(world().limits, no_fly=(wall,)), home=(0.0, 0.0))
+    cur = (0.0, 0.0, 6.0)
+    assert HouseTask._checked_part(cur, [(4.0, 0.0, 6.0), (10.0, 0.0, 6.0)], planner) == \
+        [(4.0, 0.0, 6.0), (8.75, 0.0, 6.0)]
+    assert HouseTask._checked_part(cur, [(4.0, 0.0, 6.0)], planner) == [(4.0, 0.0, 6.0)]
+    assert HouseTask._checked_part((9.5, 0.0, 6.0), [(10.0, 0.0, 6.0)], planner) == []

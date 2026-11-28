@@ -28,6 +28,10 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+# The depth range is read as the perception modules load: set it first.
+# 有效深度距离在加载感知模块时读取，先设置。
+if '--depth-range' in sys.argv[:-1]:
+    os.environ['WUKONG_DEPTH_RANGE'] = sys.argv[sys.argv.index('--depth-range') + 1]
 import evaluate  # noqa: E402
 import numpy as np  # noqa: E402
 from perception_check import compare, K  # noqa: E402
@@ -331,6 +335,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                          'random walk within it, as in Gazebo)')
     ap.add_argument('--no-register', action='store_true',
                     help='do not line the survey scans up before measuring the eaves')
+    ap.add_argument('--depth-range', type=float,
+                    help='effective depth range in m (default 18.5; M4 is to work with 10)')
     ap.add_argument('--fly-unseen', action='store_true',
                     help='plan as M3 did, space not seen counting as free outside the house '
                          '(by default only through space seen free, M4 class A)')
