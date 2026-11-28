@@ -2,17 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """M3 survey geometry: ring stations, townhouse windows, discovery plan."""
 
+import dataclasses
 import math
 
 import numpy as np
 import pytest
 from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, ReturnHome, Scan,
                                   Takeoff, TakePhoto)
-from wukong_mission.explore import Stop
+from wukong_mission.explore import Stop, too_steep
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import (clip_to_window, CONTINUE, DISCOVERY, HouseTask, LOOK_AHEAD,
                                        ring_stations)
 from wukong_mission.judge import FakeJudge
+from wukong_mission.pathplan import Planner
 from wukong_mission.world import RoughHouse, WorldMap
 from wukong_perception.geometry import DEPTH_RANGE, Eave
 from wukong_perception.heightmap import Rectangle
@@ -415,7 +417,6 @@ def test_discovery_does_not_move_on_towards_something_in_the_way():
 
 def _class_a(frames):
     """Return a task that flies only where seen free, after the given depth frames."""
-    import dataclasses
     t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
                   'x', facing=0.0)
     t.survey = dataclasses.replace(t.survey, seen_free_only=True)
@@ -454,7 +455,6 @@ def test_class_a_flies_what_it_has_seen_and_looks_before_going_on():
 
 def test_class_a_checks_decisions_without_the_unseen_part_of_the_house():
     """The voxel map settles unseen space; that zone only steers the planner."""
-    import dataclasses
     from wukong_mission.house_task import UNSEEN_HOUSE
     t = _class_a([])
     zones = (HeightField((0.0, 0.0), 1.0, {(10, 0): 6.0}, 'surroundings (seen)'),
@@ -463,3 +463,63 @@ def test_class_a_checks_decisions_without_the_unseen_part_of_the_house():
     assert [z.name for z in t._flight_limits(lim).no_fly] == ['surroundings (seen)']
     t.survey = dataclasses.replace(t.survey, seen_free_only=False)
     assert t._flight_limits(lim) is lim
+
+
+def test_class_a_climbs_on_a_slope_even_where_the_way_up_is_seen_free():
+    """Seen free earlier is not seen while flying: outside the column it climbs on a slope."""
+    t = _class_a([_frame((0.0, 0.0, 7.5), 0.0)])          # looking north at the way up
+    planner = Planner(world().limits, home=t.start)
+    cur, goal = (8.0, 0.0, 6.0), (8.0, 0.0, 9.0)
+    assert t._seen_free(cur, [goal])
+    way = t._route(planner, cur, goal)
+    assert way[-1] == goal and len(way) > 1 and t._legal(cur, way)
+    # Measuring only: straight up where it has been seen free.
+    # 只用于测量：已确认为空时直接竖直爬升。
+    t.explore = dataclasses.replace(t.explore, steep_seen_free=True)
+    assert t._route(planner, cur, goal) == [goal]
+
+
+def test_class_a_never_flies_a_steep_leg_though_seen_free_from_the_side(monkeypatch):
+    """With no room for a slope it goes round by the column, not straight up where it is."""
+    import wukong_mission.house_task as house_task
+    t = _class_a([_frame((0.0, 0.0, 7.5), 0.0)])
+    monkeypatch.setattr(house_task, 'sloped', lambda *args: None)      # no room for a slope
+    cur, goal = (8.0, 0.0, 6.0), (8.0, 0.0, 9.0)
+    assert t._seen_free(cur, [goal])
+    t._queue, t._queue_kind = [_photo(t, 'up', goal, (14.0, 0.0))], 'inspect'
+    skills, _, _ = t._run_queue((*cur, 0.0), world().limits, 'photos')
+    pts = [cur] + [(g.north, g.east, g.altitude) for g in skills if isinstance(g, GoTo)]
+    assert (0.0, 0.0, 6.0) in pts                                       # back to the column
+    assert not any(too_steep(a, b) and not (math.hypot(*a[:2]) < 1.0 and math.hypot(*b[:2]) < 1.0)
+                   for a, b in zip(pts, pts[1:]))
+
+
+def test_class_a_goes_home_on_slopes_too(monkeypatch):
+    """The planner climbs straight up to go over something; class A's way home does not."""
+    import wukong_mission.house_task as house_task
+    t = _class_a([_frame((0.0, 0.0, 7.5), 0.0)])
+    t._record_trail((8.0, 0.0, 6.0))
+    monkeypatch.setattr(house_task, 'route_home',
+                        lambda *args: [(8.0, 0.0, 9.0), (0.0, 0.0, 9.0)])
+    way = t._way_home((8.0, 0.0, 6.0), Planner(world().limits, home=t.start))
+    assert way[-1][:2] == (0.0, 0.0) and t._legal((8.0, 0.0, 6.0), way)
+
+
+def test_class_a_changes_altitude_above_the_takeoff_point_when_that_is_shorter():
+    """9.5 m down 8 m from the column needs a 26 m run there; the column is nearer."""
+    t = _class_a([])
+    for p in [(0.0, 0.0, 14.0), (8.0, 0.0, 14.0)]:
+        t._record_trail(p)                                  # up in the column, then out
+    planner = Planner(world().limits, home=t.start)
+    cur = (8.0, 0.0, 14.0)
+    low = Stop((8.0, 1.0, 4.5), (14.0, 1.0), (Scan('low'),), 'low')
+    near = Stop((8.0, 6.0, 12.5), (14.0, 6.0), (Scan('near'),), 'near')
+    assert t._by_column(planner, cur, low, t._route(planner, cur, low.goal), [])
+    assert not t._by_column(planner, cur, near, t._route(planner, cur, near.goal), [])
+    t._queue, t._queue_kind = [low], 'station'
+    skills, _, _ = t._run_queue((*cur, 0.0), world().limits, 'survey')
+    legs = [g for g in skills if isinstance(g, GoTo)]
+    back = next(g for g in legs if (g.north, g.east, g.altitude) == (0.0, 0.0, 14.0))
+    assert legs.index(back) < 3 and back.look_at[0] < 0.0        # straight back, facing ahead
+    # Chosen once per stop, lest it go back and forth. 每个站点只主动选一次，以免来回往返。
+    assert not t._by_column(planner, cur, low, t._route(planner, cur, low.goal), [])

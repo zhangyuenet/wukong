@@ -44,7 +44,7 @@ from wukong_perception.register import align_scans, Alignment
 from wukong_perception.voxels import Column, VoxelMap
 
 from .explore import (back_along, ExploreConfig, legs_facing_ahead, reach, sloped, Stop,
-                      stops_of)
+                      stops_of, too_steep)
 from .gutter_task import GutterRequest, GutterTask, matching_gutters
 from .inspection import (InspectionConfig, plan_inspection, Skipped,
                          surfaces_from_heightmap)
@@ -61,6 +61,11 @@ SURVEY_STEP = 'survey step'
 CONTINUE = 'continue'              # go on with the queued stops (seen_free_only)
 WAY_CHECK = 'way check'            # scan along the way before going on
 UNSEEN_HOUSE = 'house (not seen yet)'   # no-fly zone of the building's unseen cells
+# What a way check costs, as metres of flight, when choosing between ways: in
+# Gazebo it takes about 8 s (turn, settle, scan, decide), some 20 m at the speeds
+# flown. 选路时一次 way check 折合的航程：Gazebo 中约 8 秒（转向、停稳、扫描、决定），
+# 按实际飞行速度约 20 米。
+LOOK_COST = 20.0
 
 
 @dataclass(frozen=True)
@@ -159,6 +164,12 @@ def clip_to_window(eaves: Sequence[Eave], window: Rectangle, margin: float = 1.0
         s, t = (at(a), at(b)) if u0 < u1 else (at(b), at(a))
         out.append(Eave(e.name, s, t, e.height, e.side_bearing_deg))
     return out
+
+
+def _length(start: Sequence[float], route: Sequence[Sequence[float]]) -> float:
+    """Return how far route is from start, through each of its points, in metres."""
+    pts = [tuple(start[:3])] + [tuple(p) for p in route]
+    return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
 
 
 def _heading_after(legs: Sequence[GoTo], heading: float) -> float:
@@ -290,6 +301,7 @@ class HouseTask(GutterTask):
         self._station_from = (0.0, 0.0)        # progress and angle when the station was chosen
         self._skipped_stations: List[Tuple[float, float, float]] = []
         self._via_column: set = set()          # stops already sent round by the open column
+        self._column_chosen: set = set()       # ... because that was shorter (_by_column)
         self._looks: List[Tuple[Tuple[float, float, float], float]] = []
         self.way_checks = 0
         self.building_top = 0.0
@@ -428,7 +440,12 @@ class HouseTask(GutterTask):
         skills = [GoTo(*here, look_at=look), TakePhoto(OVERVIEW, steady=True), Decide(CLASSIFY)]
         limits = self._survey_limits(hm)
         home = self._way_home(here, Planner(limits, home=self.start))
-        return (skills + [GoTo(*p) for p in home] + [ReturnHome()], self._flight_limits(limits),
+        if self.survey.seen_free_only:
+            home_legs = legs_facing_ahead(here, math.atan2(look[1] - here[1], look[0] - here[0]),
+                                          home, None, self.explore)
+        else:
+            home_legs = [GoTo(*p) for p in home]
+        return (skills + home_legs + [ReturnHome()], self._flight_limits(limits),
                 'photographing the house to judge what kind it is')
 
     def _overview_altitude(self, pose: Sequence[float], hm: HeightMap, target) -> float:
@@ -640,17 +657,35 @@ class HouseTask(GutterTask):
             if stop.home:
                 # Seen free or flown already: no need to check. 已确认为空或已飞过，不必检查。
                 way = self._way_home(cur, planner, flying)
-                skills += [GoTo(*p) for p in way]
+                legs = legs_facing_ahead(cur, heading, way, None, x)
+                skills += legs
+                heading = _heading_after(legs, heading)
                 flying += [tuple(p) for p in way]
                 cur = tuple(way[-1]) if way else cur
                 self._queue.pop(0)
                 continue
             route = self._route(planner, cur, stop.goal)
+            if route is not None and self._by_column(planner, cur, stop, route, flying):
+                self._column_chosen.add(stop.label)
+                self._queue.insert(0, Stop(cur, None, (), 'above the takeoff point', home=True))
+                continue
             if route is None:
                 why = 'no way there clear of what has been seen'
             else:
                 part, whole = reach(voxels, cur, route, x)
-                if whole:
+                too_steep_here = False
+                if not self._legal(cur, route):
+                    # Never a leg steeper than class A flies, though seen free
+                    # from the side; looking along it would not make it less
+                    # steep. 即使已从侧面确认为空，也不飞比 A 级更陡的一段；朝它看一眼也不会
+                    # 让它变缓。
+                    legal = self._legal_part(cur, part)
+                    too_steep_here = len(legal) < len(part)
+                    part, whole = legal, False
+                if too_steep_here:
+                    why = 'the way there is steeper than the camera sees ahead, with no room ' \
+                          'for a slope'
+                elif whole:
                     legs = legs_facing_ahead(cur, heading, route, stop.face, x)
                     skills += legs + list(stop.actions)
                     flying += [tuple(p) for p in route]
@@ -660,26 +695,31 @@ class HouseTask(GutterTask):
                     if any(isinstance(a, Decide) for a in stop.actions):
                         break
                     continue
-                end = tuple(part[-1]) if part else cur
-                nxt = next((tuple(p) for p in route if tuple(p) not in part), tuple(route[-1]))
-                dn, de = nxt[0] - end[0], nxt[1] - end[1]
-                bearing = math.atan2(de, dn)
-                if math.hypot(dn, de) < 0.1:
-                    why = 'the way there goes straight up or down, which the camera cannot see'
-                elif not part and self._looked(end, bearing):
-                    why = 'the way there is not seen free, also after looking along it'
                 else:
-                    self._looks.append((end, bearing))
-                    self.way_checks += 1
-                    ahead = (round(end[0] + 10.0 * math.cos(bearing), 2),
-                             round(end[1] + 10.0 * math.sin(bearing), 2))
-                    skills += legs_facing_ahead(cur, heading, part, ahead, x)
-                    skills += [Scan(f'{WAY_CHECK} {self.way_checks}'), Decide(CONTINUE)]
-                    flying += [tuple(p) for p in part]
-                    cur = end
-                    note = f'{note}; looking along the way to {stop.label}'
-                    break
-            if not self._in_column(cur) and abs(stop.goal[2] - cur[2]) > 1.0 \
+                    end = tuple(part[-1]) if part else cur
+                    nxt = next((tuple(p) for p in route if tuple(p) not in part),
+                               tuple(route[-1]))
+                    dn, de = nxt[0] - end[0], nxt[1] - end[1]
+                    bearing = math.atan2(de, dn)
+                    if math.hypot(dn, de) < 0.1:
+                        why = 'the way there goes straight up or down, which the camera cannot see'
+                    elif not part and self._looked(end, bearing):
+                        why = 'the way there is not seen free, also after looking along it'
+                    else:
+                        self._looks.append((end, bearing))
+                        self.way_checks += 1
+                        ahead = (round(end[0] + 10.0 * math.cos(bearing), 2),
+                                 round(end[1] + 10.0 * math.sin(bearing), 2))
+                        legs = legs_facing_ahead(cur, heading, part, ahead, x)
+                        heading = _heading_after(legs, heading)
+                        skills += legs + [Scan(f'{WAY_CHECK} {self.way_checks}'),
+                                          Decide(CONTINUE)]
+                        flying += [tuple(p) for p in part]
+                        cur = end
+                        note = f'{note}; looking along the way to {stop.label}'
+                        break
+            way = planner.path(cur, stop.goal) if route is None else route
+            if not self._in_column(cur) and self._climbs(cur, way) \
                     and stop.label not in self._via_column:
                 # Change altitude above the takeoff point instead, where the way
                 # up or down is known open. 改到起飞点上方升降，那里的竖直通道是开阔的。
@@ -692,39 +732,117 @@ class HouseTask(GutterTask):
             self._queue.pop(0)
         self._flying = flying
         self.decide_note = note
-        home = self._way_home(cur, planner)
-        return (skills + [GoTo(*p) for p in home] + [ReturnHome()], self._flight_limits(limits),
-                note)
+        home = legs_facing_ahead(cur, heading, self._way_home(cur, planner), None, x)
+        return skills + home + [ReturnHome()], self._flight_limits(limits), note
 
     def _route(self, planner: Planner, cur: Tuple[float, float, float],
                goal: Sequence[float]) -> Optional[List[Tuple[float, float, float]]]:
         """
         Plan the way from cur to goal, changing altitude where the camera can see it.
 
-        Above the takeoff point first straight up or down: the open column is
-        the only place class A changes altitude without seeing where it goes
+        Above the takeoff point straight up or down: the open column is the
+        only place class A changes altitude without seeing where it goes
         (docs/OBSTACLE_AVOIDANCE.md, L0). Elsewhere on a slope it sees ahead
-        (explore.sloped). If neither can be done, the route as planned: its
-        vertical part is then not seen free, and the stop goes round by the
-        column or is skipped. 先在起飞点上方竖直升降：那是 A 级唯一可以不看就升降的
-        地方；其他地方按前方看得见的坡度升降。都做不到时返回原路线：竖直的部分不会确认为空，
-        这一站改为绕到竖直通道升降，或者跳过。
+        (explore.sloped). Of the ways that keep to this, the one costing least
+        (_cost). If none can be done, the route as planned: it is flown only
+        up to its first leg too steep (_legal_part), and the stop then goes
+        round by the column or is skipped. explore.steep_seen_free (for
+        measuring only) also takes a route as planned, however steep, if its
+        swept volume is all seen free already. 起飞点上方竖直升降：那是 A 级唯一可以
+        不看就升降的地方；其他地方按前方看得见的坡度升降。在符合这些的走法中取代价最小的。
+        都做不到时返回原路线：只飞到第一段太陡的航段之前，这一站改为绕到竖直通道升降，或者
+        跳过。steep_seen_free（只用于测量）时，扫过的空间已全部确认为空的原路线不论多陡
+        也可以用。
         """
         goal = tuple(goal)
-        routes = []
+        planned = []
         if self._in_column(cur) and abs(goal[2] - cur[2]) > 0.3:
             up = (cur[0], cur[1], round(float(goal[2]), 2))
             rest = planner.path(up, goal) if planner.segment_free(cur, up) else None
             if rest is not None:
-                routes.append([up] + rest)
+                planned.append([up] + rest)
         direct = planner.path(cur, goal)
         if direct is not None:
-            routes.append(direct)
-        for route in routes:
-            out = sloped(cur, route, planner.segment_free, self._in_column)
-            if out is not None:
-                return out
-        return routes[0] if routes else None
+            planned.append(direct)
+        ways = [w for w in (sloped(cur, r, planner.segment_free, self._in_column)
+                            for r in planned) if w is not None]
+        if self.explore.steep_seen_free:
+            ways += [r for r in planned if self._seen_free(cur, r)]
+        if ways:
+            return min(ways, key=lambda w: self._cost(cur, w))
+        return planned[0] if planned else None
+
+    def _seen_free(self, cur: Sequence[float], route: Sequence[Sequence[float]]) -> bool:
+        """Return whether all that flying route from cur sweeps is seen free."""
+        return reach(self._update_voxels(), cur, route, self.explore)[1]
+
+    def _cost(self, cur: Sequence[float], route: Sequence[Sequence[float]]) -> float:
+        """Return what flying route from cur costs, in metres: its length, and a look if needed."""
+        return _length(cur, route) + (0.0 if self._seen_free(cur, route) else LOOK_COST)
+
+    def _by_column(self, planner: Planner, cur: Tuple[float, float, float], stop: Stop,
+                   route: Sequence[Sequence[float]],
+                   flying: Sequence[Tuple[float, float, float]]) -> bool:
+        """
+        Return whether going round by the open column costs less than route to stop.
+
+        Outside the column a climb or descent needs a run of nearly three times
+        its height (explore.sloped), and where there is no room for that run
+        nearby it goes far round (in Gazebo, 26 m out and 18 m back to come
+        down 6.7 m in front of a row). Flying back above the takeoff point,
+        changing altitude there and flying on can cost less. Once per stop,
+        lest it go back and forth. 竖直通道以外升降要近三倍于高度的水平距离，附近没有
+        这段距离时就要绕远（Gazebo 中为了在联排正面下降 6.7 米，先飞出 26 米再飞回 18 米）。
+        先回到起飞点上方，在那里升降再飞过去，可能更省。每个站点只这样做一次，以免来回往返。
+        """
+        if (stop.label in self._column_chosen or self._in_column(cur)
+                or not self._climbs(cur, route) or not self._legal(cur, route)):
+            return False
+        home = self._way_home(cur, planner, flying)
+        end = tuple(home[-1]) if home else cur
+        rest = self._route(planner, end, stop.goal) if self._in_column(end) else None
+        if rest is None or not self._legal(end, rest):
+            return False
+        # Only if it changes altitude there: from the column a row is also gone
+        # round level, the long way, through space not seen. 只在竖直通道里升降时才算：
+        # 从那里出发也可能在同一高度绕过整排房屋，路远，而且都是没看过的空间。
+        if self._column_climb(cur, list(home) + list(rest)) <= 1.0:
+            return False
+        return _length(cur, home) + self._cost(end, rest) < self._cost(cur, route)
+
+    def _column_climb(self, cur: Sequence[float], route: Sequence[Sequence[float]]) -> float:
+        """Return how many metres route climbs and descends inside the open column."""
+        pts = [tuple(cur[:3])] + [tuple(p) for p in route]
+        return sum(abs(b[2] - a[2]) for a, b in zip(pts, pts[1:])
+                   if self._in_column(a) and self._in_column(b))
+
+    @staticmethod
+    def _climbs(cur: Sequence[float], route: Optional[Sequence[Sequence[float]]]) -> bool:
+        """
+        Return whether route goes more than a metre up or down from cur on the way.
+
+        Not only at its end: from one side of a row to the other at the same
+        altitude it goes over the roof. 不只看终点：在联排两侧同一高度之间要越过屋顶。
+        """
+        return bool(route) and max(abs(p[2] - cur[2]) for p in route) > 1.0
+
+    def _legal(self, cur: Sequence[float], route: Sequence[Sequence[float]]) -> bool:
+        """Return whether route climbs and descends as class A may (see _route)."""
+        if len(self._legal_part(cur, route)) == len(route):
+            return True
+        return self.explore.steep_seen_free and self._seen_free(cur, route)
+
+    def _legal_part(self, cur: Sequence[float], route: Sequence[Sequence[float]]
+                    ) -> List[Tuple[float, float, float]]:
+        """Return route up to its first leg steeper than class A climbs or descends there."""
+        out: List[Tuple[float, float, float]] = []
+        a = tuple(cur[:3])
+        for p in (tuple(q) for q in route):
+            if too_steep(a, p) and not (self._in_column(a) and self._in_column(p)):
+                break
+            out.append(p)
+            a = p
+        return out
 
     def _in_column(self, p: Sequence[float]) -> bool:
         """Return whether the body at p is wholly inside the open column above the takeoff."""
@@ -778,16 +896,20 @@ class HouseTask(GutterTask):
         """
         Return the way from end back above the takeoff point.
 
-        The planned way home if all of it has been seen free, otherwise (class
-        A, seen_free_only) back along the trail flown. flying: the points the
-        drone will have flown by end since the last decision (default: those of
-        the skills last given). 规划的回家路线全部确认为空时走它，否则（A 级）沿飞过的
-        路线原路返回。
+        The planned way home if all of it has been seen free and it climbs and
+        descends as class A may (see _route: the planner climbs straight up
+        where it must go over something), otherwise (class A, seen_free_only)
+        back along the trail flown. flying: the points the drone will have
+        flown by end since the last decision (default: those of the skills last
+        given). 规划的回家路线全部确认为空、而且按 A 级的方式升降时走它（规划器要越过
+        东西时会就地竖直爬升），否则（A 级）沿飞过的路线原路返回。
         """
         route = route_home(planner, end, self.start)
         if not self.survey.seen_free_only:
             return route or []
-        if route is not None and reach(self._update_voxels(), end, route, self.explore)[1]:
+        if route is not None and not self.explore.steep_seen_free:
+            route = sloped(end, route, planner.segment_free, self._in_column)
+        if route is not None and self._seen_free(end, route):
             return route
         return back_along(self.trail + list(self._flying if flying is None else flying), end)
 

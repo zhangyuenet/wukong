@@ -16,6 +16,8 @@ planned are compared with the ground truth.
 """
 
 import argparse
+import dataclasses
+from dataclasses import dataclass, field
 import json
 import math
 import os
@@ -34,6 +36,7 @@ import raycast  # noqa: E402
 from wukong_flight.skills import (check_plan, Decide, GoTo, Limits, ReturnHome,  # noqa: E402
                                   Scan, Skill, Takeoff, TakePhoto)
 from wukong_mission.classify import TruthClassifier  # noqa: E402
+from wukong_mission.explore import MAX_SLOPE_DEG, too_steep  # noqa: E402
 from wukong_mission.gutter_task import GutterRequest  # noqa: E402
 from wukong_mission.house_task import HouseTask, OVERVIEW  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
@@ -155,12 +158,26 @@ def _too_close(a, b, tris):
     return (tuple(ned[i]), float(d[i])) if d[i] < CLEARANCE else None
 
 
+@dataclass
+class Flight:
+    """What an ideal vehicle did with a plan."""
+
+    photos: List[str] = field(default_factory=list)
+    problems: List[str] = field(default_factory=list)
+    scans: int = 0
+    flown: float = 0.0               # m
+    # Legs climbing or descending more steeply than class A's slope outside the
+    # open column: (from, to). 竖直通道以外比 A 级坡度更陡的升降段。
+    steep: List[tuple] = field(default_factory=list)
+
+
 def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: Limits,
-        tris: Optional[np.ndarray] = None) -> Tuple[List[str], List[str], int, float]:
-    """Execute a plan with an ideal vehicle; returns (photos, problems, scans, metres flown)."""
+        tris: Optional[np.ndarray] = None) -> Flight:
+    """Execute a plan with an ideal vehicle."""
     pos = (start[0], start[1], 0.0)
     heading = task.facing
-    photos, problems, scans, flown = [], [], 0, 0.0
+    out = Flight()
+    photos, problems = out.photos, out.problems
     i = 0
     while i < len(plan):
         s = plan[i]
@@ -174,16 +191,19 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                 problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
                                 f'{new[2]:.1f} passes {d:.1f} m from the house at '
                                 f'N {n:.1f} E {e:.1f} alt {z:.1f}')
+            if too_steep(pos, new) and not (task._in_column(pos) and task._in_column(new)):
+                out.steep.append((tuple(round(v, 1) for v in pos),
+                                  tuple(round(v, 1) for v in new)))
             # The drone turns towards look_at as the leg starts (Mission).
             # 飞机在这一段开始时转向 look_at。
             if s.look_at is not None:
                 heading = math.atan2(s.look_at[1] - s.east, s.look_at[0] - s.north)
             task.depth.in_flight(pos, new, heading)
-            flown += math.dist(pos, new)
+            out.flown += math.dist(pos, new)
             pos = new
         elif isinstance(s, Scan):
             task.depth.capture(s.label, (*pos, heading), lambda ok: None)
-            scans += 1
+            out.scans += 1
         elif isinstance(s, TakePhoto):
             if s.label == OVERVIEW:
                 task.on_photo(s.label, '', (*pos, heading, 0.0, 0.0))
@@ -208,7 +228,7 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
         elif isinstance(s, ReturnHome):
             break
         i += 1
-    return photos, problems, scans, flown
+    return out
 
 
 def planned_report(task: HouseTask) -> dict:
@@ -239,7 +259,8 @@ def task_ground(task: HouseTask) -> float:
 
 
 def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool = True,
-          classify: bool = True, fly_unseen: bool = False, heading_drift: float = 0.0) -> bool:
+          classify: bool = True, fly_unseen: bool = False, heading_drift: float = 0.0,
+          steep_seen_free: bool = False) -> bool:
     gen = os.path.join(HERE, 'generated', name)
     truth = json.load(open(os.path.join(gen, 'truth.json')))
     world = load_world(os.path.join(gen, 'map.yaml'))
@@ -259,18 +280,25 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     if fly_unseen:
         # As M3 did: space not seen counts as free outside the house.
         # 按 M3 的方式：房屋以外没看到的空间算作空。
-        import dataclasses
         task.survey = dataclasses.replace(task.survey, seen_free_only=False)
+    if steep_seen_free:
+        # Only to measure what the slope rule costs. 只用于测量坡度规则的代价。
+        task.explore = dataclasses.replace(task.explore, steep_seen_free=True)
     plan = task.plan()
     print(f'== {name}')
     t0 = time.time()
     solid = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'), skip_debris=True)
-    photos, problems, scans, flown = fly(task, plan, start, world.limits, solid)
+    flight = fly(task, plan, start, world.limits, solid)
+    photos, problems = flight.photos, flight.problems
     eaves_json = os.path.join(out, 'eaves.json')
     task._ground = json.load(open(eaves_json))['ground_level'] if os.path.exists(eaves_json) else 0
-    print(f'   {scans} scans, {len(photos)} photos planned, {len(task.skipped)} skipped, '
-          f'{flown:.0f} m flown, '
+    print(f'   {flight.scans} scans ({task.way_checks} way checks), {len(photos)} photos '
+          f'planned, {len(task.skipped)} skipped, {flight.flown:.0f} m flown, '
+          f'{len(flight.steep)} leg(s) steeper than {MAX_SLOPE_DEG:g} deg outside the column, '
           f'{time.time() - t0:.0f}s')
+    if verbose:
+        for a, b in flight.steep:
+            print(f'   steep: {a} -> {b}')
     for p in problems:
         print('   PROBLEM', p)
     target = [g for g in truth['gutters'] if g.get('target', True)]
@@ -306,12 +334,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('--fly-unseen', action='store_true',
                     help='plan as M3 did, space not seen counting as free outside the house '
                          '(by default only through space seen free, M4 class A)')
+    ap.add_argument('--steep-seen-free', action='store_true',
+                    help='climb and descend steeply, even straight up or down, where the '
+                         'voxel map has the way seen free already (class A keeps to 20 deg '
+                         'outside the open column; this only measures what that costs)')
     ap.add_argument('--no-classify', action='store_true',
                     help='skip the house-type judgement (the drone must then refuse to inspect)')
     args = ap.parse_args(argv)
     # Every scenario is checked, also after one fails. 一个场景失败后其余的照样检查。
     results = [check(n, args.verbose, args.drift, not args.no_register, not args.no_classify,
-                     args.fly_unseen, args.heading_drift)
+                     args.fly_unseen, args.heading_drift, args.steep_seen_free)
                for n in args.scenarios]
     return 0 if all(results) else 1
 

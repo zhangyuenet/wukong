@@ -297,7 +297,10 @@ ros2 run wukong_mission run_task "帮我检查一下旁边这栋房子所有的�
 3. 逐站扫描：每扫描一次就重新估计建筑轮廓，只决定下一站。先在高处绕一圈，
    再降低绕一圈。联排只扫描目标户附近，需要时从屋顶上方越过。默认只飞体素地图
    确认为空的空间（M4 A 级，`SurveyConfig.seen_free_only`）；`run_task --fly-unseen`
-   按 M3 的方式规划（房屋以外没看到的空间算作空），只用于对比。
+   按 M3 的方式规划（房屋以外没看到的空间算作空），只用于对比。A 级只在起飞点上方
+   竖直升降，其他地方的升降坡度不超过 20°（相机上下各看 29°，飞的时候看得到要去的
+   地方），回家的路线也一样；附近没有缓坡所需的水平距离时（升降 6.7 米要 18 米），
+   先回到起飞点上方升降，再飞过去，取两者中较短的一个。
 4. 测绘扫描先相互对齐（`wukong_perception/register.py`）：PX4 的航向估计在 Gazebo 中
    每次扫描都差几度（刚起飞时约 -6 度），位置却准到约 0.1 米，所以每次扫描绕当时
    飞机的位置旋转，只允许很小的平移，对齐到其余扫描的墙、屋顶和地面上；日志里
@@ -318,6 +321,7 @@ python3 sim/perception_check.py two_storey     # 只检查屋檐识别
 python3 sim/mission_check.py two_storey row_end                    # 整个任务
 python3 sim/mission_check.py --heading-drift 4 two_storey           # 含航向估计误差
 python3 sim/mission_check.py --fly-unseen row_end   # 按 M3 的方式规划，只用于对比
+python3 sim/mission_check.py --steep-seen-free row_middle   # 测量坡度规则的代价
 ```
 
 `mission_check.py` 用光线投射代替深度相机，和飞行中一样沿每段航线每隔 1 米取一帧
@@ -325,6 +329,11 @@ python3 sim/mission_check.py --fly-unseen row_end   # 按 M3 的方式规划，�
 估计一开始偏 4 度，之后逐次扫描在正负 4 度以内随机游走（Gazebo 中实测正负 2.5 度
 左右，刚起飞时 -6 度）；`--drift` 是位置的随机游走（米）；`--no-register` 不对齐
 扫描。Gazebo 中对应的是 `run_task --fly-unseen` 和 `FLY_UNSEEN=1 ./scripts/eval_m2.sh`。
+每个场景的结果行给出扫描次数（其中 way check 几次）、飞行距离，以及竖直通道以外
+超过 20° 的升降段数（应为 0，`-v` 列出每一段）。`--steep-seen-free` 只用于测量：
+扫过的空间已在体素地图里确认为空时，升降不受坡度限制（包括竖直升降），尽管飞的时候
+相机看不到；比较两次的飞行距离就是坡度规则的代价（`ExploreConfig.steep_seen_free`，
+Gazebo 中没有对应的开关）。
 
 ## 10. 常见问题
 

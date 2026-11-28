@@ -82,6 +82,15 @@ class ExploreConfig:
     min_step: float = 1.0       # m, a shorter partial move is not worth making
     body: float = 0.5           # m, where the drone has been is free this far round
     turn_deg: float = 10.0      # turn on the spot first when the heading changes more
+    # Off: outside the open column climbs and descents are at most MAX_SLOPE_DEG,
+    # so the camera sees where the drone goes as it goes (docs/OBSTACLE_AVOIDANCE.md,
+    # section 3). On, for measuring only: a steeper leg, even straight up or down,
+    # is flown as it is wherever the voxel map has its swept volume seen free
+    # already, though the camera does not see it then.
+    # 关闭时，竖直通道以外的升降坡度不超过 MAX_SLOPE_DEG，相机边飞边看得到要去的地方。打开
+    # 只用于测量：扫过的空间在体素地图里已确认为空时，更陡的一段（包括竖直升降）照原样飞，
+    # 尽管飞的时候相机看不到。
+    steep_seen_free: bool = False
 
 
 def reach(voxels: VoxelMap, start: Sequence[float], route: Sequence[Point3],
@@ -111,8 +120,21 @@ def reach(voxels: VoxelMap, start: Sequence[float], route: Sequence[Point3],
     return out, True
 
 
+# Steepest climb or descent class A flies outside the open column: a level
+# camera sees 29 deg up and down, less a margin for pitching forward as it
+# speeds up. A 级在竖直通道以外的最大爬升、下降坡度：水平相机上下各看 29 度，减去加速
+# 时机身前倾的余量。
+MAX_SLOPE_DEG = 20.0
+
+
+def too_steep(a: Sequence[float], b: Sequence[float], max_slope_deg: float = MAX_SLOPE_DEG
+              ) -> bool:
+    """Return whether the leg a -> b climbs or descends more steeply than max_slope_deg."""
+    return _steep(a, b, math.tan(math.radians(max_slope_deg)))
+
+
 def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Point3, Point3], bool],
-           vertical_ok: Callable[[Point3], bool], max_slope_deg: float = 20.0
+           vertical_ok: Callable[[Point3], bool], max_slope_deg: float = MAX_SLOPE_DEG
            ) -> Optional[List[Point3]]:
     """
     Return route with every climb or descent at most max_slope_deg, or None if it cannot be.
@@ -158,7 +180,7 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
     return [tuple(round(v, 2) for v in p) for p in pts[1:]]
 
 
-def _steep(a: Point3, b: Point3, k: float) -> bool:
+def _steep(a: Sequence[float], b: Sequence[float], k: float) -> bool:
     return abs(b[2] - a[2]) > k * math.dist(a[:2], b[:2]) + 1e-6
 
 

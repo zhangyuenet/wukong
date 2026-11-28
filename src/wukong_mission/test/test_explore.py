@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from wukong_flight.skills import GoTo, TakePhoto
 from wukong_mission.explore import (back_along, ExploreConfig, legs_facing_ahead, reach, sloped,
-                                    Stop, stops_of)
+                                    Stop, stops_of, too_steep)
 from wukong_perception.voxels import Ball, VoxelMap
 
 CAM = (0.0, 0.0, 5.0)
@@ -133,6 +133,12 @@ def _slope(a, b):
 
 def _all_clear(a, b):
     return True
+
+
+def test_too_steep_is_more_than_twenty_degrees_up_or_down():
+    assert not too_steep((0.0, 0.0, 5.0), (10.0, 0.0, 8.6))            # 19.8 deg
+    assert too_steep((0.0, 0.0, 5.0), (10.0, 0.0, 8.7))
+    assert too_steep((0.0, 0.0, 9.0), (0.0, 0.0, 5.0))
 
 
 def _nowhere(p):
