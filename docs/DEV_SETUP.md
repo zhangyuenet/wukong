@@ -1,7 +1,10 @@
 # 开发环境搭建 (Development Setup)
 
 本文档对应 [PLAN.md](PLAN.md) 的 M0 阶段：在 Ubuntu 虚拟机里搭好 PX4 仿真、
-Gazebo 和 ROS 2，并让三者连通。
+Gazebo 和 ROS 2，并让三者连通。第一次使用请先看[双语上手指南](GETTING_STARTED.md)。
+
+For installation, your first flight, and current test results, start with the
+[bilingual getting-started guide](GETTING_STARTED.md#english).
 
 ## 1. 版本
 
@@ -10,7 +13,7 @@ Gazebo 和 ROS 2，并让三者连通。
 | Ubuntu | 24.04 LTS（ARM64） | VMware Fusion 虚拟机，宿主机为 MacBook Air M2 |
 | ROS 2 | Jazzy | 与 Ubuntu 24.04 配套的 LTS 版本 |
 | Gazebo | Harmonic | PX4 与 ROS 2 Jazzy 共同支持的版本 |
-| PX4 | v1.17.0 | 当前最新稳定版 |
+| PX4 | v1.17.0 | 本项目锁定版本 |
 | px4_msgs | `release/1.17` | 必须与 PX4 版本对应 |
 | Micro XRCE-DDS Agent | v2.4.3 | PX4 v1.17 不兼容 v3.x |
 
@@ -149,7 +152,9 @@ ros2 run wukong_flight fly_mission --ros-args -p waypoints:="[20.0, 0.0, 8.0]"  
 > 启动后设置：用 `PX4_PARAM_NAV_DLL_ACT=0` 环境变量在启动时设置不会生效。
 > **这一设置只用于仿真，真机必须保留数据链丢失保护。**
 
-## 7. 用一句话完成任务（M1）
+## 7. 用一句话完成任务（M1 历史入口）
+
+本节记录 M1 的固定房屋演示。第一次试飞建议使用[当前的 `basic` 场景流程](GETTING_STARTED.md#中文)。
 
 `wukong_mission` 功能包的 `run_task` 把一句话交给 Claude 规划成技能序列，飞完后
 汇总照片判断结果。先把 Claude API 密钥写进仓库根目录的 `.env`（参考

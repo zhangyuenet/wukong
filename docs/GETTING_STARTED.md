@@ -1,0 +1,253 @@
+# Getting started · 上手指南
+
+[English](#english) · [中文](#中文)
+
+## English
+
+### Install once
+
+Use Ubuntu 24.04 LTS with Bash. The documented development machine is an
+ARM64 Ubuntu VM on an Apple Silicon Mac with VMware Fusion. Budget at least
+30 GB of free disk space for setup. The pinned stack is ROS 2 Jazzy, Gazebo
+Harmonic, PX4 v1.17.0 and Micro XRCE-DDS Agent v2.4.3. The setup scripts install
+system packages, build third-party software, and add the workspace environment
+to `~/.bashrc`. If you already have a clone, start at the first setup script
+from its root.
+
+```bash
+git clone https://github.com/zhangyuenet/wukong.git
+cd wukong
+./scripts/setup/01_ros2.sh
+./scripts/setup/02_px4.sh
+# Log out and back in, then return to the repository root.
+./scripts/setup/03_xrce_agent.sh
+./scripts/setup/04_workspace.sh
+./scripts/setup/05_python_deps.sh
+source scripts/env.sh
+./scripts/check_env.sh
+```
+
+If the OpenGL check fails in an SSH session, check it from the Ubuntu desktop
+for GUI use. Headless mode still needs a working renderer for the simulated
+cameras.
+
+For a first flight, follow the [README simulation steps](../README.md#run-your-first-simulation).
+Set `HEADLESS=1` alongside `SCENARIO=basic` if you only need reports and
+images. Keep the simulator running until the mission has landed and printed
+the report path, then stop it with Ctrl+C in Terminal 1. If cancelling an active
+mission, press Ctrl+C once in Terminal 2 and wait for landing before stopping
+the simulator.
+
+### Try the full inspection and score it
+
+The setup installs the Python dependencies for both modes. Create `.env` in
+the repository root using `.env.example` as a template, and set
+`ANTHROPIC_API_KEY`. Keep the key local. The cloud mode sends task text and
+simulation images to Claude. With the `basic` simulator running, use:
+
+```bash
+source scripts/env.sh
+ros2 run wukong_mission run_task --scenario basic "Check all the gutters and tell me which sections need cleaning"
+```
+
+The terminal prints the exact report path. Run the following score command
+with that run's `report.json` path in place of `RUN_DIR/report.json`:
+
+```bash
+python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
+```
+
+Read `report.md` first for the flight outcome, gutter verdicts and images.
+The JSON report carries the segment geometry used for comparison against
+scenario truth. The offline smoke test intentionally leaves images unjudged,
+so its report should not be used as a scored inspection result.
+
+With any manually started simulator stopped, run an automated cloud-backed
+regression with `./scripts/eval_m2.sh basic`. Omit `basic` to run all six
+scenarios. The script starts a fresh simulation for each scenario and writes
+the report, scores and logs under `log/eval_m2/<timestamp>/<scenario>/`.
+Use `two_storey` for a detached house with garage and porch roofs,
+`row_middle` for a middle unit, and `row_end` for an end unit.
+
+### Project status
+
+Snapshot at commit `782d011`,
+2026-11-28. The detailed history is in the [roadmap](PLAN.md) and
+[obstacle-avoidance notes](OBSTACLE_AVOIDANCE.md).
+
+| Stage | What the evidence shows |
+|---|---|
+| M0–M2 | PX4, Gazebo and ROS 2 integration, a plain-language inspection loop, and multi-segment gutter reports demonstrated in simulation. |
+| M3 and current 18.5 m baseline | Six scenes passed across the retained Gazebo batches `20261128-155419` and `20261128-163629`. One simulator startup and one garage-corner viewpoint failed on individual attempts. Earlier runs exposed townhouse boundary errors. |
+| M4 at 10 m | The offline raycast checker passed `basic`, `clean`, `rotated` and `two_storey`. Both townhouse scenes still failed. These checks use an idealized vehicle, synthetic depth and scenario truth in place of the cloud house classifier. |
+| Remaining work | Validate real-time stopping and degraded-mode behavior, localization and longer inspection routes, plus real sensor performance. General exterior inspection and physical flight trials are later milestones. |
+
+**Townhouse geometry and unit selection.** Shorter depth range can hide the
+ridge on both sides, causing the same row to be reconstructed as two
+buildings and only the near half to be selected. Separately, a window or
+siding pattern can mislead the photo-based unit-boundary estimate. A pass in
+one scene or a retry does not resolve either problem.
+
+**Pose and available space.** Depth frames are placed using the pose at
+exposure time. Heading and altitude errors still affect how scans line up
+and where a gutter falls in the photo. The fixed forward depth sensor has
+vertical blind spots. Routing through observed free space and respecting the
+slope limit can add detours. The 18.5 m and 10 m settings are software cutoffs.
+Real stereo cameras can return invalid depth on glare or blank surfaces;
+those readings do not establish free space.
+
+### Read the implementation
+
+- [`wukong_mission`](../src/wukong_mission/) finds the target, plans the survey and photo stops, and writes the report.
+- [`wukong_perception`](../src/wukong_perception/) projects depth frames, builds height and voxel maps, and extracts roof edges.
+- [`wukong_flight`](../src/wukong_flight/) validates plans and executes flight skills through PX4.
+- [`sim/`](../sim/) generates scenarios and measures the resulting reports against ground truth.
+
+### Reproduce and diagnose
+
+From the repository root with `scripts/env.sh` sourced:
+
+```bash
+./scripts/check.sh
+for scene in basic two_storey row_middle row_end; do
+    python3 sim/scenario.py "sim/scenarios/$scene.yaml"
+done
+python3 sim/mission_check.py --depth-range 10 basic two_storey
+python3 sim/mission_check.py --depth-range 10 row_middle row_end
+```
+
+The first command runs the repository checks without a simulator. The loop
+generates the local world, map and ground truth for each scene. The last two exercise short-range geometry without Gazebo or a Claude key. Expect the
+townhouse cases to fail at this snapshot. For a Gazebo experiment at the same
+cutoff, use `DEPTH_RANGE=10 ./scripts/eval_m2.sh basic` with a Claude key.
+
+For a failed mission, start with `run_task.log` and `score.txt` in the
+evaluation directory. In its `mission/` subdirectory, compare `eaves.json`
+with the scenario truth to inspect the detected roof edges. If saved,
+`scans.npz`, `registration.json`, and `flight_frames.npz` help distinguish
+gutter extraction problems from pose and depth alignment. Replay a retained
+run with `python3 sim/scan_replay.py RUN_SCENARIO_DIR --errors`, replacing
+`RUN_SCENARIO_DIR` with the directory containing `mission/`.
+
+If ROS 2 cannot find the vehicle, check that `scripts/env.sh` is sourced,
+the simulator is still running, and `ros2 topic list` shows `/fmu/…`
+topics. If the GUI is blank, try headless mode and consult the
+[development troubleshooting notes](DEV_SETUP.md#10-常见问题). A repeat
+PX4 SITL battery-health error can indicate a stalled simulator; restart
+the simulation before retrying. Keep noteworthy runs with a `KEEP` file
+in the run directory. Logs are local and unprotected old runs are rotated.
+
+## 中文
+
+### 安装环境
+
+使用 Ubuntu 24.04 LTS 和 Bash。项目记录的开发环境是 Apple Silicon Mac 上通过
+VMware Fusion 运行的 ARM64 Ubuntu 虚拟机。安装前至少留出 30 GB 磁盘空间。
+版本固定为 ROS 2 Jazzy、Gazebo Harmonic、PX4 v1.17.0、Micro XRCE-DDS Agent
+v2.4.3。脚本会安装系统依赖、编译第三方软件，并在 `~/.bashrc` 中加载工作空间
+环境。如果已经克隆仓库，在仓库根目录从第一条安装脚本开始。
+
+```bash
+git clone https://github.com/zhangyuenet/wukong.git
+cd wukong
+./scripts/setup/01_ros2.sh
+./scripts/setup/02_px4.sh
+# 注销并重新登录，然后回到仓库根目录。
+./scripts/setup/03_xrce_agent.sh
+./scripts/setup/04_workspace.sh
+./scripts/setup/05_python_deps.sh
+source scripts/env.sh
+./scripts/check_env.sh
+```
+
+若通过 SSH 运行时 OpenGL 检查失败，使用图形界面前请在 Ubuntu 桌面终端复查。
+无界面模式下，仿真相机仍需要可用的渲染环境。
+
+按 [README 的步骤](../README.md#第一次运行仿真)试飞。只需要报告和照片时，可在
+启动命令中同时设置 `HEADLESS=1` 和 `SCENARIO=basic`。等任务降落并打印报告路径
+后，在终端 1 按 Ctrl+C 停止仿真。若要取消飞行中的任务，先在终端 2 按一次 Ctrl+C，
+等飞机降落再停止仿真。
+
+### 跑完整巡检并评分
+
+安装步骤已准备好两种模式的 Python 依赖。以 `.env.example` 为
+模板在仓库根目录创建 `.env`，填写 `ANTHROPIC_API_KEY`，密钥只保留在本地。
+联网模式会把任务文字和仿真照片发给 Claude。启动 `basic` 场景后执行：
+
+```bash
+source scripts/env.sh
+ros2 run wukong_mission run_task --scenario basic "检查这栋房子的所有水槽，告诉我哪些段需要清理"
+```
+
+终端会打印报告的准确路径。把下方命令的 `RUN_DIR/report.json` 替换成这次任务的
+JSON 报告路径：
+
+```bash
+python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
+```
+
+先看 `report.md` 里的飞行结果、水槽结论和照片。JSON 报告含各段的空间位置，用于
+和仿真真值比较。离线试飞会保留照片为未判断，因此不适合用来验证水槽判断得分。
+
+停止手动启动的仿真后，可运行 `./scripts/eval_m2.sh basic` 自动执行联网回归；
+省略 `basic` 会运行全部六个场景。脚本为每个场景重新启动一次仿真，报告、得分和
+日志位于 `log/eval_m2/<时间>/<场景>/`。
+`two_storey` 是带车库和门廊屋顶的独立屋，`row_middle` 和 `row_end` 分别检查
+联排的中间户和端户。
+
+### 项目进度
+
+以下为 2026-11-28 提交 `782d011` 的进度。详细记录见[路线图](PLAN.md)与
+[避障设计](OBSTACLE_AVOIDANCE.md)。
+
+| 阶段 | 现有验证结果 |
+|---|---|
+| M0–M2 | 仿真中已验证 PX4、Gazebo 和 ROS 2 连通，用户可以从一句话开始巡检并获得逐段报告。 |
+| M3 与当前 18.5 米基线 | 保留的两批 Gazebo 结果 `20261128-155419` 和 `20261128-163629` 合计六个场景通过。单次运行出现过仿真启动失败、车库转角视点失败，更早的运行也出现过联排户界误判。 |
+| M4 的 10 米实验 | `basic`、`clean`、`rotated`、`two_storey` 通过离线射线检查，两个联排场景仍失败。离线检查使用理想化飞机、合成深度，并用场景真值代替云端房屋分类器。 |
+| 后续工作 | 验证实时刹停、故障降级、定位、较长巡检航线和真实传感器表现。通用外立面巡检与真机飞行属于后续阶段。 |
+
+**联排几何与户界。** 短量程下，从两侧都可能看不到屋脊，同一排建筑会被拆成两部分，
+结果只选择近侧。照片里的窗户或墙面材料变化还可能干扰户界判断。这两个问题的成因不同，
+单次通过或重试成功都不足以说明问题已经解决。
+
+**位姿与可飞空间。** 深度帧按成像时刻的位姿投影，但航向和高度误差仍会影响扫描对齐
+与照片中的水槽位置。固定前视传感器有上下盲区，已观测空间和坡度限制会使航线绕行。
+18.5 米和 10 米都是软件截断值。真实双目相机在强光和无纹理表面可能给出无效深度，
+此时无法据此确认空间为空。
+
+### 阅读代码
+
+- [`wukong_mission`](../src/wukong_mission/) 确定巡检目标、规划测绘和拍摄站点，并生成报告。
+- [`wukong_perception`](../src/wukong_perception/) 投影深度帧、生成高度图和体素地图，并提取屋檐。
+- [`wukong_flight`](../src/wukong_flight/) 检查飞行计划，并通过 PX4 执行飞行技能。
+- [`sim/`](../sim/) 生成仿真场景，将巡检报告与真值对比。
+
+### 复现和排查
+
+在仓库根目录加载 `scripts/env.sh` 后运行：
+
+```bash
+./scripts/check.sh
+for scene in basic two_storey row_middle row_end; do
+    python3 sim/scenario.py "sim/scenarios/$scene.yaml"
+done
+python3 sim/mission_check.py --depth-range 10 basic two_storey
+python3 sim/mission_check.py --depth-range 10 row_middle row_end
+```
+
+第一条运行无需仿真的仓库检查。循环为每个场景生成本地仿真世界、地图和真值。后两条无需 Gazebo 或 Claude 密钥，用于检查短量程下的
+几何流程。这个版本的联排用例预期失败。若有 Claude 密钥，可用
+`DEPTH_RANGE=10 ./scripts/eval_m2.sh basic` 在 Gazebo 中实验相同截断距离。
+
+任务失败时，先看评测目录的 `run_task.log` 和 `score.txt`。在该目录的
+`mission/` 子目录中，将 `eaves.json` 和场景真值比较可排查屋檐识别。若运行保存了
+`scans.npz`、`registration.json`、`flight_frames.npz`，也可以用于排查位姿与深度
+对齐。用 `python3 sim/scan_replay.py RUN_SCENARIO_DIR --errors` 回放，参数换成
+含 `mission/` 的场景评测目录。
+
+找不到飞机时，确认当前终端已加载 `scripts/env.sh`、仿真仍在运行，以及
+`ros2 topic list` 有 `/fmu/…` 话题。Gazebo 画面异常可先试无界面模式，也可查看
+[开发环境常见问题](DEV_SETUP.md#10-常见问题)。PX4 SITL 若反复报告电池不健康，
+可能是仿真停滞，重启后再试。需留存的运行可在运行目录放置 `KEEP` 文件。日志在本地，
+未保护的旧运行会轮换清理。
