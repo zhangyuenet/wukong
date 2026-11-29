@@ -1321,28 +1321,37 @@ class HouseTask(GutterTask):
         Mark the building's unseen cells as tall as the map allows (or as rays show).
 
         Covers the outline grown by a metre across, and along a townhouse row's
-        long axis by row_extension: a row goes on past what has been seen. Given
-        a rough position, as tall as the map says that house is at most. A ray
-        that crossed a cell unhindered caps what can stand there. Unseen space
-        elsewhere (near-ground blind spots, trees) is M4's obstacle work.
-        建筑外接矩形范围内没看到的格子按允许的最高建筑高度禁飞；联排沿长轴方向再向两侧
-        延伸，因为联排会在看到的部分之外继续。射线无阻经过的格子按射线高度封顶。
+        long axis by row_extension: a row goes on past what has been seen. Not
+        past the row's own end at an end unit (the target unit reaching it,
+        _unit_range, as the ring does): with a 10 m depth range the ground past
+        row_end's end was never seen, and every station there stood in this
+        zone. Given a rough position, as tall as the map says that house is at
+        most. A ray that crossed a cell unhindered caps what can stand there.
+        Unseen space elsewhere (near-ground blind spots, trees) is M4's
+        obstacle work. 建筑外接矩形范围内没看到的格子按允许的最高建筑高度禁飞；联排沿
+        长轴方向再向两侧延伸，因为联排会在看到的部分之外继续；端户在整排的尽头那一端不延伸
+        （目标户到了整排末端，_unit_range，与布站的判断相同）：10 米量程下 row_end 端头外面
+        的地面一直没看到，那里的站点全落在这个范围里。射线无阻经过的格子按射线高度封顶。
         其他未知空间（近地盲区、树木）属于 M4 的避障工作。
         """
         s = self.survey
         top = self._tallest(hm)
         self._update_free_space()
         seen = _dilate_mask(np.isfinite(hm.top), max(1, int(round(s.seen_fill / hm.res))))
-        r = self.full_rect
-        along = s.row_extension if self.is_row else 1.0
-        if r.width > r.length:             # long axis = the longer side
-            r = Rectangle(r.center, r.width, r.length, (r.bearing_deg + 90) % 360)
-        hu, hv = r.length / 2 + along, r.width / 2 + 1.0
+        r = _long_axis(self.full_rect)
+        lo = hi = s.row_extension if self.is_row else 1.0
+        unit = self._unit_range(r) if self.is_row else None
+        if unit is not None:
+            if unit[0] <= -r.length / 2 + 1e-6:
+                lo = 1.0                         # the row ends here
+            if unit[1] >= r.length / 2 - 1e-6:
+                hi = 1.0
+        u0, hv = -r.length / 2 - lo, r.width / 2 + 1.0
         cells = {}
         rows, cols = hm.top.shape
-        for a in range(int(2 * hu / res) + 1):
+        for a in range(int((r.length + lo + hi) / res) + 1):
             for b in range(int(2 * hv / res) + 1):
-                n, e = r.to_ne(-hu + a * res, -hv + b * res)
+                n, e = r.to_ne(u0 + a * res, -hv + b * res)
                 i, j = hm.cell(n, e)
                 if 0 <= i < rows and 0 <= j < cols and seen[i, j]:
                     continue                     # seen: its measured height applies

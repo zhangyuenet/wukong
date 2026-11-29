@@ -615,3 +615,17 @@ def test_before_going_over_a_roof_not_all_seen_class_a_looks_across_it_from_abov
 def test_a_roof_looked_over_from_above_needs_no_look():
     t, hm, planner = _row_front([_frame((10.0, 0.0, 9.3), 0.0)])
     assert t._roof_look((2.0, 0.0, 7.9), (24.0, 0.0, 7.9), hm, planner) is None
+
+
+@pytest.mark.parametrize('end_unit, east_end', [(True, 13.0 + 1.0), (False, 13.0 + 15.0)])
+def test_an_end_unit_row_does_not_go_on_past_its_own_end(end_unit, east_end):
+    """Unseen cells reach 15 m past each end of a row, but only a metre past an end unit's end."""
+    from wukong_perception.heightmap import HeightMap
+    row = Rectangle((15.0, 0.0), 26.0, 10.0, 90.0)            # east -13 .. +13
+    t = _row_task(row, ((10.0, 6.5), (10.0, 13.0)) if end_unit else ((10.0, -3.25), (10.0, 3.25)))
+    t.house.end_unit = end_unit
+    hm = HeightMap.from_points(np.array([[-10.0, -45.0, 0.0], [45.0, 45.0, 0.0]]), res=0.2)
+    cells = t._unknown_cells(hm, 0.5).cells
+    east = [hm.origin[1] + (j + 0.5) * 0.5 for _, j in cells]
+    assert max(east) == pytest.approx(east_end, abs=0.5)
+    assert min(east) == pytest.approx(-13.0 - 15.0, abs=0.5)  # the row goes on westwards
