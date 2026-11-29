@@ -16,10 +16,11 @@ sees decides whether the rest can follow.
 
 from dataclasses import dataclass
 import math
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from wukong_flight.skills import GoTo, Skill, TakePhoto
-from wukong_perception.voxels import VoxelMap
+from wukong_perception.geometry import CAMERA_OFFSET_FRD, DEPTH_RANGE
+from wukong_perception.voxels import VoxelConfig, VoxelMap
 
 Point3 = Tuple[float, float, float]      # north, east, altitude
 
@@ -91,6 +92,21 @@ class ExploreConfig:
     # 只用于测量：扫过的空间在体素地图里已确认为空时，更陡的一段（包括竖直升降）照原样飞，
     # 尽管飞的时候相机看不到。
     steep_seen_free: bool = False
+    # Climbs and descents outside the open column are no steeper than the
+    # camera sees the swept volume under (over) as it goes, within the depth
+    # range (max_slope_deg), and start after flying straight on, level, for
+    # lead_in metres (sloped): in open air, from a hover, a descent did not
+    # start at all after 2 m level, and went down whole after 3 m.
+    # 竖直通道以外的升降：坡度不超过相机边飞边在有效距离内看得到扫过空间底部（顶部）的坡度
+    # （max_slope_deg），并且先直线平飞 lead_in 米再开始：在空旷处从悬停开始，平飞 2 米后
+    # 下降根本开始不了，平飞 3 米后一次降到底。
+    depth_range: float = DEPTH_RANGE
+    lead_in: float = 3.5
+
+    @property
+    def max_slope_deg(self) -> float:
+        """Return the steepest climb or descent for this depth range (seen_slope_deg)."""
+        return seen_slope_deg(self.depth_range, self.radius, self.half_height)
 
 
 def reach(voxels: VoxelMap, start: Sequence[float], route: Sequence[Point3],
@@ -129,6 +145,40 @@ MAX_SLOPE_DEG = 20.0
 # and rounded to the centimetre, can rise a few millimetres more than it may.
 # 按上限规划的坡度在确认为空的地方截断、取整到厘米后，可能多出几毫米。
 SLOPE_TOLERANCE = 0.01      # m
+# The lowest (highest) ray of the depth frames mapped in flight: the camera's
+# 29 deg less a degree, as they are sampled every FLIGHT_STRIDE pixels.
+# 飞行中建图的深度帧最低（最高）的射线：相机的 29 度，减去隔像素取样少掉的约 1 度。
+FRAME_VIEW_DEG = 28.0
+# A leg rising or falling no more steeply than this flies as level: it needs
+# no level start (sloped). 坡度不超过这么多的一段按平飞对待，不需要先平飞。
+LEVEL_DEG = 5.0
+
+
+def seen_slope_deg(depth_range: float = DEPTH_RANGE, radius: float = 1.5,
+                   half_height: float = 0.75) -> float:
+    """
+    Return the steepest climb or descent whose swept volume the camera sees as it goes.
+
+    What the upright body sweeps on a slope reaches radius x slope +
+    half_height below (above) the path, and a voxel counts if any part of it
+    is in there. Under the point the drone has got to, the camera saw that
+    from far enough back along the same slope, and no further back than the
+    depth range less a metre. With 18.5 m that allows more than MAX_SLOPE_DEG;
+    with 10 m, 18.1 deg. Simulated in open air at 10 m, after a level start:
+    a 6.5 m descent at 18.1 deg went down whole, at 19 deg it stopped after
+    3.9 m, at 20 deg after 3.1 m. The camera is 0.26 m above the body, so the
+    descent is the harder. 返回相机边飞边看得到扫过空间的最大升降坡度。竖直圆柱在坡上
+    扫过的空间比航线低（高）半径 × 坡度 + 半高，体素只要有一部分在里面就算。飞机所到之处
+    的下方，相机要从同一坡上足够靠后的地方看到，又不能比有效距离减 1 米更远：18.5 米时
+    超过 MAX_SLOPE_DEG；10 米时为 18.1 度。在空旷处、10 米、平飞起步后模拟：18.1 度时
+    6.5 米的下降一次飞完，19 度在 3.9 米后停下，20 度在 3.1 米后。相机比机身高 0.26 米，
+    所以下降更难。
+    """
+    view = math.radians(FRAME_VIEW_DEG)
+    back = (depth_range - 1.0) * math.cos(view)
+    below = half_height + VoxelConfig().res / 2 - CAMERA_OFFSET_FRD[2]   # FRD: down is +
+    t = (back * math.tan(view) - below) / (back + radius)
+    return min(MAX_SLOPE_DEG, math.degrees(math.atan(max(t, 0.0))))
 
 
 def too_steep(a: Sequence[float], b: Sequence[float], max_slope_deg: float = MAX_SLOPE_DEG
@@ -139,42 +189,84 @@ def too_steep(a: Sequence[float], b: Sequence[float], max_slope_deg: float = MAX
 
 
 def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Point3, Point3], bool],
-           vertical_ok: Callable[[Point3], bool], max_slope_deg: float = MAX_SLOPE_DEG
-           ) -> Optional[List[Point3]]:
+           vertical_ok: Callable[[Point3], bool], max_slope_deg: float = MAX_SLOPE_DEG,
+           lead_in: float = 0.0, seen: Optional[Callable[[Point3, Point3], bool]] = None,
+           before: Optional[Sequence[float]] = None) -> Optional[List[Point3]]:
     """
     Return route with every climb or descent at most max_slope_deg, or None if it cannot be.
 
     A level camera sees at most 29 deg up and down, so class A changes altitude
     only on a slope it can see ahead (docs/OBSTACLE_AVOIDANCE.md, L0), except
     where vertical_ok(point) (the open column above the takeoff point). A leg
-    too steep gets the run it needs by the shortest of: backing off before a
-    climb, overshooting and coming back after a descent, taking it from the
-    next leg (a climb) or the one before (a descent), or climbing or descending
-    in another direction and coming back level. free(a, b): whether a leg is
-    clear on the planner's map. 水平相机向上向下最多看 29 度，A 级只在前方看得见的坡度
-    上改变高度（起飞点上方的开阔竖直通道除外）。太陡的一段取以下办法中最短的一个来获得
-    所需的水平距离：爬升前先后退、下降时冲过头再飞回来、从下一段（爬升）或上一段（下降）
-    借、或者朝别的方向升降再平飞回来。
+    too steep gets the run it needs by the shortest of: backing off first,
+    overshooting and coming back, taking it from the next leg (a climb) or the
+    one before (a descent), or climbing or descending in another direction and
+    coming back level. free(a, b): whether a leg is clear on the planner's map.
+    水平相机向上向下最多看 29 度，A 级只在前方看得见的坡度上改变高度（起飞点上方的开阔
+    竖直通道除外）。太陡的一段取以下办法中最短的一个来获得所需的水平距离：先后退、冲过头
+    再飞回来、从下一段（爬升）或上一段（下降）借、或者朝别的方向升降再平飞回来。
+
+    lead_in: a climb or descent outside the open column also starts after
+    flying straight on, level, this far in its direction, unless seen(a, b)
+    says what it sweeps is seen free already. What the body sweeps reaches
+    below (above) the path, and where the slope starts the camera has seen
+    that only from the straight run before it: in open air, from a hover, a
+    descent did not start at all after 2 m level, and went down whole after
+    3 m. Where the route does not fly straight on that far before a slope, the
+    slope is given that much more run, and the level start is flown first.
+    before: the point the drone came straight on from to start, if it did
+    (None: it turned there, or has only climbed). lead_in：竖直通道以外的升降还要先沿它的方向直线平飞这么远，除非
+    seen(a, b) 说明它扫过的空间已确认为空。机身扫过的空间比航线低（高），坡开始的地方
+    下面，相机只能从前面那段直线上看到：在空旷处从悬停开始，平飞 2 米后下降根本开始不了，
+    平飞 3 米后一次降到底。航线在坡前没有直飞这么远时，给这段坡多这么多水平距离，先飞
+    平的一段。before：飞机直线飞到起点之前所在的点（在起点转了向或者只是升降过时为
+    None）。
     """
     k = math.tan(math.radians(max_slope_deg))
+    level = math.tan(math.radians(LEVEL_DEG))
     pts: List[Point3] = [tuple(float(v) for v in start[:3])] + [tuple(p) for p in route]
+    known: Dict[Tuple[Point3, Point3], bool] = {}
 
-    def ok_leg(a: Point3, b: Point3) -> bool:
-        steep = abs(b[2] - a[2]) > k * math.dist(a[:2], b[:2]) + 1e-6
+    def lead(seq: List[Point3], j: int) -> float:
+        """Return how much straight level run leg j of seq still needs before it."""
+        a, b = seq[j - 1], seq[j]
+        run = math.dist(a[:2], b[:2])
+        if (lead_in <= 0.0 or run < 0.1 or abs(b[2] - a[2]) <= level * run
+                or vertical_ok(a) and vertical_ok(b)):
+            return 0.0
+        if seen is not None:
+            if (a, b) not in known:
+                known[(a, b)] = seen(a, b)
+            if known[(a, b)]:
+                return 0.0
+        u, straight, m = _unit(a, b), 0.0, j - 1
+        while m >= 1 and _same_way(seq[m - 1], seq[m], u):
+            straight += math.dist(seq[m - 1][:2], seq[m][:2])
+            m -= 1
+        if m == 0 and before is not None and _same_way(tuple(before[:3]), seq[0], u):
+            straight += math.dist(before[:2], seq[0][:2])
+        return max(0.0, lead_in - straight)
+
+    def ok_leg(seq: List[Point3], j: int) -> bool:
+        a, b = seq[j - 1], seq[j]
+        run = max(math.dist(a[:2], b[:2]) - lead(seq, j), 0.0)
+        steep = abs(b[2] - a[2]) > k * run + 1e-6
         return (not steep or (vertical_ok(a) and vertical_ok(b))) and free(a, b)
 
-    i = 1
+    i, changes = 1, 0
     while i < len(pts):
         a, b = pts[i - 1], pts[i]
-        if ok_leg(a, b) or not free(a, b) and not _steep(a, b, k):
+        if ok_leg(pts, i) or not free(a, b) and not _steep(a, b, k):
             i += 1                     # clear, or blocked for another reason: left as it is
             continue
+        changes += 1
+        if changes > 4 * len(route) + 8:
+            return None                # going round in circles; 改来改去没有结果
         best = None
-        for lo, hi, new in _slope_options(pts, i, k):
+        extra = lead_in if lead(pts, i) > 0.0 else 0.0
+        for lo, hi, new in _slope_options(pts, i, k, extra):
             cand = pts[:lo] + new + pts[hi:]
-            legs = list(zip(cand[max(lo - 1, 0):lo + len(new) + 1],
-                            cand[max(lo - 1, 0) + 1:lo + len(new) + 1]))
-            if all(ok_leg(p, q) for p, q in legs):
+            if all(ok_leg(cand, j) for j in range(max(lo, 1), min(lo + len(new) + 1, len(cand)))):
                 length = sum(math.dist(p, q) for p, q in zip(cand, cand[1:]))
                 if best is None or length < best[0]:
                     best = (length, cand)
@@ -182,6 +274,17 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
             return None
         pts = best[1]
         i = 1                          # check the whole route again
+    # The level starts. 先飞平的一段。
+    i = 1
+    while i < len(pts):
+        a, b = pts[i - 1], pts[i]
+        need = lead(pts, i)
+        if need > 0.0:
+            u = _unit(a, b)
+            p = (a[0] + u[0] * need, a[1] + u[1] * need, a[2])
+            if free(a, p) and free(p, b) and not _steep(p, b, k * (1 + 1e-6)):
+                pts.insert(i, p)
+        i += 1
     return [tuple(round(v, 2) for v in p) for p in pts[1:]]
 
 
@@ -189,19 +292,41 @@ def _steep(a: Sequence[float], b: Sequence[float], k: float) -> bool:
     return abs(b[2] - a[2]) > k * math.dist(a[:2], b[:2]) + 1e-6
 
 
-def _slope_options(pts: List[Point3], i: int, k: float):
-    """Yield (lo, hi, points): ways to give leg i (pts[i-1] -> pts[i]) the run it needs."""
+def _same_way(p: Sequence[float], q: Sequence[float], u: Tuple[float, float],
+              tol_deg: float = 5.0) -> bool:
+    """Return whether the leg p -> q goes along horizontal unit u (within tol_deg)."""
+    run = math.dist(p[:2], q[:2])
+    if run < 0.1:
+        return False
+    return ((q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]) / run >= math.cos(math.radians(tol_deg))
+
+
+def _slope_options(pts: List[Point3], i: int, k: float, extra: float = 0.0):
+    """
+    Yield (lo, hi, points): ways to give leg i (pts[i-1] -> pts[i]) the run it needs.
+
+    Climbs and descents alike may back off first or overshoot and come back,
+    and a leg with too little run of its own, not only a vertical one, may
+    climb or descend another way and come back level: behind a row, 9 m down
+    from above the ridge, the way on and back was past the geofence and
+    backing off went into the house. extra: run for a level start on top
+    (sloped's lead_in). 爬升、下降都可以先后退，或冲过头再飞回来；水平距离不够的一段
+    （不只是竖直的）也可以朝别的方向升降再平飞回来：在联排背面从屋脊上方下降 9 米时，冲过头
+    再回来超出了地理围栏，先后退则进了房子。extra：另加先平飞的距离。
+    """
     a, b = pts[i - 1], pts[i]
     run, rise = math.dist(a[:2], b[:2]), b[2] - a[2]
-    need = abs(rise) / k + 0.01
+    need = abs(rise) / k + extra + 0.01
     ahead = [] if run < 0.1 else [((b[0] - a[0]) / run, (b[1] - a[1]) / run)]
     turns = [(math.cos(math.pi * m / 4), math.sin(math.pi * m / 4)) for m in range(8)]
 
     def at(p, d, s, z):
         return (p[0] + d[0] * s, p[1] + d[1] * s, z)
+    for d in ahead:                                           # back off first
+        yield i, i, [at(a, d, -(need - run), a[2])]
+    for d in ahead:                                           # overshoot, come back
+        yield i, i, [at(b, d, need - run, b[2])]
     if rise > 0:
-        for d in ahead:                                       # back off first
-            yield i, i, [at(a, d, -(need - run), a[2])]
         if i + 1 < len(pts) and abs(pts[i + 1][2] - b[2]) < 1e-6:   # along the next leg
             c = pts[i + 1]
             s = _farther_along(a, b, c, need)
@@ -211,9 +336,10 @@ def _slope_options(pts: List[Point3], i: int, k: float):
             for d in turns:
                 q = at(a, d, need, b[2])
                 yield (i, i + 1, [q]) if i + 1 < len(pts) else (i, i, [q])
+        elif run < need:
+            for d in turns:
+                yield i, i, [at(a, d, need, b[2])]
     else:
-        for d in ahead:                                       # overshoot, come back
-            yield i, i, [at(b, d, need - run, b[2])]
         if i >= 2 and abs(pts[i - 2][2] - a[2]) < 1e-6:      # along the leg before
             p = pts[i - 2]
             s = _farther_along(b, a, p, need)
@@ -223,6 +349,9 @@ def _slope_options(pts: List[Point3], i: int, k: float):
             for d in turns:
                 q = at(b, d, -need, a[2])
                 yield (i - 1, i, [q]) if i >= 2 else (i, i, [q])
+        elif run < need:
+            for d in turns:
+                yield i, i, [at(b, d, -need, a[2])]
 
 
 def _unit(a: Sequence[float], b: Sequence[float]) -> Tuple[float, float]:

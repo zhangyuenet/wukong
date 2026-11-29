@@ -7,8 +7,8 @@ import math
 import numpy as np
 import pytest
 from wukong_flight.skills import GoTo, TakePhoto
-from wukong_mission.explore import (back_along, ExploreConfig, legs_facing_ahead, reach, sloped,
-                                    Stop, stops_of, too_steep)
+from wukong_mission.explore import (back_along, ExploreConfig, legs_facing_ahead, reach,
+                                    seen_slope_deg, sloped, Stop, stops_of, too_steep)
 from wukong_perception.voxels import Ball, VoxelMap
 
 CAM = (0.0, 0.0, 5.0)
@@ -186,9 +186,118 @@ def test_a_steep_climb_backs_off_first():
 
 
 def test_no_slope_without_room_for_it_except_straight_up_in_the_open_column():
-    def wall_behind(a, b):
-        return min(a[0], b[0]) >= -2.0
-    assert sloped((0.0, 0.0, 4.5), [(10.0, 0.0, 11.0)], wall_behind, _nowhere) is None
-    in_column = sloped((0.0, 0.0, 4.5), [(0.0, 0.0, 11.0), (10.0, 0.0, 11.0)], wall_behind,
+    def walled_in(a, b):                        # 2 m behind, 12 m ahead, 2 m either side
+        return all(-2.0 <= p[0] <= 12.0 and abs(p[1]) <= 2.0 for p in (a, b))
+    assert sloped((0.0, 0.0, 4.5), [(10.0, 0.0, 11.0)], walled_in, _nowhere) is None
+    in_column = sloped((0.0, 0.0, 4.5), [(0.0, 0.0, 11.0), (10.0, 0.0, 11.0)], walled_in,
                        lambda p: math.hypot(p[0], p[1]) < 1.0)
     assert in_column == [(0.0, 0.0, 11.0), (10.0, 0.0, 11.0)]
+
+
+def test_the_steepest_slope_is_lower_with_a_shorter_depth_range():
+    assert seen_slope_deg(18.5) == 20.0
+    assert seen_slope_deg(10.0) == pytest.approx(18.1, abs=0.05)
+    assert seen_slope_deg(8.0) < seen_slope_deg(10.0)
+    assert ExploreConfig(depth_range=10.0).max_slope_deg == seen_slope_deg(10.0)
+
+
+def _frame(m, body, heading, depth=10.0):
+    """
+    Add a depth frame in open air over flat ground: a ray a degree, as mapped in flight.
+
+    The camera 0.26 m above the body, 72 by 56 deg; nothing within range but
+    the ground. 空旷处平地上的一帧：每度一条射线，相机比机身高 0.26 米，视场 72 × 56 度，
+    量程内只有地面。
+    """
+    cam = (body[0], body[1], body[2] + 0.26)
+    yaw, pitch = np.meshgrid(heading + np.radians(np.arange(-36.0, 36.5)),
+                             np.radians(np.arange(-28.0, 28.5)))
+    d = np.column_stack([np.cos(pitch.ravel()) * np.cos(yaw.ravel()),
+                         np.cos(pitch.ravel()) * np.sin(yaw.ravel()), np.sin(pitch.ravel())])
+    with np.errstate(divide='ignore'):
+        ground = np.where(d[:, 2] < 0, -cam[2] / d[:, 2], np.inf)
+    hit = ground < depth
+    m.add_rays(cam, np.asarray(cam) + np.where(hit, ground, depth)[:, None] * d, hit)
+
+
+def _descend(slope_deg, level, h0=11.0, drop=6.5, depth=10.0):
+    """Fly north level for level m from a hover, then down a slope as far as seen free."""
+    from wukong_perception.voxels import VoxelConfig
+    m = VoxelMap((0.0, 0.0), VoxelConfig(no_return_free=depth))
+    for k in range(int(level) + 1):
+        _frame(m, (-level + k, 0.0, h0), 0.0, depth)       # in flight, a frame a metre
+    _frame(m, (0.0, 0.0, h0), 0.0, depth)                   # and a scan where it stops
+    cur = (0.0, 0.0, h0)
+    goal = (drop / math.tan(math.radians(slope_deg)), 0.0, h0 - drop)
+    for _ in range(12):                                     # part seen free, look, again
+        part, whole = reach(m, cur, [goal])
+        if not part:
+            break
+        end = part[-1]
+        for k in range(1, int(math.dist(cur, end)) + 1):
+            _frame(m, tuple(c + (e - c) * k / math.dist(cur, end) for c, e in zip(cur, end)),
+                   0.0, depth)
+        _frame(m, end, 0.0, depth)
+        cur = end
+        if whole:
+            break
+    return h0 - cur[2]
+
+
+def test_at_ten_metres_a_descent_needs_a_level_start_and_a_gentler_slope():
+    """
+    Behind a row the drone came down from above the ridge in open air: only as far as seen.
+
+    What the body sweeps on a slope reaches 1.3 m below the path; under the
+    start of the slope that is seen only from the level run before it. And
+    with 10 m the camera sees it under the drone further on only if the slope
+    is no steeper than seen_slope_deg. 联排背面，飞机在空旷处从屋脊上方下降，只能降到
+    看到的地方。坡上机身扫过的空间比航线低 1.3 米；坡开始处的下方只能从前面那段平飞中看到。
+    10 米量程下，坡度不超过 seen_slope_deg 时，相机才能在后面看到飞机下方的这部分。
+    """
+    gentle = seen_slope_deg(10.0)
+    assert _descend(gentle, 3.5) == pytest.approx(6.5, abs=0.01)
+    assert _descend(gentle, 0.0) == 0.0                     # from a hover: not at all
+    assert _descend(20.0, 3.5) < 3.5                        # stops after ~3 m
+
+
+def test_a_slope_not_seen_yet_starts_after_flying_level_straight_on():
+    start, route = (0.0, 0.0, 11.0), [(30.0, 0.0, 4.5)]
+    k = {'lead_in': 3.5}
+    assert sloped(start, route, _all_clear, _nowhere, 18.1, **k) == [(3.5, 0.0, 11.0),
+                                                                     (30.0, 0.0, 4.5)]
+    # Came straight on: no need. Seen free already: none either. 直线飞过来的不需要；
+    # 已确认为空的也不需要。
+    assert sloped(start, route, _all_clear, _nowhere, 18.1, before=(-5.0, 0.0, 11.0),
+                  **k) == route
+    assert sloped(start, route, _all_clear, _nowhere, 18.1, seen=lambda a, b: True,
+                  **k) == route
+    # Came from the side: still needed. 从侧面过来的仍然需要。
+    assert sloped(start, route, _all_clear, _nowhere, 18.1, before=(0.0, -5.0, 11.0),
+                  **k)[0] == (3.5, 0.0, 11.0)
+    assert sloped(start, [(30.0, 0.0, 11.0)], _all_clear, _nowhere, 18.1, **k) == [
+        (30.0, 0.0, 11.0)]                                  # level: no slope to start
+
+
+def test_a_descent_with_no_room_in_its_own_way_goes_down_along_the_row():
+    """
+    Behind a row, 9.2 m down to a station 1.7 m ahead.
+
+    On past it is past the geofence, back off is into the house: along the row
+    then, and back level. 在联排背面，要下降 9.2 米到前方 1.7 米处的站点：往前冲过头
+    超出地理围栏，后退会进房子，于是沿联排方向下降，再平飞回来。
+    """
+    def clear(a, b):
+        return all(22.0 <= p[0] <= 40.0 for p in (a, b))
+    start, goal = (25.9, -0.2, 13.7), (27.6, -0.2, 4.5)
+    for lead_in in (0.0, 3.5):
+        out = sloped(start, [goal], clear, _nowhere, 18.1, lead_in=lead_in)
+        assert out[-1] == goal
+        legs = _legs(start, out)
+        assert all(_slope(a, b) <= 18.1 + 0.01 for a, b in legs)
+        down = next(j for j, (a, b) in enumerate(legs) if b[2] < a[2])
+        a, b = legs[down]
+        assert abs(b[1] - a[1]) > 25.0                      # along the row, east or west
+        if lead_in:                                         # after flying straight on, level
+            before = legs[down - 1][0]
+            assert before[2] == a[2] == start[2] and math.dist(before, a) >= 3.5

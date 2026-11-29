@@ -712,7 +712,7 @@ class HouseTask(GutterTask):
                 cur = tuple(way[-1]) if way else cur
                 self._queue.pop(0)
                 continue
-            route = self._route(planner, cur, stop.goal)
+            route = self._route(planner, cur, stop.goal, self._came_from(cur, flying))
             if route is not None and self._by_column(planner, cur, stop, route, flying):
                 self._column_chosen.add(stop.label)
                 self._queue.insert(0, Stop(cur, None, (), 'above the takeoff point', home=True))
@@ -834,7 +834,8 @@ class HouseTask(GutterTask):
         return [tuple(p) for p in way]
 
     def _route(self, planner: Planner, cur: Tuple[float, float, float],
-               goal: Sequence[float]) -> Optional[List[Tuple[float, float, float]]]:
+               goal: Sequence[float], before: Optional[Sequence[float]] = None
+               ) -> Optional[List[Tuple[float, float, float]]]:
         """
         Plan the way from cur to goal, changing altitude where the camera can see it.
 
@@ -862,13 +863,48 @@ class HouseTask(GutterTask):
         direct = planner.path(cur, goal)
         if direct is not None:
             planned.append(direct)
-        ways = [w for w in (sloped(cur, r, planner.segment_free, self._in_column)
-                            for r in planned) if w is not None]
+        ways = [w for w in (self._sloped(cur, r, planner, before) for r in planned)
+                if w is not None]
         if self.explore.steep_seen_free:
             ways += [r for r in planned if self._seen_free(cur, r)]
         if ways:
             return min(ways, key=lambda w: self._cost(cur, w))
         return planned[0] if planned else None
+
+    def _sloped(self, cur: Sequence[float], route: Sequence[Sequence[float]], planner: Planner,
+                before: Optional[Sequence[float]] = None
+                ) -> Optional[List[Tuple[float, float, float]]]:
+        """
+        Return route with its climbs and descents as class A flies them, or None if it cannot.
+
+        No steeper than the camera sees under (over) as it goes at this depth
+        range, and each not seen free yet after a level start (explore.sloped,
+        ExploreConfig.lead_in). Where there is no room for the level start,
+        without it: the drone may then get only part of the way before it must
+        look again, as it did before. before: the point the drone comes
+        straight on to cur from. 按 A 级的方式改造航线中的升降：坡度不超过这个有效距离下
+        相机边飞边看得到下方（上方）的坡度；还没确认为空的升降先平飞一段。没有平飞的余地时
+        不平飞：飞机可能只飞一部分就要再看一眼，和以前一样。before：飞机直线飞到 cur 之前
+        所在的点。
+        """
+        x, voxels = self.explore, self._update_voxels()
+
+        def seen(a: Tuple[float, float, float], b: Tuple[float, float, float]) -> bool:
+            return voxels.first_blocked(a, b, x.radius, x.half_height) is None
+        route = [tuple(p) for p in route]
+        out = sloped(cur, route, planner.segment_free, self._in_column, x.max_slope_deg,
+                     x.lead_in, seen, before)
+        if out is None and x.lead_in > 0.0:
+            out = sloped(cur, route, planner.segment_free, self._in_column, x.max_slope_deg)
+        return out
+
+    def _came_from(self, cur: Sequence[float], flying: Sequence[Sequence[float]]
+                   ) -> Optional[Tuple[float, float, float]]:
+        """Return the point the drone comes to cur from: the trail, then what it is to fly."""
+        for p in reversed(list(self.trail) + list(flying)):
+            if math.dist(p, cur[:3]) > 0.1:
+                return tuple(p)
+        return None
 
     def _seen_free(self, cur: Sequence[float], route: Sequence[Sequence[float]]) -> bool:
         """Return whether all that flying route from cur sweeps is seen free."""
@@ -898,7 +934,8 @@ class HouseTask(GutterTask):
             return False
         home = self._way_home(cur, planner, flying)
         end = tuple(home[-1]) if home else cur
-        rest = self._route(planner, end, stop.goal) if self._in_column(end) else None
+        came = tuple(home[-2]) if len(home) > 1 else cur
+        rest = self._route(planner, end, stop.goal, came) if self._in_column(end) else None
         if rest is None or not self._legal(end, rest):
             return False
         # Only if it changes altitude there: from the column a row is also gone
@@ -936,7 +973,8 @@ class HouseTask(GutterTask):
         out: List[Tuple[float, float, float]] = []
         a = tuple(cur[:3])
         for p in (tuple(q) for q in route):
-            if too_steep(a, p) and not (self._in_column(a) and self._in_column(p)):
+            if (too_steep(a, p, self.explore.max_slope_deg)
+                    and not (self._in_column(a) and self._in_column(p))):
                 break
             out.append(p)
             a = p
@@ -1014,7 +1052,7 @@ class HouseTask(GutterTask):
         if not self.survey.seen_free_only:
             return route or []
         if route is not None and not self.explore.steep_seen_free:
-            route = sloped(end, route, planner.segment_free, self._in_column)
+            route = self._sloped(end, route, planner)
         if route is not None and self._seen_free(end, route):
             return route
         back = back_along(self.trail + list(self._flying if flying is None else flying), end,
@@ -1045,7 +1083,8 @@ class HouseTask(GutterTask):
         voxels, x = self._update_voxels(), self.explore
 
         def ok(a: Tuple[float, float, float], b: Tuple[float, float, float]) -> bool:
-            if too_steep(a, b) and not (self._in_column(a) and self._in_column(b)):
+            if (too_steep(a, b, x.max_slope_deg)
+                    and not (self._in_column(a) and self._in_column(b))):
                 return False
             return (planner.segment_free(a, b)
                     and voxels.first_blocked(a, b, x.radius, x.half_height) is None)

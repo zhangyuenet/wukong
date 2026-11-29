@@ -31,12 +31,14 @@ CAMERA_OFFSET_FRD = (0.132, 0.0, -0.26)
 # over the unseen back eave. 18.5 m (just inside Gazebo's 19.1 m clip) until
 # the survey explores through seen-free space (M4, OBSTACLE_AVOIDANCE.md
 # section 9). WUKONG_DEPTH_RANGE tries another, e.g. 10 (sim/mission_check.py
-# --depth-range, eval_m2.sh with DEPTH_RANGE=10): detached houses work with 10 m,
-# townhouse rows not yet. 有效深度距离 R：超出的读数一律丢弃，当作没有回波。真实的
+# --depth-range, eval_m2.sh with DEPTH_RANGE=10): offline all six scenarios pass with
+# 10 m, in Gazebo the townhouse rows too (2026-11-29); detached houses have not been flown
+# there with 10 m yet. 有效深度距离 R：超出的读数一律丢弃，当作没有回波。真实的
 # OAK-D Lite 对 10 米外的树叶不可靠，M4 要在 10 米下工作。但现在还不行：M3 的扫描默认从
 # 一侧就能看到整栋建筑，10 米时只看到 10 米深联排的前 3 米，把一个站点排到了没看到的后檐
 # 上方。在扫描改为只穿过已确认为空的空间逐步探索之前，取 18.5 米。环境变量
-# WUKONG_DEPTH_RANGE 可以试别的值（如 10）：独立屋在 10 米下可以，联排还不行。
+# WUKONG_DEPTH_RANGE 可以试别的值（如 10）：离线六个场景在 10 米下都通过，Gazebo 中联排
+# 也通过了（2026-11-29），独立屋还没有在 Gazebo 里用 10 米飞过。
 DEPTH_RANGE = float(os.environ.get('WUKONG_DEPTH_RANGE', '18.5'))
 
 # Depth frames taken in flight, for the voxel map: a new one each time the

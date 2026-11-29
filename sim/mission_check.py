@@ -40,7 +40,7 @@ import raycast  # noqa: E402
 from wukong_flight.skills import (check_plan, Decide, GoTo, Limits, ReturnHome,  # noqa: E402
                                   Scan, Skill, Takeoff, TakePhoto)
 from wukong_mission.classify import TruthClassifier  # noqa: E402
-from wukong_mission.explore import MAX_SLOPE_DEG, too_steep  # noqa: E402
+from wukong_mission.explore import too_steep  # noqa: E402
 from wukong_mission.gutter_task import GutterRequest  # noqa: E402
 from wukong_mission.house_task import HouseTask, OVERVIEW  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
@@ -195,7 +195,8 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                 problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
                                 f'{new[2]:.1f} passes {d:.1f} m from the house at '
                                 f'N {n:.1f} E {e:.1f} alt {z:.1f}')
-            if too_steep(pos, new) and not (task._in_column(pos) and task._in_column(new)):
+            if (too_steep(pos, new, task.explore.max_slope_deg)
+                    and not (task._in_column(pos) and task._in_column(new))):
                 out.steep.append((tuple(round(v, 1) for v in pos),
                                   tuple(round(v, 1) for v in new)))
             # The drone turns towards look_at as the leg starts (Mission).
@@ -298,7 +299,8 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     task._ground = json.load(open(eaves_json))['ground_level'] if os.path.exists(eaves_json) else 0
     print(f'   {flight.scans} scans ({task.way_checks} way checks), {len(photos)} photos '
           f'planned, {len(task.skipped)} skipped, {flight.flown:.0f} m flown, '
-          f'{len(flight.steep)} leg(s) steeper than {MAX_SLOPE_DEG:g} deg outside the column, '
+          f'{len(flight.steep)} leg(s) steeper than {task.explore.max_slope_deg:.1f} deg '
+          f'outside the column, '
           f'{time.time() - t0:.0f}s')
     if verbose:
         for a, b in flight.steep:
