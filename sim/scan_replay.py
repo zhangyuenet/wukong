@@ -40,8 +40,9 @@ from wukong_perception.heightmap import (buildings, eave_lines, edge_cells,  # n
                                          ground_height, HeightMap, Rectangle)
 from wukong_perception.register import align_scans  # noqa: E402
 
-# Scans along the way look past the house (HouseTask._heightmap). 沿途的扫描不对着房屋。
-NOT_SURVEY = ('look around', 'look ahead', 'way check')
+# Scans along the way look past the house, a roof look sees only roof
+# (HouseTask._survey_scans). 沿途的扫描不对着房屋；从屋顶上方看只看到屋面。
+NOT_SURVEY = ('look around', 'look ahead', 'way check', 'roof look')
 
 
 def load_run(run: str) -> Tuple[List[np.ndarray], np.ndarray, List[str], dict, str]:
