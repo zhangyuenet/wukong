@@ -213,6 +213,30 @@ class VoxelMap:
         broken = np.nonzero(~free[:top[-1]])[0]
         return float(self.origin[2] + (broken[-1] + 1 if len(broken) else 0) * self.res)
 
+    def open_down_from(self, north: float, east: float, height: float) -> float:
+        """
+        Return how far down from height the column over (north, east) is seen free; inf if not.
+
+        The bottom of the run of free voxels reaching down from the one at
+        height, unbroken by any voxel hit or not seen; inf if that one is not
+        free. Rays through a window, crossing a room under a roof never seen,
+        do not reach up to the roof: they do not count. 这一列从 height 往下确认为空、
+        一直到多低：从 height 处的体素往下、不被任何击中或没看过的体素打断的一段的底面；
+        height 处不是空的则为 inf。透过窗户、从没看到的屋顶下方的房间里穿过的射线够不到
+        屋顶，不算。
+        """
+        i = int(math.floor((north - self.origin[0]) / self.res))
+        j = int(math.floor((east - self.origin[1]) / self.res))
+        k = int(math.floor((height - self.origin[2]) / self.res))
+        if not (0 <= i < self.shape[0] and 0 <= j < self.shape[1] and 0 <= k < self.shape[2]):
+            return math.inf
+        base = (i * self.shape[1] + j) * self.shape[2]
+        free = self._state(base + np.arange(k + 1)) == FREE
+        if not free[k]:
+            return math.inf
+        broken = np.nonzero(~free[:k])[0]
+        return float(self.origin[2] + (broken[-1] + 1 if len(broken) else 0) * self.res)
+
     def _state(self, flat: np.ndarray) -> np.ndarray:
         h = self.hits.ravel()[flat].astype(np.int32)
         f = self.frees.ravel()[flat].astype(np.int32)

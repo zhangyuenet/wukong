@@ -101,12 +101,31 @@ class Building:
 
 
 def buildings(hm: HeightMap, takeoff: Tuple[float, float], min_height: float = 1.5,
-              min_area: float = 8.0, gap: float = 0.5) -> List[Building]:
-    """Find connected raised regions, nearest first. Gaps up to `gap` m are bridged."""
+              min_area: float = 8.0, gap: float = 0.5, unseen_gap: float = 0.0,
+              open_from: Optional[Callable[[float, float, float], float]] = None,
+              drop: float = 1.0) -> List[Building]:
+    """
+    Find connected raised regions, nearest first. Gaps up to `gap` m are bridged.
+
+    Pieces with only unseen cells between them, up to unseen_gap m apart, are
+    one building: a roof deeper than the depth camera reaches from either side
+    shows as a front and a back piece, the ridge between them never in range.
+    open_from(north, east, height), if given, says how far down from height
+    (altitude frame) a column is seen free, unbroken (VoxelMap.open_down_from).
+    An unseen cell seen free from the height of the roof beside it down to more
+    than `drop` below that is not crossed: the roof ends before it. Rays through
+    a window, under a roof never seen, do not reach up to the roof's height.
+    只隔着没看到的格子、相距不超过 unseen_gap 米的几块算同一栋：进深超过深度相机从两侧
+    所及的屋顶，会分成前后两块，中间的屋脊始终不在量程内。open_from 给出一列从某个高度往下
+    连续确认为空到多低：从旁边屋面的高度往下确认为空、一直到比它低 drop 米以上的格子不能
+    越过，屋面在那之前已经结束。透过窗户、在没看到的屋顶下方穿过的射线够不到屋面的高度。
+    """
     raised = hm.raised(min_height)
     # Close small holes (unseen cells under eaves, between scans). 补上小空洞。
     k = max(1, int(round(gap / hm.res)))
     grown = _dilate(raised, k)
+    if unseen_gap > 0:
+        grown |= _through_unseen(hm, raised, unseen_gap / 2, open_from, drop)
     labels, n = _label(grown)
     out = []
     for lab in range(1, n + 1):
@@ -119,6 +138,40 @@ def buildings(hm: HeightMap, takeoff: Tuple[float, float], min_height: float = 1
         dist = float(np.min(np.hypot(centers[:, 0] - takeoff[0], centers[:, 1] - takeoff[1])))
         out.append(Building(mask, dist, float(np.nanmax(hm.top[mask]))))
     out.sort(key=lambda b: b.distance)
+    return out
+
+
+def _through_unseen(hm: HeightMap, raised: np.ndarray, reach: float,
+                    open_from: Optional[Callable[[float, float, float], float]],
+                    drop: float) -> np.ndarray:
+    """
+    Return the raised cells grown by up to reach m through unseen cells only.
+
+    Each unseen cell takes the height of the highest roof next to it, and is
+    not entered if open_from shows it seen free from that height down to more
+    than drop below it. 只穿过没看到的格子向外长 reach 米。每个格子取旁边最高的屋面
+    高度；从那个高度往下确认为空、一直到比它低 drop 米以上的就不进入。
+    """
+    unseen = ~np.isfinite(hm.top)
+    height = np.where(raised, hm.top, -np.inf)
+    out = raised.copy()
+    blocked = np.zeros_like(raised)
+    for _ in range(int(round(reach / hm.res))):
+        roof = _grey_dilate(height)
+        front = unseen & ~out & ~blocked & np.isfinite(roof)
+        if open_from is not None:
+            for i, j in np.argwhere(front):
+                n, e = hm.center((int(i), int(j)))
+                h = float(roof[i, j])
+                if open_from(n, e, h + hm.ground_level) - hm.ground_level < h - drop:
+                    front[i, j] = False
+                    # The roof next to it only gets higher: it stays blocked.
+                    # 旁边的屋面只会变高，这个格子一直不能进入。
+                    blocked[i, j] = True
+        if not front.any():
+            break
+        out |= front
+        height = np.where(front, roof, height)
     return out
 
 

@@ -574,3 +574,44 @@ def test_a_way_cut_short_ends_where_its_last_leg_passes_the_check_on_its_own():
         [(4.0, 0.0, 6.0), (8.75, 0.0, 6.0)]
     assert HouseTask._checked_part(cur, [(4.0, 0.0, 6.0)], planner) == [(4.0, 0.0, 6.0)]
     assert HouseTask._checked_part((9.5, 0.0, 6.0), [(10.0, 0.0, 6.0)], planner) == []
+
+
+def test_class_a_goes_home_along_the_trail_only_as_far_as_the_open_column():
+    """Above the takeoff point since, then round the house again: home from the column."""
+    t = _class_a([])
+    t.trail += [(10.0, 0.0, 6.0), (10.0, 10.0, 6.0), (0.5, 0.5, 6.0)]
+    way = t._way_home((0.5, -5.0, 6.0), Planner(world().limits, home=(0.0, 0.0)), [])
+    assert way == [(0.5, 0.5, 6.0), (0.0, 0.0, 6.0)]
+
+
+def _row_front(depth_rays=()):
+    """Return a class A task that has seen a row's front 3 m only, and its height map."""
+    from wukong_perception.heightmap import building_rectangle, buildings, HeightMap
+    n, e = np.meshgrid(np.arange(-2.0, 10.4, 0.1), np.arange(-12.0, 12.0, 0.1))
+    ground = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])
+    far = [(30.0, -12.0, 0.0), (30.0, 12.0, 0.0)]       # the grid reaches past the roof
+    hm = HeightMap.from_points(np.vstack([_block((12.0, 0.0), (3.0, 20.0), 6.8), ground, far]),
+                               res=0.2)
+    t = _class_a(list(depth_rays))
+    t.is_row = True
+    t.full_rect = t.rect = building_rectangle(hm, buildings(hm, (0.0, 0.0), min_height=2.5)[0])
+    t.building_top = 6.8 + hm.ground_level
+    return t, hm, Planner(t._survey_limits(hm), home=t.start)
+
+
+def test_before_going_over_a_roof_not_all_seen_class_a_looks_across_it_from_above():
+    t, hm, planner = _row_front()
+    here, goal = (2.0, 0.0, 7.9), (24.0, 0.0, 7.9)
+    (n, e, alt), face = t._roof_look(here, goal, hm, planner)
+    assert 10.5 <= n <= 11.5 and e == pytest.approx(0.0)   # over the seen roof, near its front
+    assert alt == pytest.approx(6.8 + 2.0 + 0.5)            # margin and half a metre above
+    assert face == (24.0, 0.0)
+    assert not any(z.contains(n, e, alt) for z in planner.zones)
+    t._roof_looks.append((n, e, alt))
+    assert t._roof_look(here, goal, hm, planner) is None    # looked from there already
+    assert t._roof_look((10.0, 0.0, 9.3), goal, hm, planner) is None   # as near already
+
+
+def test_a_roof_looked_over_from_above_needs_no_look():
+    t, hm, planner = _row_front([_frame((10.0, 0.0, 9.3), 0.0)])
+    assert t._roof_look((2.0, 0.0, 7.9), (24.0, 0.0, 7.9), hm, planner) is None

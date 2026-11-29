@@ -41,7 +41,7 @@ from wukong_perception.geometry import DEPTH_RANGE, Eave, merge
 from wukong_perception.heightmap import (building_rectangle, buildings, eave_lines, edge_cells,
                                          FreeSpace, ground_height, HeightMap, Rectangle)
 from wukong_perception.register import align_scans, Alignment
-from wukong_perception.voxels import Column, VoxelMap
+from wukong_perception.voxels import Column, FREE, VoxelMap
 
 from .explore import (back_along, ExploreConfig, legs_facing_ahead, reach, sloped, Stop,
                       stops_of, too_steep)
@@ -60,6 +60,9 @@ OVERVIEW = 'house overview'
 SURVEY_STEP = 'survey step'
 CONTINUE = 'continue'              # go on with the queued stops (seen_free_only)
 WAY_CHECK = 'way check'            # scan along the way before going on
+# Scan across the roof from above it before going over (_roof_look): it shows
+# the roof, not its eaves. 越过屋顶之前从上方看过去的扫描：看到的是屋面，不是屋檐。
+ROOF_LOOK = 'roof look'
 UNSEEN_HOUSE = 'house (not seen yet)'   # no-fly zone of the building's unseen cells
 # What a way check costs, as metres of flight, when choosing between ways: in
 # Gazebo it takes about 8 s (turn, settle, scan, decide), some 20 m at the speeds
@@ -108,6 +111,12 @@ class SurveyConfig:
     # house that must be seen from outside the circle. 给了大概位置、不能再靠近时，
     # 从圆外至少要看到房屋多大的一部分。
     min_part_area: float = 8.0          # m^2
+    # Raised pieces with only unseen cells between them, up to this far apart,
+    # are one building (heightmap.buildings): with a 10 m depth range a row's
+    # front and back roofs were seen, its ridge never, and it came out as two.
+    # 只隔着没看到的格子、相距不超过这么远的几块算同一栋：10 米量程下联排的前后坡都看到了，
+    # 屋脊始终没看到，被分成了两栋。
+    unseen_gap: float = 4.0             # m
     low_offset: float = 7.0             # m out from the outline, low ring
     low_altitude: float = 4.5
     high_offset: float = 10.0           # high ring: far enough to see the near roof edge
@@ -318,6 +327,7 @@ class HouseTask(GutterTask):
         self._column_chosen: set = set()       # ... because that was shorter (_by_column)
         self._looks: List[Tuple[Tuple[float, float, float], float]] = []
         self.way_checks = 0
+        self._roof_looks: List[Tuple[float, float, float]] = []   # see _roof_look
         self.building_top = 0.0
         self.ring = 'high'             # high ring first, then low
         self.progress = 0.0            # radians travelled round the building in this ring
@@ -381,8 +391,12 @@ class HouseTask(GutterTask):
         """Return, per scan, whether it looked at the house (not on the way, nor around)."""
         labels = list(getattr(self.depth, 'labels', []))
         labels += [''] * (len(self.depth.clouds) - len(labels))
-        # Scans along the way look past the house, not at it. 沿途的扫描不是对着房屋。
-        return [not str(lab).startswith((LOOK_AROUND, LOOK_AHEAD, WAY_CHECK))
+        # Scans along the way look past the house, not at it. A roof look sees
+        # only roof: lined up with the rest, one was turned 9 deg and made a
+        # false eave near the ridge (row_middle, 10 m depth range).
+        # 沿途的扫描不是对着房屋。从屋顶上方看过去只看到屋面：与其他扫描对齐时曾有一次被
+        # 转了 9 度，在屋脊附近多出一条假屋檐（row_middle，10 米量程）。
+        return [not str(lab).startswith((LOOK_AROUND, LOOK_AHEAD, WAY_CHECK, ROOF_LOOK))
                 for lab in labels]
 
     def _lined_up(self) -> list:
@@ -578,7 +592,9 @@ class HouseTask(GutterTask):
         """
         s = self.survey
         found = buildings(hm, self.start, min_height=s.min_building_height,
-                          min_area=s.min_building_area if min_area is None else min_area)
+                          min_area=s.min_building_area if min_area is None else min_area,
+                          unseen_gap=s.unseen_gap,
+                          open_from=self._update_voxels().open_down_from)
         if self.hint is None:
             return [b for b in found if b.distance <= self.world.search_radius]
         c = self.hint.approx_center
@@ -983,8 +999,16 @@ class HouseTask(GutterTask):
         where it must go over something), otherwise (class A, seen_free_only)
         back along the trail flown. flying: the points the drone will have
         flown by end since the last decision (default: those of the skills last
-        given). 规划的回家路线全部确认为空、而且按 A 级的方式升降时走它（规划器要越过
-        东西时会就地竖直爬升），否则（A 级）沿飞过的路线原路返回。
+        given). The trail is followed only to the first point in the open
+        column above the takeoff point: the drone may have been there since, and
+        gone round the house again (with a 10 m depth range a row was crossed
+        both ways, and its way home went back over the roof from beside the
+        takeoff point, along a leg flown at the margin and later found within
+        it, the ridge measured 0.1 m higher). 规划的回家路线全部确认为空、而且按 A 级
+        的方式升降时走它（规划器要越过东西时会就地竖直爬升），否则（A 级）沿飞过的路线原路
+        返回，但只到第一个在起飞点上方竖直通道里的点：飞机可能后来回过那里，又绕着房屋飞了
+        一圈（10 米量程下来回越过联排两次，回家的路线从起飞点旁边又越过屋顶，其中一段当初
+        贴着余量飞，后来屋脊测高了 0.1 米，就进了余量）。
         """
         route = route_home(planner, end, self.start)
         if not self.survey.seen_free_only:
@@ -995,6 +1019,11 @@ class HouseTask(GutterTask):
             return route
         back = back_along(self.trail + list(self._flying if flying is None else flying), end,
                           planner.segment_free)
+        for k, p in enumerate(back):
+            if self._in_column(p):
+                above = (self.start[0], self.start[1], p[2])
+                back = back[:k + 1] + ([above] if math.dist(p, above) > 0.1 else [])
+                break
         return self._corners_cut(end, back, planner)
 
     def _corners_cut(self, end: Tuple[float, float, float],
@@ -1301,10 +1330,7 @@ class HouseTask(GutterTask):
         其他未知空间（近地盲区、树木）属于 M4 的避障工作。
         """
         s = self.survey
-        # A rough position comes with how tall that house is at most. 给了大概位置时，
-        # 地图同时给出这栋房屋最高多高。
-        tallest = self.hint.max_height if self.hint else self.world.max_building_height
-        top = tallest + hm.ground_level
+        top = self._tallest(hm)
         self._update_free_space()
         seen = _dilate_mask(np.isfinite(hm.top), max(1, int(round(s.seen_fill / hm.res))))
         r = self.full_rect
@@ -1328,6 +1354,16 @@ class HouseTask(GutterTask):
                 cells[(int(np.floor((n - hm.origin[0]) / res)),
                        int(np.floor((e - hm.origin[1]) / res)))] = h
         return HeightField(hm.origin, res, cells, UNSEEN_HOUSE)
+
+    def _tallest(self, hm: HeightMap) -> float:
+        """
+        Return the altitude the building's unseen cells may reach: the tallest house allowed.
+
+        A rough position comes with how tall that house is at most. 给了大概位置时，
+        地图同时给出这栋房屋最高多高。
+        """
+        tallest = self.hint.max_height if self.hint else self.world.max_building_height
+        return tallest + hm.ground_level
 
     def _update_free_space(self) -> None:
         rays = getattr(self.depth, 'rays', [])
@@ -1396,7 +1432,7 @@ class HouseTask(GutterTask):
         低圈绕满一圈后换高圈，高圈完成后规划巡检。
         """
         s, lim = self.survey, self.world.limits
-        if self.stations >= s.max_stations:
+        if self.stations + len(self._roof_looks) >= s.max_stations:
             return self._after_survey(pose)
         ground = hm.ground_level
         if self.ring == 'low':
@@ -1434,38 +1470,140 @@ class HouseTask(GutterTask):
         for d, goal, face in candidates:
             if self.progress + d > 2 * math.pi + math.radians(5):
                 break                                  # would go past the start
-            route = planner.path(here, goal)
-            if route is None:
-                continue
-            # Bring a checked way home from the new station: it replaces the
-            # rest of the plan, and is what the drone flies if a later
-            # decision fails. 附带从新站点安全回家的路线；后续判断失败时就按它返航。
-            home = route_home(planner, goal, self.start)
-            if home is None:
-                continue
-            self.progress += d
-            self.stations += 1
-            face = (round(face[0], 2), round(face[1], 2))
-            label = f'{self.ring} ring station {self.stations}'
-            note = (f'{self.ring} ring: station {self.stations}, '
-                    f'{math.degrees(self.progress):.0f} deg round')
-            if s.seen_free_only:
-                self._station_from = (self.progress - d, a0)
-                self._queue = [Stop(goal, face, (Scan(label), Decide(SURVEY_STEP)), label)]
-                self._queue_kind = 'station'
-                return self._run_queue(pose, limits, note)
-            skills = [GoTo(*p) for p in route[:-1]]
-            skills += [GoTo(*goal, look_at=face), Scan(label), Decide(SURVEY_STEP)]
-            skills += [GoTo(*p) for p in home] + [ReturnHome()]
-            self.decide_note = note
-            return skills, limits, note
+            look = self._roof_look(here, goal, hm, planner)
+            if look is not None:
+                # Look across the roof first; the station is chosen again from
+                # there. 先从屋顶上方看过去，再从那里重新选站点。
+                self._roof_looks.append(look[0])
+                k = len(self._roof_looks)
+                step = self._to_station(pose, planner, limits, look[0], look[1], 0.0, a0,
+                                        f'{ROOF_LOOK} {k}',
+                                        f'looking across the roof before going over it ({k})')
+                if step is not None:
+                    return step
+            step = self._to_station(pose, planner, limits, goal, face, d, a0, None, None)
+            if step is not None:
+                return step
         # This ring is done (or nothing more is reachable). 这一圈完成。
         if self.ring == 'high':
             self.ring, self.progress = 'low', 0.0
             self.log(f'[house] high ring done after {self.stations} stations; going lower')
             return self._next_station(pose, hm)
-        self.log(f'[house] survey done: {self.stations} stations')
+        self.log(f'[house] survey done: {self.stations} stations'
+                 + (f', {len(self._roof_looks)} roof look(s)' if self._roof_looks else ''))
         return self._after_survey(pose)
+
+    def _to_station(self, pose, planner: Planner, limits: Limits, goal: Sequence[float],
+                    face: Sequence[float], d: float, a0: float, label: Optional[str],
+                    note: Optional[str]):
+        """
+        Fly to a station d round from angle a0, scan there and decide again; None if no way.
+
+        label and note None: the next station of the ring. 去 d 弧度以外的站点扫描，再
+        决定；没有路线时返回 None。label、note 为 None 时是这一圈的下一个站点。
+        """
+        here = tuple(pose[:3])
+        route = planner.path(here, goal)
+        if route is None:
+            return None
+        # Bring a checked way home from the new station: it replaces the
+        # rest of the plan, and is what the drone flies if a later
+        # decision fails. 附带从新站点安全回家的路线；后续判断失败时就按它返航。
+        home = route_home(planner, goal, self.start)
+        if home is None:
+            return None
+        self.progress += d
+        if label is None:
+            self.stations += 1
+            label = f'{self.ring} ring station {self.stations}'
+            note = (f'{self.ring} ring: station {self.stations}, '
+                    f'{math.degrees(self.progress):.0f} deg round')
+        goal = tuple(goal)
+        face = (round(face[0], 2), round(face[1], 2))
+        if self.survey.seen_free_only:
+            self._station_from = (self.progress - d, a0)
+            self._queue = [Stop(goal, face, (Scan(label), Decide(SURVEY_STEP)), label)]
+            self._queue_kind = 'station'
+            return self._run_queue(pose, limits, note)
+        skills = [GoTo(*p) for p in route[:-1]]
+        skills += [GoTo(*goal, look_at=face), Scan(label), Decide(SURVEY_STEP)]
+        skills += [GoTo(*p) for p in home] + [ReturnHome()]
+        self.decide_note = note
+        return skills, limits, note
+
+    def _roof_look(self, here: Sequence[float], goal: Sequence[float], hm: HeightMap,
+                   planner: Planner
+                   ) -> Optional[Tuple[Tuple[float, float, float], Tuple[float, float]]]:
+        """
+        Return where to look across the roof from, and the point to face, before going over it.
+
+        A station on the far side of a row is reached over the roof. Where the
+        way there crosses part of the building never seen, and never looked
+        over (with a 10 m depth range a row's ridge is out of range from either
+        side), the planner takes it as tall as the map allows and goes far up
+        or round. So look first from above the seen roof, the margin and a
+        metre short of that part, the margin and half a metre above the
+        building's top (further back if the planner keeps it further off):
+        from there the camera sees the roof rise to the ridge ahead, and over
+        the ridge the space above the far side. None if the way crosses no
+        such part, the drone is that near it already, or it has looked from
+        there before. 到另一侧的站点要越过屋顶。路线经过建筑上从没看到、也没有从上方看过
+        的部分时（10 米量程下联排的屋脊从两侧都在量程以外），规划器按地图允许的最高高度
+        对待，会飞得很高或绕远。所以先在已看到的屋面上方看一眼：离那部分余量加 1 米（规划器
+        要求更远时再往回退），高出建筑最高点余量加 0.5 米。从那里能看到前方屋面一直升到屋脊，
+        以及屋脊另一侧上方的空间。路线不经过这样的部分、已经离得这么近、或者已经从那里看过时
+        返回 None。
+        """
+        dn, de = goal[0] - here[0], goal[1] - here[1]
+        dist = math.hypot(dn, de)
+        if dist < 1.0 or self.full_rect is None:
+            return None
+        lim = self.world.limits
+        r = _long_axis(self.full_rect)
+        seen = _dilate_mask(np.isfinite(hm.top),
+                            max(1, int(round(self.survey.seen_fill / hm.res))))
+        rows, cols = seen.shape
+        step = 0.25
+        for k in range(int(dist / step) + 1):
+            s = k * step
+            n, e = here[0] + dn * s / dist, here[1] + de * s / dist
+            u, v = r.to_uv((n, e))
+            if abs(u) > r.length / 2 + 1.0 or abs(v) > r.width / 2 + 1.0:
+                continue                         # not over the building
+            i, j = hm.cell(n, e)
+            if 0 <= i < rows and 0 <= j < cols and seen[i, j]:
+                continue
+            if not self._looked_over(n, e):
+                break
+        else:
+            return None
+        alt = round(min(self.building_top + lim.margin + 0.5, lim.max_altitude), 2)
+
+        def at(s: float) -> Tuple[float, float, float]:
+            return (round(here[0] + dn * s / dist, 2), round(here[1] + de * s / dist, 2), alt)
+        s -= lim.margin + 1.0
+        while s >= 1.0 and _in_margin(planner, at(s)):
+            s -= step
+        if s < 1.0:
+            return None
+        look = at(s)
+        if any(math.dist(look[:2], p[:2]) < 2.0 for p in self._roof_looks):
+            return None
+        return look, (round(goal[0], 2), round(goal[1], 2))
+
+    def _looked_over(self, north: float, east: float) -> bool:
+        """
+        Return whether rays crossed the column at (north, east) above the building's top.
+
+        Between the top and the margin above it, where the drone would go over.
+        Rays through a window, crossing the rooms below, do not count.
+        射线是否在建筑最高点以上、到其上方余量的高度之间穿过这一列（飞机越过时的高度）；
+        透过窗户在下面房间里穿过的射线不算。
+        """
+        v = self._update_voxels()
+        z = np.arange(self.building_top, self.building_top + self.world.limits.margin, v.res)
+        pts = np.column_stack([np.full(z.size, north), np.full(z.size, east), z])
+        return bool((v.states(pts) == FREE).any())
 
     def _after_survey(self, pose):
         hm = self._heightmap(survey_only=True)

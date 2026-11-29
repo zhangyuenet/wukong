@@ -89,6 +89,38 @@ def test_two_levels_and_the_nearest_building():
     assert all(math.dist(e.point(0.5), (40, 30)) > 15 for e in eaves)
 
 
+def test_a_roof_whose_middle_was_never_in_view_is_one_building():
+    """A deep row seen from front and back: two pieces with only unseen cells between."""
+    row = synthetic_house(center=(15, 0), length=20, depth=10, wall=5.6, step=0.1)
+    ridge = (np.abs(row[:, 0] - 15) < 1.5) & (np.abs(row[:, 1]) < 10.6)
+    hm = HeightMap.from_points(row[~ridge], res=0.2)
+    assert len(buildings(hm, (0, 0), min_height=2.5)) == 2
+    merged = buildings(hm, (0, 0), min_height=2.5, unseen_gap=4.0)
+    assert len(merged) == 1
+    idx = np.argwhere(merged[0].cells)
+    assert np.ptp(idx[:, 0]) * hm.res > 10.0             # front eave to back eave
+    # Not seen free at the roof's height (rays through windows stay under the
+    # roof), or only a little below it: still one. Seen free from there down
+    # well below the roof: the roof ends there, two pieces. 屋面高度处没有确认为空
+    # （透过窗户的射线在屋顶下方），或者只往下一点：仍是一栋。从那里往下一直到比屋面低很多
+    # 都确认为空：屋面在那里结束，是两块。
+    for open_from, pieces in ((lambda n, e, h: math.inf, 1), (lambda n, e, h: h - 0.5, 1),
+                              (lambda n, e, h: 3.0, 2)):
+        assert len(buildings(hm, (0, 0), min_height=2.5, unseen_gap=4.0,
+                             open_from=open_from)) == pieces
+    # Too wide a gap stays a gap. 太宽的空隙仍是空隙。
+    assert len(buildings(hm, (0, 0), min_height=2.5, unseen_gap=2.0)) == 2
+
+
+def test_houses_with_ground_seen_between_them_stay_apart():
+    a = synthetic_house(center=(15, -6.5), length=10, step=0.1, seed=1)
+    b = synthetic_house(center=(15, 6.5), length=10, step=0.1, seed=2)   # 2 m apart
+    n, e = np.meshgrid(np.arange(9.0, 21.0, 0.1), np.arange(-1.5, 1.5, 0.1))
+    between = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])
+    hm = HeightMap.from_points(np.vstack([a, b, between]), res=0.2)
+    assert len(buildings(hm, (0, 0), unseen_gap=4.0)) == 2
+
+
 def test_ground_out_of_view_is_the_takeoff_ground():
     """Walls alone spread evenly over the heights: no spike, so the takeoff ground (0)."""
     walls = _drop_ground(synthetic_house(step=0.1))

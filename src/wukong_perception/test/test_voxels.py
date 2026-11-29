@@ -225,3 +225,16 @@ def test_open_down_to_stops_at_a_roof_though_rays_crossed_under_it():
     m.add_rays((0.0, 0.0, 1.0), np.array([[10.0, 0.0, 1.0]]), np.array([False]))  # the window
     assert m.states(np.array([[5.0, 0.0, 1.0]]))[0] == FREE
     assert m.open_down_to(5.0, 0.0) == pytest.approx(5.25, abs=m.res)
+
+
+def test_open_down_from_counts_only_a_run_reaching_up_to_the_height_asked():
+    """Rays through a window under a roof never seen do not reach up to the roof's height."""
+    m = VoxelMap((0.0, 0.0))
+    _wall_scan(m)                                    # from 5 m up, 40 deg down to 40 deg up
+    assert m.open_down_from(6.0, 0.0, 4.0) == pytest.approx(0.0, abs=m.res + 0.1)
+    assert m.open_down_from(6.0, 0.0, 10.5) == math.inf  # 6 m out no ray went above 10 m
+    m = VoxelMap((0.0, 0.0))
+    m.add_rays((0.0, 0.0, 1.0), np.array([[10.0, 0.0, 1.0]]), np.array([False]))  # the window
+    assert m.open_down_from(5.0, 0.0, 1.0) == pytest.approx(1.0, abs=m.res)
+    assert m.open_down_from(5.0, 0.0, 6.0) == math.inf   # the roof's height: not seen
+    assert m.open_down_from(80.0, 0.0, 1.0) == math.inf  # off the map
