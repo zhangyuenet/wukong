@@ -411,6 +411,26 @@ def test_the_overview_of_a_low_house_is_taken_from_lower_down(start, height, alt
     assert check_plan(skills, limits, initial=(*start, 6.0)).ok
 
 
+def test_found_out_of_the_open_column_the_overview_is_taken_back_in_it_lower_down():
+    """With a short depth range found 3 m on: back the way it came, then down in the column."""
+    t = HouseTask(_hinted((1.0, 14.0), 7.0, max_height=9.0), GutterRequest('x', 'house', []),
+                  (0.0, 0.0), '/tmp', FakeJudge(), 'x')
+    t.classifier = _Classifier()
+    t.depth = _Scans(_open_ground(radius=20.0), _block((0.0, 15.0), (8.0, 8.0), 5.0))
+    t._record_trail((0.0, 0.0, 6.0))                      # climbed above the takeoff point
+    skills, limits, _ = t.on_decide(DISCOVERY, (0.0, 3.0, 6.0, math.pi / 2))
+    photo = next(k for k, s in enumerate(skills) if isinstance(s, TakePhoto))
+    back, go = skills[:photo - 1], skills[photo - 1]
+    assert back and all(g.altitude == 6.0 for g in back)        # level, back the way it came
+    assert (back[-1].north, back[-1].east) == (0.0, 0.0)
+    assert (go.north, go.east) == (0.0, 0.0) and go.look_at is not None
+    assert go.altitude == pytest.approx(10.0 * math.tan(math.radians(19.0)), abs=0.1)
+    assert check_plan(skills, limits, initial=(0.0, 3.0, 6.0)).ok
+    # The way home after it goes not out to where the house was found. 之后回家不再绕回去。
+    assert all(math.hypot(s.north, s.east) < 0.5 for s in skills[photo + 2:]
+               if isinstance(s, GoTo))
+
+
 def test_a_house_not_on_the_map_is_refused_before_takeoff():
     with pytest.raises(ValueError, match='no house "garage"'):
         HouseTask(_hinted((1.0, 14.0), 7.0), GutterRequest('x', 'garage', []), (0.0, 0.0),

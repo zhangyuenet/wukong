@@ -468,13 +468,20 @@ class HouseTask(GutterTask):
             return self._refuse('no way to judge what kind of house this is')
         # Face the building, take one photo, and judge what kind of house it is
         # before choosing what to survey. 正对建筑拍一张照片，先判断房屋类型再决定扫描范围。
-        alt = self._overview_altitude(pose, hm, target)
-        here = (round(pose[0], 2), round(pose[1], 2), round(alt, 2))
-        look = self.look = self._front_point()
-        # Steady: the ruler is drawn with the recorded pose. 刻度尺按记录的位姿绘制，须等稳定。
-        skills = [GoTo(*here, look_at=look), TakePhoto(OVERVIEW, steady=True), Decide(CLASSIFY)]
         limits = self._survey_limits(hm)
-        home = self._way_home(here, Planner(limits, home=self.start))
+        planner = Planner(limits, home=self.start)
+        cur = (round(pose[0], 2), round(pose[1], 2), round(pose[2], 2))
+        way, here = self._overview(cur, hm, target, planner)
+        look = self.look = self._front_point()
+        if self.survey.seen_free_only:
+            heading = float(pose[3]) if len(pose) > 3 else self.facing
+            skills: List[Skill] = list(legs_facing_ahead(cur, heading, way, None, self.explore))
+        else:
+            skills = [GoTo(*p) for p in way]
+        self._flying = list(way) + [here]
+        # Steady: the ruler is drawn with the recorded pose. 刻度尺按记录的位姿绘制，须等稳定。
+        skills += [GoTo(*here, look_at=look), TakePhoto(OVERVIEW, steady=True), Decide(CLASSIFY)]
+        home = self._way_home(here, planner)
         if self.survey.seen_free_only:
             home_legs = legs_facing_ahead(here, math.atan2(look[1] - here[1], look[0] - here[0]),
                                           home, None, self.explore)
@@ -483,33 +490,51 @@ class HouseTask(GutterTask):
         return (skills + home_legs + [ReturnHome()], self._flight_limits(limits),
                 'photographing the house to judge what kind it is')
 
-    def _overview_altitude(self, pose: Sequence[float], hm: HeightMap, target) -> float:
+    def _overview(self, cur: Tuple[float, float, float], hm: HeightMap, target,
+                  planner: Planner
+                  ) -> Tuple[List[Tuple[float, float, float]], Tuple[float, float, float]]:
         """
-        Return the altitude to take the overview photo from, for judging what kind of house.
+        Return the way to the viewpoint of the overview photo, and the viewpoint.
 
-        From above a house lower than the drone, the level camera looks down
-        on its roof and its walls fall below the picture: in Gazebo, from 6 m
-        up and 8-10 m off, single-storey houses showed only 0.5 m of wall and
-        were judged with low confidence, so not inspected. Then the drone goes
-        straight down the open column above the takeoff point until the bottom
-        of the picture meets the ground a metre in front of the house (2 deg to
-        spare for tilt), so the whole front shows, from the ground up. Ending
-        half a metre up the wall was not enough: a plain wall cut off by the
-        frame was once judged with low confidence again. A house as tall as the
-        drone is already seen face on; outside the column it stays level (L0).
+        The photo is for judging what kind of house it is. From above a house
+        lower than the drone, the level camera looks down on its roof and its
+        walls fall below the picture: in Gazebo, from 6 m up and 8-10 m off,
+        single-storey houses showed only 0.5 m of wall and were judged with low
+        confidence, so not inspected. Then the drone goes straight down the
+        open column above the takeoff point until the bottom of the picture
+        meets the ground a metre in front of the house (2 deg to spare for
+        tilt), so the whole front shows, from the ground up. Ending half a metre
+        up the wall was not enough: a plain wall cut off by the frame was once
+        judged with low confidence again. A house as tall as the drone is
+        already seen face on. Outside the column class A does not go straight
+        down (L0): with a 10 m depth range a house is found only after moving
+        on from the takeoff point (3 m, 6 m up), and from there the picture
+        showed only a roof, once judged not a house. So it first goes back the
+        way it came, into the column; with no such way it stays level.
         从比房屋高的地方，水平的相机俯视屋顶，墙在画面以下：Gazebo 中从 6 米高、8 到
         10 米外看单层房屋，墙只露出 0.5 米，判断把握不大，于是不检查。这时沿起飞点上方的
         竖直通道直接下降，直到画面下沿落在房屋前方 1 米的地面上（留 2 度给倾斜），让整个
         正面从地面起都在画面里。下沿只到墙上离地 0.5 米处还不够：被画面截断的素墙曾再次被
-        判为把握不大。房屋不比飞机低时本来就是正面看；不在竖直通道里时不改变高度。
+        判为把握不大。房屋不比飞机低时本来就是正面看。竖直通道以外 A 级不竖直下降：10 米
+        量程下要离开起飞点前进（3 米、6 米高）才找到房屋，从那里拍的照片只有屋面，曾被判为
+        不是房屋。所以先沿来路回到竖直通道里；没有这样的路时保持高度。
         """
         ground = hm.ground_level
-        if target.top + ground >= pose[2] or not self._in_column(pose):
-            return float(pose[2])
+        if target.top + ground >= cur[2]:
+            return [], cur
+        way: List[Tuple[float, float, float]] = []
+        if not self._in_column(cur):
+            back = back_along(self.trail, cur, planner.segment_free)
+            k = next((k for k, p in enumerate(back) if self._in_column(p)), None)
+            if k is None:
+                return [], cur
+            way = [tuple(round(float(v), 2) for v in p) for p in back[:k + 1]]
+        at = way[-1] if way else cur
         half = math.radians(self.world.camera_vfov_deg / 2 - 2.0)
-        ahead = max(_distance_to(hm, target.cells, pose[:2]) - 1.0, 0.0)
-        alt = ground + ahead * math.tan(half)
-        return min(float(pose[2]), max(self.world.limits.min_altitude + 0.5, alt))
+        ahead = max(_distance_to(hm, target.cells, at[:2]) - 1.0, 0.0)
+        alt = min(at[2], max(self.world.limits.min_altitude + 0.5,
+                             ground + ahead * math.tan(half)))
+        return way, (at[0], at[1], round(alt, 2))
 
     def _advance(self, pose):
         """

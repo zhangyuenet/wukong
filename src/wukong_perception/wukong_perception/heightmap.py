@@ -27,7 +27,7 @@ Cell = Tuple[int, int]
 
 
 def ground_height(z: np.ndarray, span: float = 1.5, bin_size: float = 0.05,
-                  spike: float = 4.0, default: float = 0.0) -> float:
+                  spike: float = 4.0, min_points: int = 300, default: float = 0.0) -> float:
     """
     Height of the ground: the peak of the height histogram near zero.
 
@@ -37,17 +37,25 @@ def ground_height(z: np.ndarray, span: float = 1.5, bin_size: float = 0.05,
     spread their points evenly over the heights. Without one the ground is
     not in view (a level camera 6 m up sees none within its 10 m range), and
     default is returned: the ground where the drone took off, height 0.
+    Nor if it has fewer than min_points (scans take every 4th pixel): with
+    10 m and the ground out of view, a strip of ground at the bottom of the
+    first scan after takeoff, its pose 1.45 m off, made a spike of 92 points
+    (the bar was 89), the low ring flew 1.5 m too high and no eave was found.
+    Of 93 Gazebo runs every peak taken as the ground had 426 points or more.
     地面是一大片平面，在高度直方图中是最高的峰；用中位数会被墙面点拉高。只有明显突出
     （超过平均值 spike 倍）的峰才算地面，墙面的点在各个高度上分布均匀。没有这样的峰时，
     说明没看到地面（水平的相机在 6 米高处、10 米量程内看不到地面），返回 default：
-    起飞点的地面，高度 0。
+    起飞点的地面，高度 0。点数少于 min_points（扫描每隔 4 个像素取一点）的峰也不算：10 米
+    量程、看不到地面时，起飞后第一次扫描画面底部的一条地面，位姿偏了 1.45 米，形成 92 个
+    点的峰（门槛 89），低圈因此高飞了 1.5 米，一条屋檐也没识别出来。93 次 Gazebo 运行中，
+    被当作地面的峰都有 426 个点以上。
     """
     z = z[np.abs(z) < span]
     if len(z) < 20:
         return default
     hist, edges = np.histogram(z, bins=np.arange(-span, span + bin_size, bin_size))
     k = int(np.argmax(hist))
-    if hist[k] < spike * hist[hist > 0].mean():
+    if hist[k] < max(spike * hist[hist > 0].mean(), min_points):
         return default
     sel = z[(z >= edges[k]) & (z < edges[k + 1])]
     return float(np.median(sel))

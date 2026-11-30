@@ -130,6 +130,16 @@ def test_ground_out_of_view_is_the_takeoff_ground():
     assert ground_height(raised[:, 2]) == pytest.approx(0.4, abs=0.06)
 
 
+def test_a_small_flat_patch_is_not_the_ground():
+    """Walls, and a strip of 100 points at 1.45 m: a spike, but far too small for the ground."""
+    rng = np.random.default_rng(0)
+    walls = rng.uniform(-1.5, 1.5, 1200)                      # 20 points per 5 cm
+    strip = rng.uniform(1.45, 1.49, 100)
+    assert ground_height(np.concatenate([walls, strip])) == 0.0
+    ground = rng.uniform(0.0, 0.04, 400)
+    assert ground_height(np.concatenate([walls, strip, ground])) == pytest.approx(0.02, abs=0.03)
+
+
 def test_rays_below_the_roof_edge_stand_in_for_unseen_ground():
     """With no ground in view, eaves are found only where rays passed well below the roof."""
     # A few points far off: the grid reaches past the roof, as in flight, so the
