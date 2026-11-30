@@ -17,8 +17,8 @@ wukong/                   the repository is itself the colcon workspace
 │   └── third_party/      third-party packages imported from wukong.repos (not committed)
 ├── sim/                  simulation worlds, models, scenarios (scenarios/), scenario
 │                         generation and scoring scripts
-├── config/               configuration shared by packages; real-site configuration goes in
-│                         config/local/ (not committed)
+├── config/               (planned, not created yet) configuration shared by packages;
+│                         real-site configuration goes in config/local/ (not committed)
 ├── scripts/              setup and launch scripts
 └── private/              local private files (not committed)
 ```

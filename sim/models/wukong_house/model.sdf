@@ -9,7 +9,8 @@
     - gable roof, 30 degree pitch, ridge along x at 5.31 m, 0.5 m eave overhang
     - gutters along the south (y = -4.55) and north (y = +4.55) eaves at ~2.65 m
     - the SOUTH gutter has leaf debris in it, the NORTH gutter is clean
-  M2 will make the gutter state configurable. M2 会让水槽状态可配置。
+  This is the fixed house of M1 (world wukong_house). Since M2, houses with
+  configurable gutters are generated from sim/scenarios/ by sim/scenario.py.
 -->
 <sdf version="1.9">
   <model name="wukong_house">

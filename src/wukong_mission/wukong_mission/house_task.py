@@ -296,8 +296,8 @@ class HouseTask(GutterTask):
         # 绕行进度以发现阶段确定的固定点为参考；外接矩形的中心会随着看到更多而移动。
         self.anchor: Optional[Tuple[float, float]] = None
         self.visited: List[Tuple[float, float]] = [start]   # where the drone has been
-        # Photo-based judgement of the house (classify.py); None: use the site
-        # configuration only. 根据照片判断房屋类型；为 None 时只用场地配置。
+        # Photo-based judgement of the house (classify.py). None: nothing is
+        # inspected; the mission refuses and flies home.
         self.classifier = None
         self.overview: Optional[Tuple[str, tuple]] = None   # (photo path, pose)
         self.house = None                                    # Classification
@@ -1499,10 +1499,9 @@ class HouseTask(GutterTask):
         Fly to the next station round the building, scan, and decide again.
 
         Stations are recomputed from the latest outline. The next one is the
-        nearest station counter-clockwise, at least min_step_deg on; after a
-        full turn the low ring is done and the high ring starts; after that the
-        inspection is planned. 每次按最新轮廓重新计算站点，逆时针取下一个；
-        低圈绕满一圈后换高圈，高圈完成后规划巡检。
+        nearest station counter-clockwise, at least min_step_deg on. The high
+        ring comes first; after a full turn the low ring starts, and after that
+        the inspection is planned.
         """
         s, lim = self.survey, self.world.limits
         if self.stations + len(self._roof_looks) >= s.max_stations:

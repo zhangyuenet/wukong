@@ -343,17 +343,17 @@ changed here) had already slowed down. It was the simulation itself slowing down
 was normal.
 
 Open issues:
-- GPS drift offsets successive scans from each other by 0.2–0.9 m. Occasionally this adds
-  or misses a short eave, or pushes a corner out by 1–1.5 m (for example, an extra slanted
-  eave at the corner of a hip roof). Scan registration (`register.py`) is actually worse on
-  real data, and is not enabled for now. Visual localization in M4 will improve this.
-  (Found and handled on 2026-11-27: it is not GPS drift, it is heading. Fitting the scans
-  saved from Gazebo to the true geometry, the position error is only about 0.1 m, but the
-  heading error differs from scan to scan: -6 degrees just after takeoff, and about plus
-  or minus 2.5 degrees after that. The old registration only translated, so it was worse.
-  Now each scan is aligned by rotating it about the drone's position at that time; see
-  [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9, step 3, the 2026-11-27
-  entry.) Since scoring is checked against the true pose, an offset of the coordinates in
+- Successive scans are offset from each other by 0.2–0.9 m. Occasionally this adds or
+  misses a short eave, or pushes a corner out by 1–1.5 m (for example, an extra slanted
+  eave at the corner of a hip roof). This was first put down to GPS drift. On 2026-11-27
+  it was found to be heading: fitting the scans saved from Gazebo to the true geometry,
+  the position error is only about 0.1 m, but the heading error differs from scan to
+  scan: -6 degrees just after takeoff, and about plus or minus 2.5 degrees after that.
+  The old registration (`register.py`) only translated, so it made things worse and was
+  off. Now each scan is aligned by rotating it about the drone's position at that time
+  (`register.align_scans`; [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9, step
+  3, the 2026-11-27 entry). At a 10 m depth range this alignment still turns a scan with
+  few wall points the wrong way now and then (see the M4 status). Since scoring is checked against the true pose, an offset of the coordinates in
   the report no longer counts as an error by itself, but extra eaves still do. On
   2026-11-24 one `two_storey` run failed because of this: the porch eave was not
   recognised, the top of the garage's east gable wall was taken for a 2 m eave, and the
@@ -396,6 +396,26 @@ in every case the drone can hover safely or return home. In the tree scenarios i
 not collide, does not enter the margin of any obstacle, and photographs every gutter that
 it is expected to be able to photograph (passing by refusing to enter everywhere does not
 count; see [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5).
+
+**Status (2026-11-30)**: in progress, sensor class A only. The details and measurements
+are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
+- Done:
+  - finding the house beyond the depth range;
+  - the voxel map, from depth frames taken in flight with the pose at the image time;
+  - flying only through space seen free (on by default since 2026-11-27), climbing and
+    descending no steeper than about 20° outside the open column above the takeoff point;
+  - aligning scans by heading (the "scan drift" of M3);
+  - surveying townhouse rows at a 10 m range: looking across the roof before crossing
+    it, and not extending a row past an end unit's own end.
+- Gazebo at 18.5 m, still the default depth range: all six scenarios pass
+  (`log/eval_m2/20261129-194712`).
+- Gazebo at 10 m (`WUKONG_DEPTH_RANGE=10`): five scenarios pass. `two_storey` fails: scan
+  alignment turned a scan with few wall points the wrong way, and a false eave came out.
+  This is the next task. Whether the default then changes to 10 m is the owner's
+  decision.
+- Not started: tree scenes and their acceptance checks, real-time braking (L3),
+  evacuation and the abnormal events, class B, visual localization, wind and sensor
+  noise.
 
 ### M5 General inspection (simulation)
 
@@ -492,9 +512,12 @@ times in a row with no human takeover.
 
 ## 7. Pace
 
-Work proceeds in spare time. A rough estimate is three to four months for the simulation
-stages M0 to M5; this number will be revised after M0 based on actual progress. The
-certificate and hardware purchase of M6 can run in parallel with M2 to M5.
+Work proceeds in spare time, with an AI coding agent writing most of the code. The first
+estimate was three to four months for the simulation stages M0 to M5. In practice M0 to
+M3 took eight days (2026-11-17 to 2026-11-24); M4 started on 2026-11-25. The pace is now
+set more by Gazebo runs and by finding the causes of failures than by writing code. There
+is no new estimate for M4 and M5. The certificate and hardware purchase of M6 can run in
+parallel with M4 and M5.
 
 ## 8. Open decisions
 
@@ -529,19 +552,13 @@ This is a public repository. The following are never committed:
 - Maps and 3D reconstructions of real places
 
 Files you are not sure about go into the `private/` directory, which is ignored. When
-sample data is needed, use data generated by the simulation.
+sample data is needed, use data generated by the simulation. The evaluation cases of the
+knowledge base (`knowledge/`) are cut from simulation runs only; real-world cases stay in
+`private/knowledge/` until a way to publish them safely is decided
+([KNOWLEDGE.md](KNOWLEDGE.md) section 3). Configuration of a real site goes in
+`config/local/`, which is ignored too.
 
-Planned directory layout:
-
-```
-wukong/
-├── docs/          documentation
-├── src/           ROS 2 packages
-├── sim/           simulation worlds and models
-├── config/        configuration (configuration for real environments goes in config/local/, not committed)
-├── scripts/       environment setup and launch scripts
-└── private/       local private files, not committed
-```
+The directory layout is in [CONVENTIONS.md](CONVENTIONS.md) section 1.
 
 Before bringing in a third-party library, check its license first. A library under a
 GPL-type license constrains the code linked with it, and needs a separate evaluation.

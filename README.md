@@ -52,7 +52,7 @@ the correct unit boundary from a photo is a separate open problem.
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
 [detailed roadmap](docs/PLAN.md), [development notes](docs/DEV_SETUP.md), and
-[obstacle-avoidance design](docs/OBSTACLE_AVOIDANCE.md) are primarily in Chinese.
+[obstacle-avoidance design](docs/OBSTACLE_AVOIDANCE.md) are in English.
 
 **Simulation-stage software.** These results cover the test scenes and sensor
 assumptions described in the guide. They do not establish readiness for

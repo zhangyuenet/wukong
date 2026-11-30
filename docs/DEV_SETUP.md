@@ -290,7 +290,8 @@ in the photo, so the crop box has a margin above and below. `ground_level` in `e
 is the ground height measured from the point cloud; subtract it when comparing with reality.
 When the point cloud has no ground (no clear peak in the height histogram; for example, with
 the camera level and the aircraft 6 metres up, the ground cannot be seen within 10 metres),
-the ground at the takeoff point, that is 0, is used.
+the ground at the takeoff point, that is 0, is used. How the ground peak is recognised, and
+its pitfalls: [knowledge/skills/ground-height-from-histogram](../knowledge/skills/ground-height-from-histogram/SKILL.md).
 
 ## 9. Complex houses (M3)
 
@@ -424,7 +425,8 @@ flight distance of the two runs gives the cost of the slope rule
 `--depth-range 10` discards depth readings beyond 10 metres (the default is 18.5 metres,
 `geometry.DEPTH_RANGE`, which can also be set with the environment variable
 `WUKONG_DEPTH_RANGE`); the Gazebo counterpart is `DEPTH_RANGE=10 ./scripts/eval_m2.sh`.
-Detached houses can now be completed at 10 metres; townhouse rows cannot yet
+At 10 metres all six scenarios pass offline. In Gazebo five pass; `two_storey` does not
+yet, because scan alignment sometimes turns a scan with few wall points the wrong way
 (OBSTACLE_AVOIDANCE.md section 8, item 1).
 
 ## 10. Troubleshooting

@@ -108,7 +108,7 @@ define the capabilities, then choose the strategy by capability.
 | Mounting orientation | Yaw angle, pitch angle | Straight ahead, level |
 | Tilt range | Whether it can tilt, and how far | Fixed |
 | Field of view | Horizontal × vertical | 73° × 58° (29° up and 29° down) |
-| Effective range R | Distance at which valid depth is obtained on leaves and walls | 10 m (from M4 on; 19 m before). This is the simulation's clip value; the real drone's value is measured for obstacle size and lighting (section 6), not copied from the manufacturer's spec |
+| Effective range R | Distance at which valid depth is obtained on leaves and walls | 18.5 m for now (`geometry.DEPTH_RANGE`, just inside Gazebo's 19.1 m clip); M4 moves to 10 m once all six scenarios pass with it (section 8, item 1; try it with `WUKONG_DEPTH_RANGE=10`). This is the simulation's clip value; the real drone's value is measured for obstacle size and lighting (section 6), not copied from the manufacturer's spec |
 | Latency t_d | From depth image exposure until the brake command takes effect: capture, transfer, computation, PX4 execution | Measured in simulation (section 8) |
 
 **Each move is judged by the coverage at that moment**. Before each move, ask the question
@@ -169,9 +169,9 @@ acceptance test; before it passes, classes B and C are the same as class A.
 straight vertical climbs and descents only above the takeoff point; on an onboard computer
 failure there is no automatic evacuation, it can only hover and wait for the safety pilot,
 so class A missions have the safety pilot's presence as an entry condition (L5). The cost
-of the slope rule was measured (2026-11-28, section 9, step 3): almost none for detached
-houses, flights about 20% longer for townhouse rows and two-storey houses; confirmed again
-to keep the rule.
+of the slope rule was measured (2026-11-28, offline at 18.5 m, section 9, step 3): almost
+none for detached houses; for the others the flight was 3–28% longer (row_end 325 → 336 m,
+row_middle 285 → 350 m, two_storey 360 → 461 m). Confirmed again to keep the rule.
 
 **One implementation**: return is always "find the shortest path in space confirmed free".
 The space class A has confirmed is basically only the corridor it flew, so the result is
@@ -293,8 +293,8 @@ tree crown or under a porch roof are not.
   flown, read the map first and recheck quickly after takeoff (trees grow, and new things
   may have been put there); where the observation disagrees with the map, take the more
   conservative value.
-- **The altitude limit** is raised from 20 m to 30 m (`Limits.max_altitude` and the PX4
-  geofence). This covers big trees of about 25 m plus a margin. The M7 site needs only
+- **The altitude limit** is to be raised from 20 m to 30 m (`Limits.max_altitude` and the
+  PX4 geofence; not done yet, the code still has 20 m). This covers big trees of about 25 m plus a margin. The M7 site needs only
   about 13 m (section 7). When H_safe exceeds the limit, a class B or C mission is not
   feasible; tell the user why.
 
@@ -509,9 +509,9 @@ blown in by the wind, unrecorded obstacles, things that appeared after the obser
   PX4 acts by itself. It cannot see obstacles and does not know our way in. Return in
   v1.17.0 (checked in the source code): `RTL_TYPE` defaults to 0, flying straight to the
   nearest safe point (the takeoff point or a rally point); it first climbs to
-  `RTL_RETURN_ALT`, default 60 m, higher than our 30 m altitude limit, so it must be
-  changed; within `RTL_MIN_DIST` (default 10 m) of the return point, it lowers the return
-  altitude according to `RTL_CONE_ANG` (default 45°). Return also depends on a valid
+  `RTL_RETURN_ALT`, default 60 m, higher than our altitude limit (20 m now, 30 m
+  planned), so it must be changed; within `RTL_MIN_DIST` (default 10 m) of the return
+  point, it lowers the return altitude according to `RTL_CONE_ANG` (default 45°). Return also depends on a valid
   global position and a home position that has been set. Set by sensor class (section 3):
   - **Class A**: offboard loss (`COM_OBL_RC_ACT`) set to hover, and the safety pilot
     takes over; the low-battery action set to land.
@@ -603,7 +603,7 @@ Add to M2's scene generator:
   test (L4). Class C is added when M6 leans towards lidar.
 - **Depth range changed to 10 m**, the simulation's clip value (section 3). The clipping
   is in perception (`geometry.DEPTH_RANGE`): the cameras in Gazebo and `sim/raycast.py`
-  still output up to 19 m, and, as on the real drone, software discards readings beyond
+  still output up to 19.1 m, and, as on the real drone, software discards readings beyond
   R. The M2 and M3 scenes must be rerun at 10 m (section 8); then run one tree scene at
   8 m, to see how much margin the design has for a shorter effective range.
 - **Photo camera**: add a tilt gimbal and a variable field of view, for level 2 of the
@@ -751,7 +751,8 @@ review, and items 12–16 were added)
     down-looking depth cameras for class B; class C waits for M6. The depth range is
     changed to 10 m (the simulation's clip value); the photo camera gets a tilt gimbal and
     a variable field of view (section 5).
-11. **The altitude limit** is raised from 20 m to 30 m (L0).
+11. **The altitude limit** is raised from 20 m to 30 m (L0; not implemented yet,
+    `Limits.max_altitude` is still 20 m).
 12. **Confirmed free comes only from 3D cells that valid depth rays actually crossed**:
     space hidden behind, invalid depth and anything beyond the range are all unknown;
     occupied wins over confirmed free. "Free-ray capping" is not used to authorize routes
