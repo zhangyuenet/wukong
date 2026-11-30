@@ -134,9 +134,9 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     Photograph every segment of the given eaves, flying around whatever is there.
 
     surfaces: HeightFields of everything seen (for line of sight); limits must
-    already contain them as no-fly zones. Ends at home's position at a safe
+    already contain them as no-fly zones. A segment that cannot be photographed
+    is skipped, with the reason recorded. Ends at home's position at a safe
     altitude, so a following ReturnHome only has to land.
-    对给定屋檐逐段拍照；无法拍摄的段记录原因后跳过。最后回到起飞点上方。
     """
     from .pathplan import choose_viewpoint, Planner, route_home, ViewConfig
     planner = Planner(limits, home=home)

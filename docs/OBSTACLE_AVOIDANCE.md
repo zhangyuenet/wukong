@@ -1,969 +1,1419 @@
-# 避障设计
+# Obstacle avoidance design
 
-本文是 M4 避障部分的设计方案，2026-11-23 讨论定稿，2026-11-24 按设计审查修改：
-自由空间的证据（L2）、按故障后还剩的能力撤离（L5）、可测量的刹停条件（L3）、
-PX4 返航的实际行为（L4）、验收标准（第 5 节）。已定的事项汇总在第 7 节，实现时要
-核对的技术细节在第 8 节，实现顺序在第 9 节。实现中如有改动，同步更新本文。
+This document is the design for the obstacle avoidance part of M4. It was settled in
+discussion on 2026-11-23 and revised after the design review on 2026-11-24: evidence of
+free space (L2), evacuating with the capabilities left after a failure (L5), measurable
+braking conditions (L3), what PX4 return actually does (L4), acceptance criteria
+(section 5). Decisions are collected in section 7, technical details to check during
+implementation in section 8, and the implementation order in section 9. If the
+implementation changes anything, update this document to match.
 
-## 1. 要解决的问题
+## 1. The problem
 
-检查水槽必须贴着房屋飞：视点距屋檐 4.5 米，高度在屋檐附近。房屋周边常见的
-障碍物恰好也集中在这个范围：
+To inspect gutters the drone must fly close to the house: the viewpoint is 4.5 m from
+the eave, at about eave height. The obstacles common around a house are concentrated in
+exactly this range:
 
-| 障碍物 | 特点 | 深度相机能否可靠看到 |
+| Obstacle | Characteristics | Can a depth camera see it reliably |
 |---|---|---|
-| 房屋本身（墙、屋顶、烟囱） | 大、静止、M2 已经测量 | 能 |
-| 紧挨房屋的高大树木（如松树） | 树冠不规则，枝条伸出，有风时摆动，可能高过屋顶很多 | 树冠大体能；单根细枝不一定 |
-| 入户电线（从路边电线杆接到房屋，接点常在屋檐附近） | 直径 1–3 厘米，有下垂，背景常是天空 | **不能**：双目深度对细线和无纹理背景基本失效 |
-| 路边电线、电话线、网线 | 同上，跨度大 | **不能** |
-| 围栏、晾衣绳、旗杆、天线、卫星锅 | 细或小 | 部分能 |
-| 相邻房屋、车库、棚屋 | 大、静止 | 能 |
-| 人、宠物、鸟、车 | 移动 | 时有时无 |
+| The house itself (walls, roof, chimney) | Large, static, already measured by M2 | Yes |
+| Tall trees right next to the house (e.g. pines) | Irregular crown, branches sticking out, swaying in wind, may be much taller than the roof | The crown mostly; a single thin branch not always |
+| Service drop wires (from the roadside pole to the house; the attachment point is often near the eave) | 1–3 cm in diameter, sagging, often against the sky | **No**: stereo depth basically fails on thin wires and textureless backgrounds |
+| Roadside power lines, telephone lines, network cables | Same as above, long spans | **No** |
+| Fences, clotheslines, flagpoles, antennas, satellite dishes | Thin or small | Partly |
+| Neighbouring houses, garages, sheds | Large, static | Yes |
+| People, pets, birds, cars | Moving | Sometimes |
 
-结论：**只靠传感器避障是不够的**。
+Conclusion: **avoiding obstacles with sensors alone is not enough**.
 
-**现阶段的范围：不考虑电线。** 自主躲避细电线是行业通用的难题（调研见第 6 节），
-本项目现阶段不尝试解决，真机飞行时由操作员避开有电线的场地，真机之后再考虑。
-M4 的重点是：
+**Scope at this stage: wires are not considered.** Avoiding thin wires autonomously is a
+common hard problem across the industry (survey in section 6). This project does not try
+to solve it at this stage. In real-drone flights the operator avoids sites with wires;
+wires will be considered after the real drone. The focus of M4:
 
-- 到场观察：无人机自己得出场地地图和撤离方式；B、C 级还要得出安全高度（L0）；
-- 树，特别是枝条伸到屋檐上方的树（M7 的场地正是这种情况，见第 7 节）；
-- 未记录的障碍物（L2、L3）；
-- 随时保留退路：按故障后还剩的能力撤离（第 3 节、L4、L5）。
+- Observation on arrival: the drone works out the site map and the way to evacuate by
+  itself; classes B and C also work out the safe altitude (L0);
+- Trees, especially trees with branches reaching above the eave (the M7 site is exactly
+  this case, see section 7);
+- Unrecorded obstacles (L2, L3);
+- Always keep a way out: evacuate with the capabilities left after a failure (section 3,
+  L4, L5).
 
-M4 的首要目标：**只进入有足够证据、能及时刹停、还有退路的空间**。证据不够的地方
-不进，对应的水槽换个办法拍（视点阶梯，L1），还不行就在报告里写明跳过。
+The first goal of M4: **enter only space that has enough evidence, where the drone can
+brake in time and still has a way out**. Where the evidence is not enough, do not go in;
+photograph that gutter another way (the viewpoint ladder, L1); if that still fails, state
+in the report that it was skipped.
 
-## 2. 原则
+## 2. Principles
 
-沿用 [PLAN.md](PLAN.md) 的设计原则，并具体化为：
+This follows the design principles in [PLAN.md](PLAN.md), made concrete as:
 
-1. **安全靠几何，不靠识别**。避障只依赖位置和距离：已知障碍物的坐标、深度测量
-   得到的点。大模型可以*提议*障碍物，但必须经人确认、写成几何形状之后才生效；
-   大模型说“没有障碍”永远不能让一段航线变得可飞。
-2. **先观察，再进入**。到一个地方，第一件事是观察环境：从哪里进，到目标的路大致
-   怎样，怎样安全地退出。结果是场地地图和撤离方式，由无人机自己得出（L0）。
-3. **不进入没看过的空间**。航线只能经过有观测依据的空间：深度射线实际穿过、确认
-   为空的三维格子（L2）。没看过、看不清的一律当作障碍。
-4. **只朝看得见的方向移动**。每个动作之前都问：这个方向此刻能不能及时得到有效深度，
-   覆盖从现在到停稳扫过的整个空间（算上延迟）？不能就不动。这样实时刹停（L3）在
-   任何时候都有效。
-5. **随时有退路**。撤离方式按故障后还剩的能力规定（L5）；每次往深处走之前，确认
-   退出和降落的电量够用。正常撤离由无人机自己完成，不依赖安全员看得到飞机；哪些
-   故障要靠安全员接管，就写进任务的准入条件，不假装不依赖。
-6. **策略随硬件而定**。同一套软件要用在不同的无人机上：先定义传感器的能力，再按
-   能力选最安全的策略（第 3 节），不假定所有无人机都一样。
-7. **多层防护，写清共同的失效点**。L1–L3 共用同一台深度相机、同一份位姿和同一台
-   机载电脑，并不互相独立：相机坏了，建图和刹停一起失效；位姿偏了，地图和航线一起
-   偏。独立于它们的只有 PX4（L4）和安全员。每种故障发生后还剩哪几层，在 L5 写清。
-8. **断网也有效**。所有避障都在机载完成。
-9. **用尽办法再放弃**。正面看不清就换角度、换距离、换焦距；都不行才放弃，在报告里
-   写明“未检查，原因”。冒险的视点一律不用。
+1. **Safety comes from geometry, not recognition**. Obstacle avoidance depends only on
+   positions and distances: coordinates of known obstacles, points measured by depth. A
+   large model may *propose* an obstacle, but it takes effect only after a person confirms
+   it and it is written as a geometric shape; a large model saying "there is no obstacle"
+   can never make a leg flyable.
+2. **Observe first, then enter**. On arriving at a place, the first thing is to observe
+   the surroundings: where to enter, roughly what the way to the target looks like, how to
+   leave safely. The result is the site map and the way to evacuate, worked out by the
+   drone itself (L0).
+3. **Do not enter space that has not been seen**. A route may only pass through space
+   backed by observation: 3D cells that depth rays actually crossed and confirmed free
+   (L2). Anything not seen, or not seen clearly, counts as an obstacle.
+4. **Move only in directions that can be seen**. Before every move, ask: can this
+   direction get valid depth right now, covering the whole space swept from now until the
+   drone has stopped (latency included)? If not, do not move. This way real-time braking
+   (L3) works at all times.
+5. **Always have a way out**. How to evacuate is set by the capabilities left after a
+   failure (L5). Each time before going deeper, confirm that the battery is enough to get
+   out and land. Normal evacuation is done by the drone itself and does not depend on the
+   safety pilot seeing the drone; the failures that need the safety pilot to take over are
+   written into the mission's entry conditions, rather than pretending not to depend on
+   the safety pilot.
+6. **Strategy follows hardware**. The same software is to be used on different drones:
+   first define the sensor capabilities, then choose the safest strategy for those
+   capabilities (section 3). Do not assume all drones are the same.
+7. **Several layers of protection, with their common failure points stated**. L1–L3 share
+   the same depth camera, the same pose and the same onboard computer, so they are not
+   independent of each other: if the camera fails, mapping and braking fail together; if
+   the pose is off, the map and the route are off together. Only PX4 (L4) and the safety
+   pilot are independent of them. Which layers remain after each kind of failure is stated
+   in L5.
+8. **Works without a network**. All obstacle avoidance runs on board.
+9. **Try everything before giving up**. If the front view is unclear, change the angle,
+   the distance, the focal length; give up only when none of these works, and state "not
+   inspected, reason" in the report. Risky viewpoints are never used.
 
-## 3. 传感器能力与策略
+## 3. Sensor capabilities and strategy
 
-能看到哪些方向、看多远，决定了怎样飞才安全。比如能不能抬头看，决定了能不能放心地
-竖直爬升。所以先给能力下定义，再按能力选策略。
+Which directions the drone can see, and how far, decides how it can fly safely. For
+example, whether it can look up decides whether it can safely climb straight up. So first
+define the capabilities, then choose the strategy by capability.
 
-**两种相机，作用不同**：
+**Two kinds of camera, with different roles**:
 
-- **深度传感器**（深度相机、激光雷达）测距离，决定怎样安全地飞。本节的等级只看它。
-- **拍照相机**决定能看清多少水槽：固定水平只能用视点阶梯（L1）的第 0、1、3 级，
-  有俯仰云台和长焦才能用第 2 级。拍照相机即使能俯仰，也测不出距离：它只能用来
-  发现障碍（L0 的天空检查），不能证明哪里是空的，也不能把一架无人机算作 B 级。
+- **Depth sensors** (depth camera, lidar) measure distance and decide how to fly safely.
+  The classes in this section consider only them.
+- **The photo camera** decides how much of the gutter can be seen clearly: a fixed level
+  one can use only levels 0, 1 and 3 of the viewpoint ladder (L1); level 2 needs a tilt
+  gimbal and a telephoto lens. Even if the photo camera can tilt, it cannot measure
+  distance: it can only be used to find obstacles (the sky check in L0). It cannot prove
+  that a place is free, and it cannot make a drone count as class B.
 
-**能力的定义**，写在无人机的配置文件里（例如 `config/drone.yaml`）。每个深度传感器：
+**Definition of the capabilities**, written in the drone's configuration file (for example
+`config/drone.yaml`). For each depth sensor:
 
-| 参数 | 含义 | 现在的仿真 |
+| Parameter | Meaning | Current simulation |
 |---|---|---|
-| 安装朝向 | 偏航角、俯仰角 | 正前方，水平 |
-| 俯仰范围 | 能不能转、能转多少 | 固定 |
-| 视场角 | 水平 × 竖直 | 73° × 58°（上下各 29°） |
-| 有效距离 R | 对树叶、墙面能得到有效深度的距离 | 10 米（M4 起；原来 19 米）。这是仿真的截断值；真机的值按障碍大小和光照实测（第 6 节），不照搬厂商指标 |
-| 延迟 t_d | 从深度图曝光到刹车指令生效：采集、传输、计算、PX4 执行 | 在仿真里测出（第 8 节） |
+| Mounting orientation | Yaw angle, pitch angle | Straight ahead, level |
+| Tilt range | Whether it can tilt, and how far | Fixed |
+| Field of view | Horizontal × vertical | 73° × 58° (29° up and 29° down) |
+| Effective range R | Distance at which valid depth is obtained on leaves and walls | 10 m (from M4 on; 19 m before). This is the simulation's clip value; the real drone's value is measured for obstacle size and lighting (section 6), not copied from the manufacturer's spec |
+| Latency t_d | From depth image exposure until the brake command takes effect: capture, transfer, computation, PX4 execution | Measured in simulation (section 8) |
 
-**每个动作按此刻的覆盖判断**。每个动作之前问原则 4 的问题：这个方向此刻有没有
-有效深度，能覆盖停稳所需的空间（L3）。这取决于传感器此刻朝哪里，而不只是装了什么：
-俯仰云台转向上方以后，前方就没有覆盖了，这时只能竖直移动，不能水平移动；前、上、下
-各装一个深度相机就没有这个限制。下面的 A、B、C 三级是常见配置的例子，用来选默认的
-返航和失效处置方式，不代替逐个动作的判断。
+**Each move is judged by the coverage at that moment**. Before each move, ask the question
+of principle 4: does this direction have valid depth right now, covering the space needed
+to stop (L3)? This depends on where the sensor points at that moment, not only on what is
+mounted: once a tilt gimbal turns up, there is no coverage ahead, so only vertical moves
+are allowed, not horizontal ones; with one depth camera each at the front, top and bottom
+there is no such limit. Classes A, B and C below are examples of common configurations,
+used to choose the default return and failure handling; they do not replace the judgement
+for each move.
 
-由这些参数算出三项关键能力：能不能看到正上方（爬升前确认头顶）、能不能看到正下方
-（下降前确认脚下）、水平方向看多大范围多远。按这三项分三级：
+From these parameters follow three key capabilities: whether it can see straight up (to
+confirm what is overhead before climbing), whether it can see straight down (to confirm
+what is below before descending), and how wide and how far it sees horizontally. These
+three give three classes:
 
-| 等级 | 典型硬件 | 能看到的 |
+| Class | Typical hardware | What it sees |
 |---|---|---|
-| **A 固定前视** | 一个固定水平的深度相机（现在的仿真） | 前方，上下各 29°，R 约 10 米；正上方、正下方是盲区 |
-| **B 能看上下** | 深度相机装在俯仰云台上，或者前、上、下各一个深度相机 | 云台：停下来转向，一次只看一个方向；三个相机：同时看前、上、下 |
-| **C 全向** | 360° 激光雷达（如 Livox Mid-360）加下视 | 水平四周同时看到；Mid-360 标准安装时竖直只有 −7° 到 +52°，看不到下方，下降靠另加的下视。R 待实测 |
+| **A Fixed forward** | One fixed level depth camera (the current simulation) | Ahead, 29° up and 29° down, R about 10 m; straight up and straight down are blind spots |
+| **B Sees up and down** | A depth camera on a tilt gimbal, or one depth camera each at the front, top and bottom | Gimbal: stop and turn, one direction at a time; three cameras: front, up and down at the same time |
+| **C Omnidirectional** | 360° lidar (e.g. Livox Mid-360) plus a downward-looking sensor | All around horizontally at the same time; a Mid-360 in the standard mounting covers only −7° to +52° vertically and cannot see below, so descending relies on the added downward-looking sensor. R to be measured |
 
-**各级的策略**：
+**Strategy for each class**:
 
-| | A 固定前视 | B 能看上下 | C 全向 |
+| | A Fixed forward | B Sees up and down | C Omnidirectional |
 |---|---|---|---|
-| 移动 | 机头朝运动方向；爬升、下降的坡度不超过相机竖直半视场减余量（例如 20°）；竖直升降只在起飞点上空 | 竖直移动时传感器朝上或朝下 | 传感器看得到的方向（Mid-360 不含下方） |
-| 安全高度 | 不需要：返航不依赖它，M4 不为 A 级测量 | 观察时确认 H_safe 以上为空，写进地图；从低处可以看着上方爬上去 | 同 B，观察快得多 |
-| 返航 | 原路返回，机头朝前；看过的地方可以抄近路 | 竖直爬升到 H_safe（传感器朝上），直线飞回，起飞点上空竖直下降 | 同 B |
-| 机载电脑失效 | PX4 悬停，安全员接管；原地降落只是最后的手段 | M4 中同 A；PX4 自动返航通过单独验收后才用（L4） | 同 B |
-| 返航电量 | 按原路长度算，加上等待接管和降落的余量 | 按爬升、直线、下降算，同样加余量 | 同 B |
-| 速度上限 | 从发现障碍到停稳（含延迟）的距离小于有效深度覆盖的距离（L3） | 同 A | R 大，可以快些 |
+| Movement | Nose points in the direction of motion; climb and descent slope no more than the camera's vertical half field of view minus a margin (e.g. 20°); straight vertical climbs and descents only above the takeoff point | When moving vertically, the sensor points up or down | Directions the sensor can see (for the Mid-360, not below) |
+| Safe altitude | Not needed: return does not depend on it, and M4 does not measure it for class A | During observation, confirm that the space above H_safe is free and write that into the map; from low down it can climb while seeing above | Same as B, observation much faster |
+| Return | Back the way it came, nose forward; it may take shortcuts through places it has seen | Climb straight up to H_safe (sensor up), fly straight back, descend straight down above the takeoff point | Same as B |
+| Onboard computer failure | PX4 hovers, the safety pilot takes over; landing on the spot is only the last resort | In M4 the same as A; PX4 automatic return is used only after it passes its own acceptance test (L4) | Same as B |
+| Return battery | Computed from the length of the way back, plus a margin for waiting for the takeover and for landing | Computed from the climb, the straight line and the descent, with the same margin | Same as B |
+| Speed limit | The distance from detecting an obstacle to standing still (latency included) is less than the distance covered by valid depth (L3) | Same as A | R is large, so it can be faster |
 
-**为什么 A 级原路返回**：A 级的弱点在竖直方向，上下都看不到。原路返回不引入任何新的
-竖直移动：走的都是飞过的路，倒着飞时机头朝前，刹停照常有效。而“爬升到安全高度”
-恰好是一段看不见的竖直移动，只能依靠之前从侧面看过的结果。量程只有 8–10 米时，
-要从侧面把一根二三十米高的柱子看全，得在不同高度看好几次，代价大，也不可靠。
-另外，相机固定在机身上，飞机加速时会前倾，坡度限制要为此留出余量。
+**Why class A returns the way it came**: class A's weak spot is the vertical direction; it
+sees neither up nor down. Returning the way it came adds no new vertical movement: every
+part is a path already flown, flying back the nose points forward, and braking works as
+usual. "Climbing to the safe altitude", by contrast, is exactly a vertical movement it
+cannot see, and it could rely only on what it saw earlier from the side. With a range of
+only 8–10 m, seeing all of a column twenty or thirty metres tall from the side takes
+several looks at different heights; that is costly and not reliable. Also, the camera is
+fixed to the body and the drone tilts forward as it accelerates; the slope limit must
+leave a margin for this.
 
-**为什么 B、C 级爬升返航**：竖直方向看得见以后，爬升就和水平飞一样有刹停保护。爬升
-加直线是最短的路，不用记来路，来路被新出现的东西（风筝、气球）挡住也没关系。
+**Why classes B and C climb to return**: once the vertical direction can be seen, a climb
+has braking protection just like horizontal flight. Climb plus straight line is the
+shortest path; there is no need to remember the way in, and it does not matter if the way
+in is blocked by something new (a kite, a balloon).
 
-**机载电脑失效**：PX4 的返航直线飞往最近的安全点（L4），它看不到障碍，也不知道我们
-的来路。A 级不能用它，只能悬停等安全员；PX4 的低电量处置也要设为降落，不能设为
-返航。B、C 级要用它，必须先验证从航线上任意一点触发时 PX4 实际的返航轨迹（L4）；
-这项单独验收，验收之前 B、C 级与 A 级相同。
+**Onboard computer failure**: PX4 return flies in a straight line to the nearest safe point
+(L4). It cannot see obstacles and does not know our way in. Class A cannot use it and can
+only hover and wait for the safety pilot; PX4's low-battery action must also be set to
+land, not to return. For classes B and C to use it, the actual PX4 return trajectory when
+triggered from any point on the route must first be verified (L4). This has its own
+acceptance test; before it passes, classes B and C are the same as class A.
 
-**A 级接受的代价**（已确认）：爬升、下降的坡度不超过约 20°（量程 10 米时约 18°，
-见第 4 节 L2“坡上扫过的空间更低”），竖直升降只在起飞点上空；机载电脑失效时没有
-自动撤离，只能悬停等安全员，所以 A 级任务以安全员在场为准入条件（L5）。坡度规则的代价实测过（2026-11-28，第 9 节第 3 步）：独立屋几乎
-没有，联排和两层房屋航程长约 20%；再次确认保留。
+**Costs class A accepts** (confirmed): climb and descent slopes no more than about 20°
+(about 18° with a 10 m range, see section 4, L2 "Swept space on a slope is lower"),
+straight vertical climbs and descents only above the takeoff point; on an onboard computer
+failure there is no automatic evacuation, it can only hover and wait for the safety pilot,
+so class A missions have the safety pilot's presence as an entry condition (L5). The cost
+of the slope rule was measured (2026-11-28, section 9, step 3): almost none for detached
+houses, flights about 20% longer for townhouse rows and two-storey houses; confirmed again
+to keep the rule.
 
-**统一的实现**：返航都是“在已确认为空的空间里找最短路”。A 级确认过的空间基本只有
-飞过的走廊，算出来就是原路返回；B、C 级确认过 H_safe 以上的整个任务范围，算出来
-就是爬升加直线。各级的差别在于能确认哪些空间，不需要几套返航代码。上表是这个
-算法应有的结果，也写成测试（第 5 节）。
+**One implementation**: return is always "find the shortest path in space confirmed free".
+The space class A has confirmed is basically only the corridor it flew, so the result is
+going back the way it came; classes B and C have confirmed the whole mission area above
+H_safe, so the result is a climb plus a straight line. The classes differ in which space
+they can confirm; there is no need for several sets of return code. The table above is the
+result this algorithm should give, and it is also written as tests (section 5).
 
-## 4. 分层设计
+## 4. Layered design
 
 ```
-飞行前   L0 到场观察：起飞后先观察，得出场地地图、撤离方式（B、C 级还有安全高度）；人确认
-         L1 计划检查：check_plan 对所有已知障碍物做几何检查（已有，扩展形状）
-飞行中   L2 感知建图：三维栅格，只有射线实际穿过的格子算空，未知即障碍
-         L3 实时刹停：停稳前要扫过的空间必须有有效深度且为空，否则刹车
-         L4 PX4 兜底：地理围栏、PX4 自己的失效保护（按传感器等级设置）
-异常     L5 处置策略：按故障后还剩的能力撤离；返航方式按传感器等级（第 3 节）
+Before flight  L0 Observation on arrival: after takeoff, observe first; work out the site map and the evacuation method (classes B, C also the safe altitude); a person confirms
+               L1 Plan check: check_plan checks the geometry against all known obstacles (exists; add shapes)
+In flight      L2 Perception mapping: 3D grid; only cells that rays actually crossed count as free; unknown means obstacle
+               L3 Real-time braking: the space swept before standing still must have valid depth and be free, otherwise brake
+               L4 PX4 fallback: geofence, PX4's own failsafe (set by sensor class)
+Abnormal       L5 Handling: evacuate with the capabilities left after a failure; return method by sensor class (section 3)
 ```
 
-### L0 到场观察（每次任务的第一步）
+### L0 Observation on arrival (the first step of every mission)
 
-人到一个地方，先看一眼：哪里有树，从哪里进、从哪里出。无人机也一样，起飞后先
-观察，得出下面几样东西，再开始检查：
+A person arriving at a place first takes a look: where the trees are, where to go in,
+where to come out. The drone does the same: after takeoff it first observes and works out
+the following, and only then starts the inspection:
 
-1. **场地地图**：三维栅格（L2），包括房屋、每棵树（树高、树冠底部高度、树冠
-   范围）、其他障碍，以及哪些空间已确认为空。
-2. **撤离方式**：按传感器等级（第 3 节）和 L5 的故障表。
-3. **安全高度 H_safe**（只有 B、C 级）：定义见下面；B、C 级还要满足下面的不变式。
+1. **Site map**: a 3D grid (L2), including the house, every tree (tree height, height of
+   the crown bottom, crown extent), other obstacles, and which space has been confirmed
+   free.
+2. **Evacuation method**: by sensor class (section 3) and the failure table in L5.
+3. **Safe altitude H_safe** (classes B and C only): defined below; classes B and C must
+   also satisfy the invariant below.
 
-**安全高度的定义**（B、C 级）：
+**Definition of the safe altitude** (classes B and C):
 
-> 安全高度 H_safe 是一个高度值（相对起飞点）。在任务范围内，从 H_safe 到高度上限
-> 的空间都已确认为空，所以在这个高度或更高处，可以不做任何检测和判断，沿最近的
-> 路线（直线）飞到任务范围内任何位置的上空。
+> The safe altitude H_safe is an altitude value (relative to the takeoff point). Within
+> the mission area, the space from H_safe up to the altitude limit has all been confirmed
+> free, so at this altitude or higher the drone can fly, without any detection or
+> judgement, along the shortest route (a straight line) to above any position in the
+> mission area.
 
-- **只用于 B、C 级**。A 级返航不依赖它，M4 不为 A 级测量：A 级的相机向上只能看
-  29°、量程 10 米，要证明整个任务范围上方为空，代价大，也不可靠（第 3 节）。
-- **它不是飞行下限**。无人机可以飞到 H_safe 以下，例如一楼窗户附近，比树冠和屋顶
-  都低。在 H_safe 以下，哪里能飞要按场地地图和实时感知判断（L1–L3）。
-- **任务范围**：起飞点和所有计划航点在水平面上围成的凸包，再向外扩一个余量，不超出
-  地理围栏。“任意方向”只在这个范围内成立；范围以外没有看过，不保证。
-- **怎么得到**：观察到的范围内最高障碍物的顶部加余量。前提是范围内 H_safe 以上的
-  空间都由深度测量**看过**、确认为空；没看过不等于没有。天空检查只能把它抬高，不能
-  把它降低。
-- **一个场地一个值**：按场地和任务范围算，各场地不同，同一次任务里不随位置变化。
-- **只对观察时已有的静止障碍成立**。观察之后才出现的东西（风筝、气球、鸟）不在
-  保证之内；机载电脑正常时 L3 照常工作，作为额外的一层，但 H_safe 的成立不依赖它。
-  余量要盖住定位误差。
+- **Only for classes B and C**. Class A return does not depend on it, and M4 does not
+  measure it for class A: class A's camera sees only 29° up, with a 10 m range, so
+  proving that the space above the whole mission area is free is costly and not reliable
+  (section 3).
+- **It is not a minimum flight altitude**. The drone can fly below H_safe, for example
+  near a ground-floor window, lower than both the tree crowns and the roof. Below H_safe,
+  where it can fly is judged from the site map and real-time perception (L1–L3).
+- **Mission area**: the convex hull, in the horizontal plane, of the takeoff point and all
+  planned waypoints, grown outward by a margin, and not beyond the geofence. "Any
+  direction" holds only within this area; outside it nothing has been seen and nothing is
+  guaranteed.
+- **How it is obtained**: the top of the highest obstacle within the observed area, plus a
+  margin. The precondition is that all the space above H_safe within the area has been
+  **seen** by depth measurement and confirmed free; not seen does not mean nothing is
+  there. The sky check can only raise it, never lower it.
+- **One value per site**: computed for the site and the mission area; it differs between
+  sites, and within one mission it does not change with position.
+- **Holds only for static obstacles present at the time of observation**. Things that
+  appear after the observation (kites, balloons, birds) are not covered. While the onboard
+  computer works, L3 works as usual as an extra layer, but H_safe does not depend on it.
+  The margin must cover the positioning error.
 
-**不变式：随时能竖直撤离**（B、C 级）。安全高度解决“到了高处怎么飞”；不变式解决
-“在低处时，怎样不经判断地到达安全高度”：航线上的每个位置，头顶直到 H_safe 的竖直
-柱子（加余量）都必须确认为空。它限制的是**头顶有没有东西**，不是飞机的高度：一楼
-窗户前 3 米、头顶没有屋檐和树枝的位置可以去；树冠下、门廊顶下的位置不可以。
+**Invariant: vertical evacuation is always possible** (classes B and C). The safe altitude
+answers "how to fly once up high"; the invariant answers "when low, how to reach the safe
+altitude without any judgement": at every position on the route, the vertical column
+overhead up to H_safe (plus a margin) must be confirmed free. What it limits is **whether
+anything is overhead**, not the drone's altitude: a position 3 m in front of a
+ground-floor window, with no eave and no branch overhead, is allowed; positions under a
+tree crown or under a porch roof are not.
 
-- 机载电脑正常时，B、C 级爬升时传感器朝上，本来就看得见；不变式是为机载电脑失效
-  准备的。返航高度设为 H_safe 只是 PX4 盲目返航安全的条件之一：它实际走哪条路还
-  取决于返航类型、集合点、返航锥等参数，要在仿真里实测（L4）。
-- **不变式要在进入之前成立**：故障可能发生在去的路上，而不只是到达以后。所以飞往
-  一个低处位置之前，沿途每个位置头顶的柱子都要已经从外面确认为空；B 级到达后再
-  抬头看一次，只是复核。
-- A 级不要求不变式，A 级靠原路返回撤离（第 3 节）。
+- While the onboard computer works, classes B and C point the sensor up when climbing, so
+  they see anyway; the invariant is there for an onboard computer failure. Setting the
+  return altitude to H_safe is only one of the conditions for a blind PX4 return to be
+  safe: which path it actually takes also depends on parameters such as the return type,
+  rally points and the return cone, and must be measured in simulation (L4).
+- **The invariant must hold before entering**: a failure may happen on the way there, not
+  only after arrival. So before flying to a low position, the column above every position
+  along the way must already have been confirmed free from outside; a class B drone
+  looking up again after arriving is only a recheck.
+- Class A does not require the invariant; class A evacuates by returning the way it came
+  (section 3).
 
-**怎样观察**：
+**How to observe**:
 
-- 起飞点上方的竖直通道由操作员确认是开阔的。A 级相机看不到正上方，这是唯一靠人
-  判断的一步；也是 A 级唯一允许竖直升降的地方。
-- 扩展 M3 的扫描：先在起飞点上方升高，转一圈看四周（M3 已有的环视），然后只往
-  看过的空间移动，边走边看，先高后低（与 M3 的分层扫描相同）。M3 只找房屋，
-  现在所有不是房屋、不是地面的东西都记下来。
-- 树高：在树冠余量以外接近树，升高到能看到树顶为止。树冠底部：在屋檐高度从侧面
-  看。都是深度点的高度，不需要认出这是一棵树。
-- **传感器的限制**：A 级的深度相机上下各只能看 29°，量程 10 米（仿真的截断值，见
-  第 3 节）。任务范围最远 45 米，在一个点上看不全，只能边走边看，观察会比较慢。
-  房屋离起飞点超过 10 米时，起飞点上空的环视也看不到房屋，要先朝房屋方向边走边看
-  （第 8 节）。C 级的激光雷达能让这一步快很多（第 6 节）。
-- **天空检查**：一个不受深度量程限制的补充，**只能用来发现障碍，不能证明为空**。
-  相机水平时，在高度 H 上，比 H 高的东西一定出现在地平线以上。所以地平线以上出现了
-  不是天空的东西，说明附近可能有比 H 高的障碍：抬高 H_safe，或者过去补测。反过来，
-  “全是天空”不能把未知空间写成空，也不能降低 H_safe：“是不是天空”是一种识别，
-  逆光的树梢、细枝都可能被认成天空。使用规则：
-  - 拿不准的一律当障碍；
-  - 只在悬停、机身水平时做；
-  - 不能把一架无人机算作 B 级（B 级要求能向上测距）。
+- The operator confirms that the open column above the takeoff point is clear. Class A's
+  camera cannot see straight up, so this is the only step that relies on human judgement;
+  it is also the only place where class A may climb or descend straight up and down.
+- Extend M3's scan: first rise above the takeoff point and turn a full circle to look
+  around (M3's existing look-around), then move only into space already seen, looking as
+  it goes, high first, then low (the same as M3's layered scan). M3 looked only for the
+  house; now everything that is neither the house nor the ground is recorded.
+- Tree height: approach the tree from outside the crown margin, and rise until the
+  treetop is visible. Crown bottom: look from the side at eave height. Both are heights of
+  depth points; there is no need to recognize that this is a tree.
+- **Sensor limits**: class A's depth camera sees only 29° up and 29° down, with a 10 m
+  range (the simulation's clip value, see section 3). The mission area reaches out to
+  45 m; it cannot all be seen from one point, only while moving, so observation is fairly
+  slow. When the house is more than 10 m from the takeoff point, the look-around above the
+  takeoff point cannot see the house either; the drone must first move towards the house,
+  looking as it goes (section 8). Class C's lidar can make this step much faster
+  (section 6).
+- **Sky check**: a supplement not limited by the depth range, **which can only find
+  obstacles, not prove space free**. With the camera level, at altitude H, anything
+  higher than H must appear above the horizon. So if something that is not sky appears
+  above the horizon, there may be an obstacle higher than H nearby: raise H_safe, or go
+  over and measure it. Conversely, "all sky" can neither write unknown space as free nor
+  lower H_safe: "is this sky" is recognition, and backlit treetops and thin branches may
+  both be taken for sky. Rules of use:
+  - Anything uncertain counts as an obstacle;
+  - Only while hovering with the body level;
+  - It cannot make a drone count as class B (class B requires measuring distance upward).
 
-  远处的山和楼也会出现在地平线以上，被当作障碍；这只是偏保守，可以用两个位置之间
-  的视差排除（第 8 节）。A 级不需要 H_safe，所以天空检查不在 M4 的关键路径上。
-- 观察结果存进本地场地地图（`config/local/`，不提交），人看一张俯视图确认一次。
-  以后再飞同一个场地，先读地图，起飞后快速复核（树会长，也可能新放了东西），
-  与地图不一致时取更保守的值。
-- **高度上限**从 20 米提高到 30 米（`Limits.max_altitude` 和 PX4 地理围栏）。能覆盖
-  25 米左右的大树加余量。M7 的场地只需要 13 米左右（第 7 节）。H_safe 超过上限时，
-  B、C 级任务不可行，告诉用户原因。
+  Distant hills and buildings also appear above the horizon and are taken as obstacles;
+  this only errs on the conservative side, and they can be excluded by the parallax
+  between two positions (section 8). Class A does not need H_safe, so the sky check is not
+  on M4's critical path.
+- The observation result is stored in a local site map (`config/local/`, not committed);
+  a person looks at a top view and confirms it once. The next time the same site is
+  flown, read the map first and recheck quickly after takeoff (trees grow, and new things
+  may have been put there); where the observation disagrees with the map, take the more
+  conservative value.
+- **The altitude limit** is raised from 20 m to 30 m (`Limits.max_altitude` and the PX4
+  geofence). This covers big trees of about 25 m plus a margin. The M7 site needs only
+  about 13 m (section 7). When H_safe exceeds the limit, a class B or C mission is not
+  feasible; tell the user why.
 
-### L1 计划检查（扩展现有的 check_plan）
+### L1 Plan check (extending the existing check_plan)
 
-现有的 `check_plan()` 已经支持长方体、旋转长方体、圆柱。需要补充：
+The existing `check_plan()` already supports boxes, rotated boxes and cylinders. To add:
 
-- **两段式的树**（树干加树冠，竖直圆柱）：到航线线段的最短距离小于半径加余量
-  即为冲突。树冠下方的空间也按树冠处理：枝条会下垂、随风摆动，而且在树冠下看不到
-  上方。
-- **分类余量**：房屋 2 米（现有），树 3 米。都是参数，暂定这些值，到真机上再调。
-  余量不是越大越好：余量只需要盖住定位误差、树枝摆动和控制超调；再大，视点就被
-  推得太远，照片拍不清，可检查的水槽反而变少。
-- **从余量以内出来**（2026-11-28 实现）：有效深度距离短时，有些东西要飞到跟前才
-  看得到，这时飞机可能已经在它的余量以内。计划必须先出来：每一段都不比起点更靠近
-  （按余量的八分之一分档），出来之前只能移动，不能悬停、扫描、拍照或决定。A 级沿
-  来路朝前退到余量以外，再从那里规划。起点在禁飞区本体内时（高度栅格的本体比看到的
-  多出至多一个格子，离墙 0.1 米也算在内），任何一段上的任何一点都不能比计划起点更深
-  （误差 2 厘米；深度是到区域外最近一点的距离，横向或向上）；比余量还深则不接受任何
-  计划（2026-11-29 按代码审查修改：原来在本体内时任意方向都放行，可以先往里飞再出来）。
-- **按传感器等级检查航线**：每段航线扫过的空间（机体、桨盘加余量）都要在确认为空的
-  格子里（L2）；A 级还要检查每段的坡度，竖直段只能在起飞点上空；B、C 级检查不变式，
-  而且是对进入之前的地图检查（L0）。检查是连续的：沿航线取采样点时，每个采样点的
-  机体按相邻采样点之间位移的一半加大，斜飞时采样点之间扫过的格子边角也不会漏掉。
-- **视点阶梯**：像人一样，一个办法不行就换下一个：
-  0. **正面**：标准视点，距屋檐 4.5 米，相机水平。
-  1. **侧面**：沿屋檐方向移到树冠余量以外斜着拍，或者拉远、升高（拍摄距离仍在
-     相机允许的范围内）。
-  2. **远处长焦**：从更远、更高的地方用云台向下俯拍，靠长焦或变焦看清。需要云台
-     和变焦相机：现在的拍照相机固定水平，水槽只能在视线下方 16° 以内。M4 仿真中
-     加上俯仰云台和可变视场角。
-  3. **都看不清**：报告中标为“未检查：树枝遮挡”，并写明：树枝伸到屋檐上方，这一段
-     积落叶、松针的可能性高，建议修剪树枝并人工查看。
+- **Two-part trees** (trunk plus crown, vertical cylinders): a conflict when the shortest
+  distance to a route segment is less than the radius plus the margin. The space below
+  the crown is treated as crown too: branches droop and sway in the wind, and under the
+  crown the drone cannot see above.
+- **Margins by type**: house 2 m (existing), tree 3 m. Both are parameters; these values
+  are provisional and will be tuned on the real drone. A bigger margin is not always
+  better: the margin only needs to cover the positioning error, branch sway and control
+  overshoot; any bigger and the viewpoint is pushed too far away, the photos are not
+  sharp, and fewer gutters can be inspected.
+- **Getting out from inside a margin** (implemented 2026-11-28): with a short effective
+  depth range, some things are seen only when the drone is right in front of them, and by
+  then the drone may already be inside their margin. The plan must get out first: no leg
+  comes closer than its start (in steps of one eighth of the margin), and until it is out
+  it may only move: no hover, scan, photo or decision. Class A goes back along the way it
+  came, nose forward, to outside the margin, and plans again from there. When the start is
+  inside the body of a no-fly zone (the body in the height grid is at most one cell larger
+  than what was seen, and 0.1 m from the wall counts as inside), no point on any leg may be
+  deeper than the plan's start (tolerance 2 cm; depth is the distance to the nearest point
+  outside the zone, sideways or upward); deeper than the margin, no plan is accepted
+  (changed 2026-11-29 after code review: before, inside the body any direction was
+  allowed, so a plan could fly further in first and then come out).
+- **Checking the route by sensor class**: the space each leg sweeps (body and rotor discs,
+  plus margin) must lie in cells confirmed free (L2); class A also checks the slope of
+  each leg, and vertical legs only above the takeoff point; classes B and C check the
+  invariant, and against the map from before entering (L0). The check is continuous: when
+  sampling points along the route, the body at each sample point is enlarged by half the
+  displacement between neighbouring sample points, so on a diagonal leg the corners of
+  cells swept between sample points are not missed either.
+- **Viewpoint ladder**: like a person, if one way does not work, try the next:
+  0. **Front**: the standard viewpoint, 4.5 m from the eave, camera level.
+  1. **Side**: move along the eave to outside the crown margin and shoot at an angle, or
+     move further back and higher (the shooting distance still within what the camera
+     allows).
+  2. **Telephoto from afar**: shoot down with a gimbal from further away and higher,
+     relying on telephoto or zoom to see clearly. This needs a gimbal and a zoom camera:
+     the current photo camera is fixed level, so the gutter can only be within 16° below
+     the line of sight. In the M4 simulation, add a tilt gimbal and a variable field of
+     view.
+  3. **Nothing sees clearly**: mark it in the report as "not inspected: blocked by
+     branches", and state: branches reach above the eave, this section is likely to
+     collect leaves and pine needles; trimming the branches and a manual check are
+     recommended.
 
-  每一级在飞过去之前先做几何预判：从候选视点向这段水槽的采样点做射线，穿过占据
-  栅格（树冠）的比例就是被遮挡的比例；再算水槽在照片里的分辨率。预判不行的候选
-  直接跳过，不用飞过去试。真实的树冠有缝隙，相机分辨率也高，部分被挡住的水槽
-  往往仍然看得清，所以预判只排除明显不行的：**预判遮挡时，未知的格子当作透明**。
-  安全检查里未知一律当障碍，两处用法相反，代码里不能混用。
+  Before flying to each level, first make a geometric prediction: cast rays from the
+  candidate viewpoint to the sample points of this gutter section; the fraction of rays
+  that pass through occupied grid cells (tree crown) is the fraction blocked; then compute
+  the gutter's resolution in the photo. Candidates whose prediction fails are skipped
+  directly, without flying there to try. Real tree crowns have gaps and the camera's
+  resolution is high, so a partly blocked gutter can often still be seen clearly; the
+  prediction therefore excludes only what clearly will not work: **for the occlusion
+  prediction, unknown cells count as transparent**. In the safety check, unknown always
+  counts as an obstacle; the two uses are opposite and must not be mixed in the code.
 
-  拍完以后由 Claude 判断照片里能不能看清水槽内部（判断结果多一种“看不清”），
-  看不清就升一级。Claude 只决定“要不要换个办法再拍”，不决定能不能飞：每个视点
-  和航线照样经过安全检查。等 Claude 回答时悬停；超时或断网，就按几何预判继续，
-  照片事后再判断。
-- **航线绕行**：M2 的环形航线遇到障碍时，换一条可行路径。现有的栅格 A* 加上树和
-  传感器等级的约束。
+  After shooting, Claude judges whether the inside of the gutter can be seen clearly in
+  the photo (the judgement gets one more result, "unclear"); if unclear, go up one level.
+  Claude only decides "whether to try another way and shoot again", not whether the drone
+  can fly: every viewpoint and route still goes through the safety check. Hover while
+  waiting for Claude's answer; on a timeout or with no network, continue by the geometric
+  prediction and judge the photos afterwards.
+- **Route detours**: when M2's ring route meets an obstacle, switch to a feasible path:
+  the existing grid A* plus the constraints of trees and sensor class.
 
-### L2 感知建图（扩展 M2 的环绕扫描）
+### L2 Perception mapping (extending M2's orbit scan)
 
-M2 的环绕扫描已经得到整片区域的点云，目前只用来拟合房屋。扩展为：
+M2's orbit scan already gets a point cloud of the whole area; at present it is used only
+to fit the house. Extend this to:
 
-- 把深度测量写进**三维栅格**（例如 0.25 米的体素）。
-- 落在拟合房屋框内的点归为房屋，地面点去掉，**其余的点都是障碍物**，不需要知道
-  是什么（这符合“安全靠几何，不靠识别”）。
-- 栅格分三种状态：已占据、确认为空、未知。**航线只能走确认为空的空间**，未知空间
-  视同障碍。树冠里稀疏的部分因此也是安全的：没看清就不飞。
-- **什么算确认为空**：只有有效深度射线实际穿过的格子，到击中点前一格为止。被挡住
-  的后方、无效深度（天空、反光、迎光过曝）、量程以外，都是未知。
-- **没有回波的像素**：Gazebo 中表示相机截止距离内什么都没有，整条射线都是空的。
-  真实的双目相机在匹配不上的地方（天空、强光、无纹理的墙）同样没有回波，那里不能
-  证明什么。但如果没有回波一律算未知，空旷处就没有任何确认为空的空间：6 米高、
-  10 米量程内什么都打不到，A 级几乎无法移动。所以这是一个参数
-  （`VoxelConfig.no_return_free`：没有回波的射线前多少米算空）：仿真取有效距离 R，
-  真机的取值要实测（第 8 节），它也影响硬件选型（第 6 节）。
-- **已占据优先**：一个格子被击中过，以后的空射线不能轻易把它改成空。双目相机在细枝
-  处可能匹配到后面的墙，这条射线就会“穿过”细枝。所以确认为空要有多帧、最好多个
-  角度的观测，被击中过的格子要更多的证据才能清除。一次新的击中立即让格子变成占据，
-  此前的空射线（包括下面两种不靠射线的“空”）都不再算数，因为可能有东西进来了；只有
-  最后一次击中之后的空射线才能清除它。
-- **按成像时刻的位姿转换**：每帧深度按它的时间戳取完整的位姿（位置、航向、俯仰、
-  横滚），再转换成世界坐标。现有的 `DepthCamera` 用请求抓拍时传入的位姿（只有位置
-  和航向）处理下一帧，适合悬停扫描；飞行中机身会前倾 5–15°，10 米外 10° 的误差
-  就是约 1.7 米。
-- **近处看不到**：水平的相机看不到机身旁边、上方和下方的近处。检查航线扫过的空间时，
-  不检查飞机身后那一半余量（飞机已经在那里，离开时不会进入）；前方近处要在之前的
-  位置看过（沿直线飞过来时会看到），或者是操作员确认的起飞点上方竖直通道、机体到过
-  的地方。这两种不靠射线的“空”只算一次观测，之后被击中照样变成占据。
-- L0 的到场观察和飞行中的建图用的是同一个栅格。返航也在这个栅格里找路（第 3 节的
-  “统一的实现”）。实现：`wukong_perception/voxels.py`。
+- Write the depth measurements into a **3D grid** (for example 0.25 m voxels).
+- Points inside the fitted house box are classed as house, ground points are removed, and
+  **all other points are obstacles**; there is no need to know what they are (this fits
+  "safety comes from geometry, not recognition").
+- The grid has three states: occupied, confirmed free, unknown. **A route may only pass
+  through space confirmed free**; unknown space counts as an obstacle. The sparse parts
+  of a tree crown are therefore safe too: not seen clearly, not flown.
+- **What counts as confirmed free**: only the cells that valid depth rays actually
+  crossed, up to the cell before the hit point. Space hidden behind, invalid depth (sky,
+  reflections, overexposure when facing the light), and anything beyond the range are all
+  unknown.
+- **Pixels without a return**: in Gazebo this means nothing within the camera's clip
+  distance, so the whole ray is free. A real stereo camera also gives no return where it
+  cannot match (sky, strong light, a textureless wall), and there it proves nothing. But
+  if no return always counted as unknown, open space would have no confirmed free space at
+  all: at 6 m high, nothing within a 10 m range is hit, and class A could hardly move. So
+  this is a parameter (`VoxelConfig.no_return_free`: how many metres of a ray without a
+  return count as free): in simulation it is the effective range R; on the real drone the
+  value must be measured (section 8), and it also affects hardware selection (section 6).
+- **Occupied wins**: once a cell has been hit, later free rays cannot easily turn it back
+  to free. A stereo camera may match the wall behind a thin branch, and that ray then
+  "passes through" the branch. So confirming free needs observations from several frames,
+  preferably from several angles, and a cell that has been hit needs more evidence to be
+  cleared. A new hit turns the cell occupied at once, and earlier free rays (including the
+  two kinds of "free" below that do not come from rays) no longer count, because something
+  may have come in; only free rays after the last hit can clear it.
+- **Transform with the pose at imaging time**: each depth frame takes the full pose at its
+  timestamp (position, heading, pitch, roll) and is then transformed to world
+  coordinates. The existing `DepthCamera` processes the next frame with the pose passed in
+  when the snapshot was requested (position and heading only), which suits hovering
+  scans; in flight the body tilts forward 5–15°, and a 10° error at 10 m is about 1.7 m.
+- **Cannot see close up**: a level camera cannot see close beside, above and below the
+  body. When checking the space a route sweeps, the half of the margin behind the drone is
+  not checked (the drone is already there, and leaving it will not enter it); close space
+  ahead must have been seen from an earlier position (it is seen when flying in along a
+  straight line), or be the operator-confirmed open column above the takeoff point, or a
+  place the body has been. These two kinds of "free" that do not come from rays count as
+  one observation only; a later hit turns them occupied as usual.
+- L0's observation on arrival and the mapping in flight use the same grid. Return also
+  finds its path in this grid ("One implementation" in section 3). Implementation:
+  `wukong_perception/voxels.py`.
 
-**不用“空射线封顶”**：M3 的 `heightmap.FreeSpace` 记下射线穿过每个水平格子的最低
-高度，认为格子里的东西都比它矮。这只对从地面立起来的东西成立（墙、树干）。树枝、
-屋檐、门廊顶悬在上方，射线从它们下面穿过，上面照样有东西；枝条也可能就在射线旁边。
-所以它不能用来授权 M4 的航线。M3 现在用它给建筑范围内没看到的格子封顶
-（`house_task.py`），对房屋风险较小（伸出的部分通常已从外面测到），但没有保证；
-三维栅格完成后一并替换（第 8 节）。
+**No "free-ray capping"**: M3's `heightmap.FreeSpace` records, for each horizontal cell,
+the lowest height a ray crossed, and takes everything in the cell to be lower. This holds
+only for things standing up from the ground (walls, trunks). Branches, eaves and porch
+roofs hang above: rays pass under them, and there is still something above; a branch may
+also be right beside a ray. So it cannot be used to authorize M4 routes. M3 currently uses
+it to cap the cells not seen within the building extent (`house_task.py`); for houses the
+risk is small (the protruding parts have usually already been measured from outside), but
+there is no guarantee. Replace it too once the 3D grid is done (section 8).
 
-**相机看不到的近地盲区（M3 中发现）**：A 级相机向下最多看 29°。在 6 米高处，最近
-能看到的地面在约 11 米外。量程 10 米时，4.5 米高处只能看到 8–9 米外的一圈地面，
-高于约 4.8 米就完全看不到地面。所以飞机下方和近处一直是“没看过”的空间。办法：
-A 级以不超过 20° 的坡度斜着下降，要经过的空间在飞过去之前都在相机视场里、被看过；
-B、C 级下降时传感器朝下；必要时在不同高度多看一次。仍然证明不了为空的位置就不去，
-对应的水槽按视点阶梯换办法拍，或者跳过。A 级会因此有一些低处视点进不去，这是
-接受的代价。
+**Near-ground blind zone the camera cannot see (found in M3)**: class A's camera looks down
+at most 29°. At 6 m high, the nearest ground it can see is about 11 m away. With a 10 m
+range, at 4.5 m high it can see only a ring of ground 8–9 m away, and above about 4.8 m it
+cannot see the ground at all. So the space below and close to the drone is always "not
+seen" space. Remedy: class A descends diagonally at a slope of no more than 20°, so that
+the space it will pass through is in the camera's view and seen before it flies there;
+classes B and C point the sensor down when descending; if needed, take another look from a
+different height. Positions that still cannot be proven free are not visited, and the
+gutter there is photographed another way by the viewpoint ladder, or skipped. Because of
+this, class A cannot reach some low viewpoints; this is an accepted cost.
 
-**坡上扫过的空间更低（2026-11-29）**：机身按竖直圆柱算，在坡上扫过的空间比航线低
-（爬升时高）约 1.3 米：0.75 米的半高，加上 1.5 米的半径乘坡度。这一部分相机只能从
-同一坡上足够靠后的地方看到，又不能超出量程；坡开始处的下方只能从坡前那段直飞中
-看到。在空旷处模拟（10 米，飞行中每米一帧）：从悬停直接下降，一点也下不去；先直线
-平飞 3 米，18° 能一次降 6.5 米，19° 降 3.9 米就停，20° 降 3.1 米就停。18.5 米时
-20° 可以一次降到底，但同样要先平飞。所以 A 级的升降：坡度不超过相机边飞边看得到的
-坡度（`explore.seen_slope_deg`，由有效距离算出：18.5 米时 20°，10 米时 18.1°）；
-扫过的空间还没确认为空、前面又没有同方向直线平飞够远时，先沿它的方向直线平飞 3.5 米
-（`ExploreConfig.lead_in`）。前面同方向、同坡度的几段算同一个坡，往回数到坡开始处
-之前的平飞段；坡度不同的升降不算平飞（2026-11-29 按代码审查修改）。规则没有放宽，
-只是更符合相机实际看到的范围。
+**Swept space on a slope is lower (2026-11-29)**: the body is taken as a vertical cylinder,
+so on a slope the space it sweeps is lower than the route (higher when climbing) by about
+1.3 m: the half height of 0.75 m, plus the 1.5 m radius times the slope. The camera can see
+this part only from far enough back on the same slope, and that must still be within the
+range; the space below where the slope starts can only be seen during the straight flight
+before the slope. Simulated in open space (10 m, one frame per metre in flight): descending
+straight from a hover, it cannot descend at all; after first flying level in a straight
+line for 3 m, at 18° it descends 6.5 m in one go, at 19° it stops after 3.9 m, at 20° it
+stops after 3.1 m. At 18.5 m, 20° can descend all the way in one go, but again only after
+flying level first. So class A's climbs and descents: the slope is no more than the slope
+the camera can see while flying (`explore.seen_slope_deg`, computed from the effective
+range: 20° at 18.5 m, 18.1° at 10 m); when the swept space is not yet confirmed free and
+there is no long enough straight level flight in the same direction just before, first fly
+level in a straight line in its direction for 3.5 m (`ExploreConfig.lead_in`). Preceding
+legs in the same direction and with the same slope count as one slope; count back to the
+level flight before the start of the slope; climbs and descents with a different slope do
+not count as level flight (changed 2026-11-29 after code review). The rule has not been
+relaxed; it only matches more closely what the camera actually sees.
 
-**正上方也是盲区**：A 级相机向上同样只能看到有限角度，飞机正上方的树枝在近处看
-不到。所以 A 级不做竖直爬升（起飞点上空除外）；B、C 级爬升时传感器朝上。
+**Straight up is also a blind spot**: class A's camera also sees upward only within a
+limited angle, and branches right above the drone are not seen close up. So class A does
+not climb vertically (except above the takeoff point); classes B and C point the sensor up
+when climbing.
 
-### L3 实时刹停（飞行中的最后一道感知防线）
+### L3 Real-time braking (the last perception-based line of defence in flight)
 
-L1、L2 都是“想好再飞”；L3 处理想漏了的情况：风吹过来的树枝、没记录的障碍、
-观察之后才出现的东西（风筝、气球）、定位漂移让航线偏了。
+L1 and L2 are both "think first, then fly"; L3 handles what the thinking missed: branches
+blown in by the wind, unrecorded obstacles, things that appeared after the observation
+(kites, balloons), positioning drift pushing the route off.
 
-- **传感器朝向运动方向**。现在 M2 在移动中就转向拍摄目标（`look_at`），相机看不到
-  前方。改为：移动时机头朝向运动方向，到达视点后再转向目标。转向本身在原地完成。
-  B 级竖直移动时把传感器转向上方或下方。
-- **刹停条件**：从当前速度 v 开始，飞机先要走 v·t_d（延迟，第 3 节）才开始刹车，
-  再走刹车距离 d_b(v) 才停稳。这一整段里机体（半径加余量）扫过的空间必须：
-  - 在最近一帧深度的有效覆盖之内，而且确认为空；
-  - 离最近的深度点不少于余量。
+- **The sensor faces the direction of motion**. At present M2 turns towards the photo
+  target while moving (`look_at`), so the camera cannot see ahead. Change to: while
+  moving, the nose points in the direction of motion, and the drone turns to the target
+  after reaching the viewpoint. The turn itself is done in place. When class B moves
+  vertically, turn the sensor up or down.
+- **Braking condition**: from the current speed v, the drone first travels v·t_d
+  (latency, section 3) before it starts braking, then the braking distance d_b(v) before
+  it stands still. Over this whole stretch, the space swept by the body (radius plus
+  margin) must:
+  - be within the valid coverage of the latest depth frame, and be confirmed free;
+  - be at least the margin away from the nearest depth point.
 
-  不满足就立即刹车悬停。走廊里没有有效深度的像素（天空、迎光、反光）算未知，未知
-  就刹车，不当作空。返航时同样生效。
-- **速度上限**：深度流随时可能中断，而中断要等超时 t_out 才能确认，这段时间飞机还按
-  原速飞。所以最大速度要满足：最后一帧有效深度覆盖的距离 ≥ v·(t_out + t_d) +
-  d_b(v) + 余量。例如 3 m/s、超时 0.5 秒：超时期间多走 1.5 米，刹车 1.5–2 米，加上
-  延迟和余量约 4–5 米，在 10 米以内。真机的有效距离和延迟实测后再定速度（第 3 节）。
-- **深度失效的判定**：超过 t_out（暂定 0.5 秒）没有**新的**深度帧，立即悬停；超过
-  几秒仍未恢复，按 L5 处置。“新”按图像的时间戳判断，不按消息到达：持续收到时间戳
-  不更新的旧帧也算中断。图像有数据、但走廊里的有效深度不够（例如迎光），按上面的
-  刹停条件处理。
-- **共同失效点**：L3 与 L2 共用深度相机、位姿和机载电脑（原则 7）。相机坏了，两层
-  一起失效；位姿偏了，两层一起偏。这时还剩什么、怎么办，见 L5 的故障表。
-- **L3 对细线无效**（第 1 节）。
+  If not, brake and hover at once. Pixels in the corridor without valid depth (sky, facing
+  the light, reflections) count as unknown, and unknown means brake; they are not taken as
+  free. This also applies during return.
+- **Speed limit**: the depth stream may stop at any moment, and a stop is confirmed only
+  after the timeout t_out; during that time the drone keeps flying at its speed. So the
+  maximum speed must satisfy: the distance covered by the last valid depth frame ≥
+  v·(t_out + t_d) + d_b(v) + margin. For example, at 3 m/s with a 0.5 s timeout: 1.5 m more
+  during the timeout, 1.5–2 m of braking, plus latency and margin, about 4–5 m in all,
+  within 10 m. The real drone's speed is set after its effective range and latency are
+  measured (section 3).
+- **Deciding that depth has failed**: no **new** depth frame for more than t_out
+  (provisionally 0.5 s): hover at once; still not recovered after several seconds: handle
+  it by L5. "New" is judged by the image timestamp, not by message arrival: a steady stream
+  of old frames whose timestamps do not advance also counts as a stop. If the image has
+  data but there is not enough valid depth in the corridor (e.g. facing the light), handle
+  it by the braking condition above.
+- **Common failure points**: L3 and L2 share the depth camera, the pose and the onboard
+  computer (principle 7). If the camera fails, both layers fail together; if the pose is
+  off, both layers are off together. What then remains and what to do: see the failure
+  table in L5.
+- **L3 does not work on thin wires** (section 1).
 
-### L4 PX4 兜底
+### L4 PX4 fallback
 
-- **地理围栏**（PX4 的 `GF_*` 参数）：以起飞点为中心的水平半径和最大高度（B、C 级
-  不低于 H_safe 加余量）。围栏是越界后的处置，不是一堵墙：越界时 PX4 触发指定的
-  动作（`GF_ACTION`，v1.17 默认 2 = 悬停；预测越界的 `GF_PREDICT` 默认关闭），这时
-  飞机已经在线外，刹停还要再走一段。所以围栏要比任务范围再大出刹车距离和定位误差，
-  也不能当作“绝不会越界”的保证。
-- **PX4 的失效保护**：offboard 信号丢失、电量低、定位丢失时，PX4 自己处置。它看不到
-  障碍，也不知道我们的来路。v1.17.0 的返航（已核对源码）：`RTL_TYPE` 默认 0，直线
-  飞往最近的安全点（起飞点或集合点）；先爬升到 `RTL_RETURN_ALT`，默认 60 米，高于
-  我们 30 米的高度上限，必须改；离返航点 `RTL_MIN_DIST`（默认 10 米）以内时，按
-  `RTL_CONE_ANG`（默认 45°）降低返航高度。返航还依赖有效的全局位置和已设置的起飞点。
-  按传感器等级设置（第 3 节）：
-  - **A 级**：offboard 丢失（`COM_OBL_RC_ACT`）设为悬停，安全员接管；低电量处置设为
-    降落。
-  - **B、C 级**：M4 中先与 A 级相同。要改成 offboard 丢失时由 PX4 返航，必须先验证：
-    从将要进入的每段航线上任意一点触发返航，PX4 实际的爬升、平飞、最终下降扫过的
-    空间都已确认为空；`RTL_RETURN_ALT = H_safe` 只是其中一个条件。验证方法：在 SITL
-    里从多处、多种状态（悬停、带速度、转向中）触发返航，记录实际轨迹，与地图对照。
-    这项单独验收；M7 如果用 A 级硬件，就不需要它。
-  - 安全员随时可以用遥控切换模式接管。A 级任务依赖安全员（L5 的准入条件），B、C 级
-    在 PX4 自动返航验收之前也一样。
-  - PX4 返航的其他参数和在飞行中改参数的方法，实现时核对（第 8 节）。
-- PX4 自带的 Collision Prevention 只在 Position 模式下生效，不适用于 offboard，
-  所以 L3 由我们自己实现。
+- **Geofence** (PX4's `GF_*` parameters): a horizontal radius and a maximum altitude
+  centred on the takeoff point (for classes B and C at least H_safe plus a margin). The
+  fence is what happens after crossing a line, not a wall: on a breach PX4 triggers the
+  set action (`GF_ACTION`, v1.17 default 2 = hover; `GF_PREDICT`, for predicted breaches,
+  is off by default); by then the drone is already over the line, and braking still takes
+  some distance. So the fence must be larger than the mission area by the braking distance
+  and the positioning error, and it cannot be taken as a guarantee that "it will never
+  cross".
+- **PX4's failsafe**: on loss of the offboard signal, low battery or loss of position,
+  PX4 acts by itself. It cannot see obstacles and does not know our way in. Return in
+  v1.17.0 (checked in the source code): `RTL_TYPE` defaults to 0, flying straight to the
+  nearest safe point (the takeoff point or a rally point); it first climbs to
+  `RTL_RETURN_ALT`, default 60 m, higher than our 30 m altitude limit, so it must be
+  changed; within `RTL_MIN_DIST` (default 10 m) of the return point, it lowers the return
+  altitude according to `RTL_CONE_ANG` (default 45°). Return also depends on a valid
+  global position and a home position that has been set. Set by sensor class (section 3):
+  - **Class A**: offboard loss (`COM_OBL_RC_ACT`) set to hover, and the safety pilot
+    takes over; the low-battery action set to land.
+  - **Classes B and C**: in M4 at first the same as class A. To change to PX4 return on
+    offboard loss, first verify: when return is triggered from any point on every leg
+    about to be entered, the space swept by PX4's actual climb, level flight and final
+    descent has all been confirmed free; `RTL_RETURN_ALT = H_safe` is only one of the
+    conditions. Method: in SITL, trigger return from many places and in many states
+    (hovering, moving, while turning), record the actual trajectory and compare it with
+    the map. This has its own acceptance test; if M7 uses class A hardware, it is not
+    needed.
+  - The safety pilot can take over at any time by switching mode on the RC. Class A
+    missions depend on the safety pilot (the entry condition in L5), and so do class B
+    and C missions until PX4 automatic return passes its acceptance test.
+  - Other PX4 return parameters, and how to change parameters in flight, are checked
+    during implementation (section 8).
+- PX4's built-in Collision Prevention works only in Position mode and does not apply to
+  offboard, so we implement L3 ourselves.
 
-### L5 刹停之后怎么办，返航走哪条路
+### L5 What to do after braking, and which way to return
 
-**返航方式按传感器等级**（第 3 节，替代现有 `route_home` 的 A* 找路）：
+**Return method by sensor class** (section 3; replaces the A* path search in the existing
+`route_home`):
 
-- **A 级：原路返回**。倒着走飞过的路，机头朝前，L3 照常生效；看过的地方可以抄近路。
-  最后在起飞点上空竖直下降（起飞时飞过）。被刹停：悬停，把新点加入栅格，在看过的
-  空间里绕开；绕不开就悬停，等安全员。
-- **B、C 级：竖直爬升到 H_safe**（传感器朝上），**直线飞回**起飞点上空，**竖直下降**。
-  直线上被刹停：悬停，把新点加入栅格，在 H_safe 上绕开（这个高度上已知的障碍都在
-  下面，绕行很简单），或者再升高一些。
+- **Class A: back the way it came**. Fly the flown path in reverse, nose forward, with L3
+  working as usual; it may take shortcuts through places it has seen. Finally descend
+  straight down above the takeoff point (flown on takeoff). If braking stops it: hover,
+  add the new points to the grid, and go around within the space seen; if it cannot go
+  around, hover and wait for the safety pilot.
+- **Classes B and C: climb straight up to H_safe** (sensor up), **fly straight back** to
+  above the takeoff point, **descend straight down**. If braking stops it on the straight
+  line: hover, add the new points to the grid, and go around at H_safe (the known
+  obstacles at this altitude are all below, so going around is simple), or climb a little
+  higher.
 
-**任务准入条件**：A 级任务，以及 PX4 自动返航验收之前的 B、C 级任务，要求安全员
-在场，能随时用遥控接管。安全员看不到飞机（例如在房屋背面）时怎样接管，真机之前
-定下来（第 8 节）。
+**Mission entry conditions**: class A missions, and class B and C missions before PX4
+automatic return passes its acceptance test, require the safety pilot to be present and
+able to take over with the RC at any time. How to take over when the safety pilot cannot
+see the drone (e.g. behind the house) is to be settled before the real drone (section 8).
 
-**电量**：每次往深处走（进入一段新的航线）之前，先确认剩余电量够：从那里按本级的
-方式退出，加上等待安全员接管的时间，再加降落和余量。不够就不进，转去返航。等电量
-低于返航所需才返航已经太晚：那时没有等待和绕行的余地。原地降落只作最后的手段：
-A 级飞机下方往往是没看过的盲区。
+**Battery**: each time before going deeper (entering a new leg of the route), first
+confirm that the remaining battery is enough: to get out from there in this class's way,
+plus the time waiting for the safety pilot to take over, plus landing and a margin. If it
+is not enough, do not enter; return instead. Waiting until the battery is below what
+return needs is too late: by then there is no room for waiting or detours. Landing on the
+spot is only the last resort: below a class A drone there is often an unseen blind zone.
 
-**故障发生后还剩什么**：每种故障写清还剩的能力、允许的动作、等多久、谁控制。
+**What remains after a failure**: for each failure, state the remaining capabilities, the
+allowed actions, how long to wait, and who is in control.
 
-| 故障 | 还剩的能力 | 允许的动作 | 等待上限 | 控制权 |
+| Failure | Remaining capabilities | Allowed actions | Wait limit | Control |
 |---|---|---|---|---|
-| GPS 变差，局部位姿仍可信（树下、墙边） | 深度、局部位姿、L2、L3 | 悬停，不进入新空间；在已确认为空的空间里退到开阔处（B、C 级可以看着上方爬升，高处 GPS 通常更好）；恢复后返航 | 几十秒（只靠惯导推算撑不久；M4 的视觉定位会延长它） | 机载 |
-| 局部位姿也不可信 | 姿态和高度 | 无法判断飞机相对走廊和障碍的位置，任何水平移动都不安全：保持悬停，通知安全员 | 立即交出 | 安全员；无人接管时按 PX4 失去位置的失效保护（第 8 节） |
-| 深度失效（没有新帧、旧帧、有效深度不足） | 位姿、旧地图；这个方向没有 L3 | 立即刹停悬停，不进入新空间，通知安全员。其他方向的深度仍然有效时（B 级有多个相机），按原则 4 只往那些方向移动。超时无人接管时，低速沿原路退出：靠旧地图和余量，风吹进走廊的树枝挡不住，这是接受的风险 | 例如 10 秒 | 先等安全员，超时后机载 |
-| 机载电脑失效 | 只有 PX4 | 按 L4：悬停；B、C 级通过验收后由 PX4 返航 | 电量 | 安全员（或 PX4） |
+| GPS degrades, local pose still trustworthy (under trees, next to walls) | Depth, local pose, L2, L3 | Hover, do not enter new space; back out to open space within the space confirmed free (classes B and C can climb while seeing above; GPS is usually better higher up); return after recovery | Tens of seconds (dead reckoning on inertial navigation alone does not last long; M4's visual positioning will extend it) | Onboard |
+| Local pose also untrustworthy | Attitude and altitude | The drone's position relative to the corridor and obstacles is unknown, so any horizontal move is unsafe: keep hovering, notify the safety pilot | Hand over at once | Safety pilot; if nobody takes over, PX4's loss-of-position failsafe (section 8) |
+| Depth failure (no new frames, old frames, not enough valid depth) | Pose, old map; no L3 in this direction | Brake and hover at once, do not enter new space, notify the safety pilot. When depth in other directions still works (class B with several cameras), move only in those directions, by principle 4. If nobody has taken over by the timeout, back out slowly along the way it came: relying on the old map and the margin, it cannot guard against a branch blown into the corridor; this is an accepted risk | E.g. 10 s | First wait for the safety pilot; onboard after the timeout |
+| Onboard computer failure | PX4 only | As in L4: hover; classes B and C return by PX4 once they pass the acceptance test | Battery | Safety pilot (or PX4) |
 
-**其他情况**：
+**Other situations**:
 
-| 情况 | 处置 |
+| Situation | Handling |
 |---|---|
-| L3 刹停，前方有未知障碍 | 悬停，把新点加入栅格，重新规划绕行（仍要满足本级的约束）；绕不过去就跳过当前目标 |
-| 连续刹停多次 | 结束检查，返航 |
-| 返航路线被新出现的东西挡住 | 刹停，在看过的空间里绕开；绕不开就悬停，等安全员 |
-| 电量不够进入下一段 | 不进入，返航（见上面的“电量”） |
-| 电量接近返航所需（意外耗电，例如逆风） | 立即返航 |
+| L3 brakes, unknown obstacle ahead | Hover, add the new points to the grid, replan a detour (still meeting this class's constraints); if it cannot get past, skip the current target |
+| Several brakes in a row | End the inspection, return |
+| Return route blocked by something new | Brake, go around within the space seen; if it cannot go around, hover and wait for the safety pilot |
+| Battery not enough to enter the next leg | Do not enter, return (see "Battery" above) |
+| Battery close to what return needs (unexpected drain, e.g. a headwind) | Return at once |
 
-## 5. 仿真验证（M4）
+## 5. Simulation verification (M4)
 
-在 M2 的场景生成器里加入：
+Add to M2's scene generator:
 
-- **树**：树干圆柱加树冠。树冠由许多枝条组成、带缝隙，不是实心的锥体或球体：
-  深度相机看到稀疏的点，照片能透过缝隙看到部分水槽，这才能测出视点阶梯和
-  “稀疏的地方没看清就不飞”。树可以紧挨房屋、高过屋顶，**树冠可以伸到屋檐上方，
-  枝条可以下垂到屋檐高度**。尺寸按一组范围随机（树高 6–25 米）。
-- **M7 那棵松树的近似场景**：M3 的两层独立屋，尖顶（屋脊约 8–10 米）；旁边一棵与
-  屋脊等高的松树，部分枝条伸到屋檐上方。最低枝条的高度还不知道，按“高于屋檐”
-  和“垂到屋檐高度”两种情况各建一个，每个都事先写明哪些水槽预期能拍到、哪些预期
-  跳过（见下面的完成率）。
-- 其他：棚屋、围栏。
-- **传感器等级**：先做 A 级（现在的配置，限制最多；A 级安全了，其他级只是放宽），
-  再在 Gazebo 里加上视、下视深度相机做 B 级（比做云台简单），两级各跑一遍全部用例。
-  B 级的 PX4 自动返航单独验收（L4）。C 级等 M6 倾向激光雷达时再加。
-- **深度量程改为 10 米**，这是仿真的截断值（第 3 节）。在感知里截断
-  （`geometry.DEPTH_RANGE`）：Gazebo 和 `sim/raycast.py` 的相机仍输出到 19 米，与真机
-  一样由软件丢弃超出 R 的读数。M2、M3 的场景要在 10 米下重跑一遍（第 8 节）；再用
-  8 米跑一个树场景，看设计对更短的有效距离还有多少余量。
-- **拍照相机**：加上俯仰云台和可变视场角，用于视点阶梯第 2 级。
-- **故障注入**：停止发布深度、持续发布旧帧、遮掉部分深度（模拟迎光）、杀掉机载的
-  任务节点、GPS 降级（PX4 的 `failure` 命令）、电量下降。
-- 电线：现阶段不做。
+- **Trees**: a trunk cylinder plus a crown. The crown is made of many branches with gaps,
+  not a solid cone or sphere: the depth camera sees sparse points, and photos can see part
+  of the gutter through the gaps; only then can the viewpoint ladder and "where it is
+  sparse and not seen clearly, do not fly" be tested. Trees can be right next to the house
+  and taller than the roof; **the crown can reach above the eave, and branches can droop
+  to eave height**. Sizes are random within a set of ranges (tree height 6–25 m).
+- **A scene approximating the M7 pine**: M3's two-storey detached house, pitched roof
+  (ridge about 8–10 m); next to it a pine as tall as the ridge, with some branches
+  reaching above the eave. The height of the lowest branch is not known yet: build one
+  scene for each of the two cases "above the eave" and "drooping to eave height", each
+  stating in advance which gutters are expected to be photographed and which are expected
+  to be skipped (see the completion rate below).
+- Others: sheds, fences.
+- **Sensor classes**: class A first (the current configuration, the most limited; once
+  class A is safe, the other classes only relax things), then add up-looking and
+  down-looking depth cameras in Gazebo for class B (simpler than a gimbal), and run all
+  the cases once for each class. Class B's PX4 automatic return has its own acceptance
+  test (L4). Class C is added when M6 leans towards lidar.
+- **Depth range changed to 10 m**, the simulation's clip value (section 3). The clipping
+  is in perception (`geometry.DEPTH_RANGE`): the cameras in Gazebo and `sim/raycast.py`
+  still output up to 19 m, and, as on the real drone, software discards readings beyond
+  R. The M2 and M3 scenes must be rerun at 10 m (section 8); then run one tree scene at
+  8 m, to see how much margin the design has for a shorter effective range.
+- **Photo camera**: add a tilt gimbal and a variable field of view, for level 2 of the
+  viewpoint ladder.
+- **Fault injection**: stop publishing depth, keep publishing old frames, mask part of the
+  depth (simulating facing the light), kill the onboard mission node, GPS degradation
+  (PX4's `failure` command), battery drop.
+- Wires: not at this stage.
 
-**怎样评估**：用仿真真值（`sim/evaluate.py` 已经记录真实位姿，场景里有每棵树、每根
-枝条的真实几何）检查三件事：
+**How to evaluate**: with the simulation ground truth (`sim/evaluate.py` already records
+the true pose, and the scene has the true geometry of every tree and every branch), check
+three things:
 
-1. **安全**：实际轨迹到真实障碍物的最小距离不小于余量；每次刹停后，停下的位置离
-   障碍物还有多远（刹停余量）。
-2. **故障**：每种故障在各个阶段（观察、去视点、拍照、返航）注入，结果符合 L5 的表。
-3. **完成率**：每个场景事先写明预期拍到和预期跳过的水槽。预期拍到的没拍到，说明
-   过度保守，和冒险一样算失败。
+1. **Safety**: the minimum distance from the actual trajectory to the real obstacles is
+   no less than the margin; after each brake, how far the stopping position still is from
+   the obstacle (the braking margin).
+2. **Failures**: each failure is injected in each phase (observation, going to a
+   viewpoint, photographing, return), and the result matches the table in L5.
+3. **Completion rate**: each scene states in advance the gutters expected to be
+   photographed and those expected to be skipped. An expected one that is not
+   photographed means the drone was overly conservative, and counts as a failure just
+   like taking a risk.
 
-测试用例，每一项都有明确的预期：
+Test cases, each with a clear expectation:
 
-| 用例 | 预期 |
+| Case | Expected |
 |---|---|
-| 到场观察 | 范围内每棵树都进了地图；B 级 H_safe 不低于真实最高障碍加余量，也不高出太多 |
-| 航线约束（离线检查） | 每段扫过的空间都在确认为空的格子里；A 级：每段的运动方向都在相机视场内，竖直段只在起飞点上空；B、C 级：每个点头顶到 H_safe 的柱子与真实场景（树、房屋网格）的距离不小于余量 |
-| 枝条悬在空射线上方（射线从枝条下面或旁边穿过） | 枝条所在的格子仍是未知或已占据，航线不经过 |
-| 树冠挡住某一段水槽的正面视点 | 按视点阶梯换办法拍到；或者跳过，报告写清原因和建议 |
-| 树冠伸到屋檐上方，下面那段水槽需要检查 | 同上；不进入树冠下方 |
-| 树位于两个扫描站点之间 | 环形航线绕开 |
-| 飞行中出现未知障碍（在航线上放一个物体） | L3 刹停，绕行或跳过，不碰撞 |
-| 返航 | A 级原路返回，B 级爬升加直线；返航路线上有树时都不碰撞 |
-| 返航路线被新障碍堵住 | 刹停，绕开或悬停等安全员，不碰撞 |
-| 电量 | 进入一段航线前电量不够就不进；在树旁触发返航时 A 级原路退出，B 级竖直爬升不碰树 |
-| 深度失效：停止发布、持续发布旧帧、走廊里没有有效深度 | 立即刹停，停下之前不碰撞；然后按 L5 的表处置 |
-| 飞行中杀掉机载的任务节点（悬停时、带速度转向时） | PX4 悬停（B 级在自动返航验收之前同 A），停下来的过程不碰撞 |
-| 观察还没完成就触发失效保护 | 按当时还剩的能力处置（L5），不碰撞 |
-| GPS 降级 | 悬停，不进入新空间；恢复后继续或返航 |
-| 有风（树和飞机都受影响） | 余量足够，不碰撞 |
+| Observation on arrival | Every tree within the area is in the map; class B H_safe is not lower than the real highest obstacle plus the margin, and not much higher either |
+| Route constraints (offline check) | The space each leg sweeps lies in cells confirmed free; class A: the direction of motion of each leg is within the camera's field of view, vertical legs only above the takeoff point; classes B and C: the column above each point up to H_safe is at least the margin away from the real scene (trees, house mesh) |
+| A branch hangs above free rays (the rays pass under or beside the branch) | The branch's cells are still unknown or occupied; the route does not pass through them |
+| A tree crown blocks the front viewpoint of a gutter section | Photographed another way by the viewpoint ladder; or skipped, with the reason and the recommendation stated in the report |
+| A crown reaches above the eave, and the gutter section below needs inspecting | Same as above; does not enter below the crown |
+| A tree between two scan stations | The ring route goes around it |
+| An unknown obstacle appears in flight (an object placed on the route) | L3 brakes, detours or skips, no collision |
+| Return | Class A back the way it came, class B climb plus straight line; no collision when there are trees on the return route |
+| The return route is blocked by a new obstacle | Brakes, goes around or hovers waiting for the safety pilot, no collision |
+| Battery | Before entering a leg, if the battery is not enough, does not enter; when return is triggered next to a tree, class A backs out the way it came, class B climbs vertically without hitting the tree |
+| Depth failure: publishing stops, old frames keep coming, no valid depth in the corridor | Brakes at once, no collision before standing still; then handled by the table in L5 |
+| The onboard mission node is killed in flight (while hovering, while turning with speed) | PX4 hovers (class B the same as A before automatic return passes its acceptance test), no collision while stopping |
+| The failsafe is triggered before observation is complete | Handled with the capabilities left at that time (L5), no collision |
+| GPS degradation | Hovers, does not enter new space; continues or returns after recovery |
+| Wind (affecting both the trees and the drone) | The margin is enough, no collision |
 
-**完成标准**：所有用例中无人机都不碰撞、不进入任何障碍物的余量；**预期拍到的水槽
-都拍到**，预期跳过的在报告中写明原因；故障注入的结果都符合 L5 的表。只满足第一条
-（例如一律拒绝进入）不算完成。
+**Completion criteria**: in all cases the drone does not collide and does not enter the
+margin of any obstacle; **every gutter expected to be photographed is photographed**, and
+for those expected to be skipped the report states the reason; every fault injection
+result matches the table in L5. Meeting only the first condition (for example by refusing
+to enter everywhere) does not count as complete.
 
-## 6. 对硬件选型的影响（M6）
+## 6. Impact on hardware selection (M6)
 
-- 硬件决定传感器等级（第 3 节）：一个固定的 OAK-D Lite 是 A 级；再加上视、下视深度
-  相机，或者把它装上俯仰云台，是 B 级；360° 激光雷达加下视是 C 级。等级越高，返航
-  越短、观察越快；机载电脑失效时由 PX4 返航，要先通过 L4 的验收。选型时与重量、
-  算力、价格一起权衡。
-- 候选：双目深度相机（OAK-D 系列，便宜，量程短，细线不行；户外对枝叶的有效距离
-  要实测，不能直接用厂商的理想量程）；固态激光雷达（如 Livox Mid-360，水平 360°，
-  标准安装时竖直 −7° 到 +52°，看不到下方；厂商给的量程约 40 米（10% 反射率），
-  厂商称能避细线，但没有找到独立的定量测试）；毫米波雷达（对电线较好，分辨率低）。
-- **实测有效距离**：真机的 R 按障碍大小（树干、枝条、叶簇）、光照（顺光、逆光、
-  阴天）和有效像素的覆盖测出，再据此定速度上限（L3）。
-- **拍照相机**：视点阶梯第 2 级需要俯仰云台和长焦或变焦。焦距更长，就能在离树
-  更远的地方把水槽拍清楚，留出更多余量（L1）。
+- The hardware decides the sensor class (section 3): one fixed OAK-D Lite is class A;
+  adding up-looking and down-looking depth cameras, or putting it on a tilt gimbal, makes
+  class B; a 360° lidar plus a downward-looking sensor is class C. The higher the class,
+  the shorter the return and the faster the observation; PX4 return on an onboard
+  computer failure must first pass the acceptance test in L4. Weigh this together with
+  weight, computing power and price when selecting.
+- Candidates: stereo depth cameras (OAK-D series; cheap, short range, no good for thin
+  wires; the effective range on foliage outdoors must be measured, the manufacturer's
+  ideal range cannot be used directly); solid-state lidar (e.g. Livox Mid-360, 360°
+  horizontal, −7° to +52° vertical in the standard mounting, cannot see below; the
+  manufacturer's range is about 40 m (10% reflectivity); the manufacturer claims it can
+  avoid thin wires, but no independent quantitative test was found); mmWave radar (better
+  on wires, low resolution).
+- **Measured effective range**: the real drone's R is measured by obstacle size (trunk,
+  branch, leaf cluster), lighting (front light, backlight, overcast) and the coverage of
+  valid pixels, and the speed limit (L3) is set from it.
+- **Photo camera**: level 2 of the viewpoint ladder needs a tilt gimbal and telephoto or
+  zoom. With a longer focal length the gutter can be photographed clearly from further
+  away from the tree, leaving more margin (L1).
 
-**电线检测的调研（2026-11，留作以后参考）**：
+**Survey of wire detection (2026-11, kept for later reference)**:
 
-- 消费级和多数自主飞行的无人机（Skydio，DJI Mavic、Air、Mini）官方明确不保证
-  能看到电线。
-- 能自主避线的只有少数工业、农业机型，靠的是旋转激光雷达加毫米波雷达，不是相机：
-  DJI Matrice 400、Matrice 4 加 LR-01 避障模块、Agras 农业机。即使这些机型也有
-  前提：标称线径 12 毫米以上（Matrice 400 的指标按 21.6 毫米的钢芯铝绞线给出），
-  正对着线飞。手册把小于 12 毫米的深色线（如网线）、升降时附近斜拉的电线列为
-  失效情况。住宅的电话线、网线通常不到 1 厘米。
-- 研究方向：单目相机分割电线（CMU）、事件相机（SkyShield，F1 约 0.71）、多块
-  固态毫米波雷达全向覆盖（[ICRA 2026](https://arxiv.org/abs/2602.03229)，自报
-  10 米内检测、最细 1.2 毫米）。作者都把它们定位为附加的安全层，不是唯一手段。
-- 电磁场感知只对带电流的线有效，电话线、网线测不到。电线附近的磁场还会干扰
-  无人机的磁罗盘。
-- 真机之后如果要飞有电线的场地，毫米波雷达阵列是最值得评估的附加层，但仍然
-  不能代替场地记录。
+- Consumer drones and most autonomous drones (Skydio, DJI Mavic, Air, Mini) officially
+  and explicitly do not guarantee that they can see wires.
+- Only a few industrial and agricultural models can avoid wires autonomously, and they
+  rely on rotating lidar plus mmWave radar, not cameras: DJI Matrice 400, Matrice 4 with
+  the LR-01 obstacle avoidance module, Agras agricultural drones. Even these models have
+  preconditions: a nominal wire diameter of 12 mm or more (the Matrice 400 spec is given
+  for 21.6 mm steel-core aluminium stranded conductor), flying straight at the wire. The
+  manuals list dark wires thinner than 12 mm (e.g. network cables) and diagonal wires
+  nearby during climbs and descents as failure cases. Residential telephone and network
+  cables are usually under 1 cm.
+- Research directions: wire segmentation with a monocular camera (CMU), event cameras
+  (SkyShield, F1 about 0.71), several solid-state mmWave radars for omnidirectional
+  coverage ([ICRA 2026](https://arxiv.org/abs/2602.03229), self-reported detection within
+  10 m, down to 1.2 mm). The authors all position them as an added safety layer, not the
+  only means.
+- Electromagnetic field sensing works only for wires carrying current; it cannot detect
+  telephone or network cables. The magnetic field near power lines also disturbs the
+  drone's magnetic compass.
+- After the real drone, if sites with wires are to be flown, a mmWave radar array is the
+  added layer most worth evaluating, but it still cannot replace site records.
 
-## 7. 已定的事项
+## 7. Decisions
 
-（2026-11-23 讨论；2026-11-24 按设计审查修改第 1、5、6、8、9、10 项，补充第 12–16 项）
+(Discussed 2026-11-23; on 2026-11-24 items 1, 5, 6, 8, 9, 10 were revised after the design
+review, and items 12–16 were added)
 
-1. **M7 的场地**：只有一棵松树需要注意，与屋脊大致等高，部分枝条接近并伸到屋檐
-   上方；房屋是北美典型的地上两层独立屋，尖顶；没有电线从空中进入房屋。H_safe 约为
-   屋脊或树顶加余量，13 米左右（B、C 级才用到）。树场景仿真通过后，可以开始在这个
-   场地验证传感器和撤离条件；实地能发现漏测、拒绝进入、保留退出余量，才说明这套
-   设计能实用。
-2. **余量**：暂定房屋 2 米、树 3 米，到真机上再调。余量和拍摄距离一起考虑，不是
-   越大越好（L1）。
-3. **电线**：现阶段完全不考虑。真机飞行时由操作员避开有电线的场地，真机之后再说。
-4. **视点阶梯**：正面看不清就从侧面看，侧面看不清就用长焦从远处看，还看不清就在
-   报告里写明，并建议修剪树枝：自己看不清的地方，很可能也是容易堵的地方。重点是
-   像人一样充分利用设备的能力，从多种办法里找到能用的那个（L1）。
-5. **先观察，再进入**：到场后第一件事是观察环境，自己得出场地地图和撤离方式（B、C
-   级还有安全高度）。正常撤离不依赖安全员能看到飞机；需要安全员接管的故障写进任务
-   的准入条件（L0、L5）。
-6. **安全高度的定义**：见 L0 的引文和说明。要点：到了这个高度，不用检测和判断，
-   可以沿最近的路线飞往任务范围内的任何方向；它不是飞行下限，无人机可以飞到它
-   下面，那里哪里能飞要实时判断；只对观察时已有的静止障碍成立；只用于 B、C 级。
-7. **树高、树冠底部高度由无人机自己测量**，是到场观察的一部分；不再靠卷尺或卫星图
-   人工采集。人只确认一次观察结果（L0）。
-8. **策略随硬件而定**：先给传感器的能力下定义，再为每种能力找最安全的策略。A、B、C
-   三级（第 3 节）是常见配置的例子；每个动作能不能做，按此刻传感器能不能覆盖停稳
-   所需的空间判断。通用规则：只朝看得见的方向移动。A 级（固定前视）原路返回；B、C
-   级（能看上下、全向）爬升到安全高度，走最短路返航，并满足“随时能竖直撤离”的
-   不变式。A 级的两个代价已确认接受：坡度不超过约 20°、竖直升降只在起飞点上空；
-   机载电脑失效时只能悬停等安全员。
-9. **天空检查**：只能用来发现障碍（抬高 H_safe、触发补测），不能证明为空，也不能
-   降低 H_safe；只在悬停、机身水平时做（L0）。
-10. **M4 仿真的硬件配置**：先做 A 级，再加上视、下视深度相机做 B 级，C 级等 M6；
-    深度量程改为 10 米（仿真的截断值）；拍照相机加俯仰云台和可变视场角（第 5 节）。
-11. **高度上限**从 20 米提高到 30 米（L0）。
-12. **确认为空只来自有效深度射线实际穿过的三维格子**：被挡住的、无效深度、量程以外
-    都是未知；已占据优先于确认为空。不用“空射线封顶”授权航线（L2）。
-13. **按故障后还剩的能力撤离**：GPS 变差、局部位姿也不可信、深度失效、机载电脑失效
-    四种情况，各自写清能力、动作、等待上限和控制权（L5）。A 级任务以安全员在场为
-    准入条件；每次往深处走之前确认退出、等待和降落的电量。
-14. **A 级不测 H_safe**。B、C 级的 PX4 自动返航按实际轨迹单独验收，验收之前与 A 级
-    相同（L4）。地理围栏是越界后的处置，不是保证。
-15. **刹停写成可测量的条件**：算进延迟和深度中断的超时；没有有效深度算未知；按图像
-    时间戳判断新旧；按成像时刻的完整位姿转换深度（L2、L3）。
-16. **验收同时检查安全、故障和完成率**：预期拍到的水槽没拍到也算失败（第 5 节）。
+1. **The M7 site**: only one pine needs attention, about as tall as the ridge, with some
+   branches close to the eave and reaching above it; the house is a typical North
+   American detached house with two storeys above ground and a pitched roof; no wires come
+   into the house overhead. H_safe is about the ridge or the treetop plus a margin, around
+   13 m (only used by classes B and C). After the tree scene passes in simulation,
+   verifying the sensors and the evacuation conditions at this site can start; only if, on
+   site, it can find what was missed, refuse to enter and keep a margin to get out, does
+   it show that this design is practical.
+2. **Margins**: provisionally house 2 m, tree 3 m, tuned on the real drone. Margins are
+   considered together with the shooting distance; bigger is not always better (L1).
+3. **Wires**: not considered at all at this stage. In real-drone flights the operator
+   avoids sites with wires; revisit after the real drone.
+4. **Viewpoint ladder**: if the front view is unclear, look from the side; if the side is
+   unclear, look from afar with telephoto; if still unclear, state it in the report and
+   recommend trimming the branches: a place the drone cannot see clearly is likely also a
+   place that clogs easily. The point is to make full use of the equipment's capabilities,
+   like a person, and find the one way that works among several (L1).
+5. **Observe first, then enter**: the first thing on arrival is to observe the
+   surroundings and work out the site map and the evacuation method by itself (classes B
+   and C also the safe altitude). Normal evacuation does not depend on the safety pilot
+   seeing the drone; the failures that need the safety pilot to take over are written into
+   the mission's entry conditions (L0, L5).
+6. **Definition of the safe altitude**: see the quotation and notes in L0. Key points: at
+   this altitude, without detection or judgement, the drone can fly along the shortest
+   route in any direction within the mission area; it is not a minimum flight altitude,
+   the drone can fly below it, and there where it can fly is judged in real time; it holds
+   only for static obstacles present at the time of observation; it is used only for
+   classes B and C.
+7. **Tree height and crown bottom height are measured by the drone itself**, as part of
+   the observation on arrival; they are no longer collected by hand with a tape measure or
+   satellite images. A person only confirms the observation result once (L0).
+8. **Strategy follows hardware**: first define the sensor capabilities, then find the
+   safest strategy for each capability. Classes A, B and C (section 3) are examples of
+   common configurations; whether each move can be made is judged by whether the sensor at
+   that moment can cover the space needed to stop. General rule: move only in directions
+   that can be seen. Class A (fixed forward) returns the way it came; classes B and C
+   (sees up and down, omnidirectional) climb to the safe altitude, return by the shortest
+   path, and satisfy the invariant "vertical evacuation is always possible". Class A's two
+   costs are confirmed as accepted: slopes no more than about 20° and straight vertical
+   climbs and descents only above the takeoff point; on an onboard computer failure it can
+   only hover and wait for the safety pilot.
+9. **Sky check**: used only to find obstacles (raise H_safe, trigger an extra
+   measurement); it cannot prove space free and cannot lower H_safe; only while hovering
+   with the body level (L0).
+10. **M4 simulation hardware configuration**: class A first, then add up-looking and
+    down-looking depth cameras for class B; class C waits for M6. The depth range is
+    changed to 10 m (the simulation's clip value); the photo camera gets a tilt gimbal and
+    a variable field of view (section 5).
+11. **The altitude limit** is raised from 20 m to 30 m (L0).
+12. **Confirmed free comes only from 3D cells that valid depth rays actually crossed**:
+    space hidden behind, invalid depth and anything beyond the range are all unknown;
+    occupied wins over confirmed free. "Free-ray capping" is not used to authorize routes
+    (L2).
+13. **Evacuate with the capabilities left after a failure**: for each of four cases (GPS
+    degrades; the local pose is also untrustworthy; depth failure; onboard computer
+    failure), the capabilities, actions, wait limit and control are stated (L5). Class A
+    missions have the safety pilot's presence as an entry condition; each time before
+    going deeper, confirm the battery for getting out, waiting and landing.
+14. **Class A does not measure H_safe**. Class B and C PX4 automatic return has its own
+    acceptance test on the actual trajectory; before it passes, they are the same as class
+    A (L4). The geofence is the action after a breach, not a guarantee.
+15. **Braking is written as measurable conditions**: latency and the timeout for a depth
+    stop are counted in; no valid depth counts as unknown; new or old is judged by the
+    image timestamp; depth is transformed with the full pose at imaging time (L2, L3).
+16. **Acceptance checks safety, failures and completion rate together**: an expected
+    gutter that is not photographed also counts as a failure (section 5).
 
-## 8. 实现时要核对的事项
+## 8. Things to check during implementation
 
-1. **10 米量程对 M2、M3 的影响**（2026-11-25 离线试过）：
-   - 起飞点上空的环视看不到 12 米外的房屋：已改为沿起飞前机头的朝向（操作员把飞机
-     朝着房屋放下）每次前进 3 米再看，前方走廊里看到东西就不前进。
-   - 相机水平、飞机在 6 米高处时看不到地面：已改为看不到地面时取起飞点的地面。
-   - 墙根外的地面看不到，屋面边缘外侧是“没看到”而不是“更低”，屋檐识别不出：用打到
-     墙上的射线在屋檐外侧低处穿过作为依据（`edge_cells` 的 `clear_below`，只用于识别
-     屋檐，不用于放行航线）。2026-11-28 起用体素地图：屋檐外侧那一列要从上方一直到
-     屋檐以下都确认为空。不能只看最低的空格子：深度相机能透过窗户和门看进去，Gazebo
-     中透过窗户的射线在屋顶下方离地 0.2 米处穿过房间，这样取依据（`FreeSpace` 也是）
-     会把屋檐拉歪 1 米；11-25 那次 row_end 戗角处短了 1.4 米，可能也是这个原因（没有
-     复查）。18.5 米量程下也一直使用（回放 58 次 Gazebo 运行，结果与不用相同）。
-     2026-11-29 按代码审查修改：“从上方”原来是从这一列最高的空体素算起
-     （`VoxelMap.open_down_to`，已删除），屋顶没看到、只有穿窗射线时，最高的空体素
-     就在房间里，旁边看到的屋面会被误判为在那里结束；现在从旁边屋面的高度往下算
-     （`VoxelMap.open_down_from`，与联排合并相同）。
-   - **10 米时的联排**（2026-11-28）：从正面只看到前坡，从背面只看到后坡，屋脊
-     一条两边都在 10 米以外，联排被分成前后两块。“目标建筑”只是离起飞点近的一块：
-     最高点偏低（row_middle 6.8 米，实际 8.5 米），轮廓只到屋脊，背面的站点落进
-     房子里。已改（第 9 节第 3 步 2026-11-28 晚一条）：只隔着没看到的格子的几块算
-     同一栋；越过屋顶之前先在已看到的屋面上方看一眼。现在屋顶能看全，背面的站点在
-     房子外面，但**远侧的屋檐还测不准**：10 米时高圈离轮廓 8 米、比最高点高 1.1 米，
-     往下只能看到 29°；轮廓又因为屋檐外侧那一条没看到而偏短，远侧的屋檐常在视场以外。
-     它本该由低圈从下面看，而远侧的低圈要在房子背后按坡度下降 5–6 米：前视相机悬停后
-     转向下降时看不到机身下方附近，常被判为“看过仍未确认为空”而跳过。结果 row_middle
-     北面的屋檐测高了 0.5 米、往里偏 1.3 米，照片没对准。row_end 东端 11 米的屋檐曾只
-     看到 3.6 米，另有原因（已改）：东端的四个站点（高、低圈各两个）都落在“没看到的
-     房屋”里，规划器没有路线。联排按可能在看到的部分之外再延伸 15 米处理
-     （`row_extension`），端户也一样；10 米时东端外面的地面看不到，那些格子一直算房屋。
-     现在目标户到了整排末端的那一头不再延伸，见第 9 节第 3 步 2026-11-28 晚第二条。
-     远侧低圈下不去，查明（2026-11-29）不是看不到机身下方，而是坡上扫过的空间比航线
-     低约 1.3 米：10 米量程下 20° 的坡只能降约 3 米就停（第 4 节 L2“坡上扫过的空间
-     更低”）；从悬停转向后直接下降，一点也下不去。已改（第 9 节第 3 步 2026-11-29
-     一条）：坡度按量程放缓（10 米时 18.1°），还没确认为空的坡先平飞 3.5 米，太陡的
-     一段有更多办法获得水平距离。离线 10 米六个场景都通过，row_middle 北面屋檐
-     12.5 米、5.4 米高（真实 5.4 米）；Gazebo 10 米 row_middle 8/8、row_end 12/12。
-     独立屋 Gazebo 10 米（2026-11-29）：basic、clean、rotated 通过，two_storey 不通过，
-     原因是**10 米时扫描对齐还不够稳**：有一次扫描墙面点很少，被转错了约 10°，多出一条
-     假屋檐（第 9 节第 3 步 2026-11-29 第二条，试过的改法没有采用）。
-     `DEPTH_RANGE` 仍保持 18.5 米：改成 10 米要用户决定；`WUKONG_DEPTH_RANGE=10`
-     （`mission_check.py --depth-range 10`，`DEPTH_RANGE=10 ./scripts/eval_m2.sh`）用来试。
-2. **PX4 的返航细节**：v1.17.0 的默认值已核对（L4）：`RTL_TYPE` 0、`RTL_RETURN_ALT`
-   60 米、`RTL_CONE_ANG` 45°、`RTL_MIN_DIST` 10 米、`GF_ACTION` 2、`GF_PREDICT` 0。
-   还要核对：`COM_OBL_RC_ACT` 的取值和行为；没有集合点、起飞点无效时返航怎样选；
-   失去位置时的处置（`COM_POSCTL_NAVL`）；返航锥要不要关（`RTL_CONE_ANG` 设为 0）。
-3. **飞行中改 PX4 参数**：能否经 uXRCE-DDS 在飞行中设置 `RTL_RETURN_ALT`。不能的话，
-   起飞前用场地地图里的 H_safe 设好，第一次飞某个场地时先设一个保守值。
-4. **地平线检查中排除远处的山和楼**：用两个位置之间的视差，具体方法实现时验证。
-   只影响误报（偏保守），不急。
-5. **松树的最低枝条高度、在房屋哪一侧、离起飞点多远**：M7 第一次飞行时由到场观察
-   测出，人确认后写进场地地图。
-6. **延迟 t_d**：在仿真里测从深度图曝光（图像时间戳）到 PX4 开始执行刹车的时间；
-   真机上再测一次。已知的一段（2026-11-26，Gazebo）：图像到达 ROS 时比最新的位姿
-   样本早 8–48 毫秒（仿真时间）。
-7. **替换 M3 的空射线封顶**：`house_task.py` 用 `FreeSpace` 给建筑范围内没看到的
-   格子封顶；三维栅格完成后改用它，M3 的六个场景回归。
-8. **安全员看不到飞机时怎样接管**（例如在房屋背面）：地面站上能看到什么、切到哪个
-   模式、先做什么，真机之前定下来。
-9. **没有回波的像素在真机上算不算空**（`VoxelConfig.no_return_free`）：在空旷处、
-   对着天空、对着无纹理的墙分别测。双目相机做不到时，A 级在空旷处几乎无法移动，
-   需要主动测距的传感器（例如激光雷达），M6 选型时一起考虑。
-10. **体素地图里的航向误差**（2026-11-27 发现）：飞行中的帧和扫描按 PX4 当时的航向
-   加入体素地图，而 Gazebo 中航向误差刚起飞时约 -6 度、之后正负约 2.5 度，10 米外
-   就是 0.4–1 米，“空”的证据也随之转偏。A 级靠“已占据优先”和 1.5 米的扫过体积留出
-   余量，现在还没有出过问题，但不应依赖它。拍照也受影响：照片的判断区域按拍照时的
-   位姿计算，航向偏 3–4 度时，4 米外的水槽在画面里移开约 0.3 米（2026-11-27 basic
-   因此漏了水槽末端 0.3 米）。可选做法：把最近一次扫描对齐求出的航向修正用于之后的
-   帧和照片（同一段时间里误差变化慢），或者拍照时用同一时刻的深度帧对齐到已有的
-   扫描；真机的磁罗盘在房屋旁边可能更差。
+1. **Impact of the 10 m range on M2 and M3** (tried offline on 2026-11-25):
+   - The look-around above the takeoff point cannot see a house 12 m away: changed to move
+     forward 3 m at a time in the direction the nose pointed before takeoff (the operator
+     puts the drone down facing the house) and look again; if something is seen in the
+     corridor ahead, do not move forward.
+   - With the camera level and the drone at 6 m high, the ground cannot be seen: changed to
+     use the ground at the takeoff point when the ground is not seen.
+   - The ground outside the foot of the wall is not seen, the outside of the roof surface's
+     edge is "not seen" rather than "lower", and the eave cannot be recognized: use rays
+     that hit the wall and pass low outside the eave as evidence (`clear_below` in
+     `edge_cells`, used only to recognize eaves, not to clear routes). From 2026-11-28 the
+     voxel map is used: the column outside the eave must be confirmed free from above all
+     the way down to below the eave. Looking only at the lowest free cell is not enough:
+     the depth camera can see in through windows and doors, and in Gazebo rays through a
+     window cross the room under the roof 0.2 m above the floor; taking evidence that way
+     (as `FreeSpace` also does) pulls the eave off by 1 m; the 1.4 m shortfall at the hip
+     corner of row_end in the 11-25 run may also have this cause (not rechecked). It has
+     also been used all along with the 18.5 m range (replaying 58 Gazebo runs, the results
+     were the same as without it). Changed 2026-11-29 after code review: "from above" used
+     to count from the highest free voxel in the column (`VoxelMap.open_down_to`, deleted);
+     when the roof was not seen and there were only rays through windows, the highest free
+     voxel was in the room, and the roof surface seen next to it was wrongly judged to end
+     there; now it counts down from the height of the roof surface next to it
+     (`VoxelMap.open_down_from`, the same as for merging a townhouse row).
+   - **Townhouse rows at 10 m** (2026-11-28): from the front only the front slope is seen,
+     from the back only the back slope; the strip along the ridge is more than 10 m away
+     from both sides, so the row is split into a front piece and a back piece. The "target
+     building" was only the piece near the takeoff point: its highest point too low
+     (row_middle 6.8 m, actually 8.5 m), its outline only up to the ridge, and the stations
+     on the back fell inside the house. Changed (section 9, step 3, the 2026-11-28 evening
+     entry): pieces separated only by cells not seen count as one building; before
+     crossing the roof, first take a look from above the roof surface already seen. Now
+     the roof can be seen in full and the back stations are outside the house, but **the
+     far eave is still not measured accurately**: at 10 m the high ring is 8 m from the
+     outline and 1.1 m above the highest point, and can see only 29° down; the outline is
+     also short because the strip outside the eave is not seen, so the far eave is often
+     outside the field of view. It should be seen from below by the low ring, and the far
+     low ring has to descend 5–6 m on a slope behind the house: the forward camera, after
+     hovering and turning to descend, cannot see close below the body, so the stretch was
+     often judged "seen but still not confirmed free" and skipped. As a result the north
+     eave of row_middle was measured 0.5 m too high and 1.3 m too far in, and the photos
+     missed it. The 11 m eave at the east end of row_end was once seen for only 3.6 m, for
+     another reason (fixed): the four stations at the east end (two in the high ring, two
+     in the low ring) all fell inside "house not seen", and the planner had no route. A
+     row is treated as possibly extending 15 m beyond the part seen (`row_extension`), and
+     so is an end unit; at 10 m the ground beyond the east end is not seen, so those cells
+     always counted as house. Now the row no longer extends at the end where the target
+     unit is the end of the whole row; see section 9, step 3, the second 2026-11-28
+     evening entry. Why the far low ring could not descend was found on 2026-11-29: it was
+     not that the camera could not see below the body, but that the space swept on a slope
+     is about 1.3 m lower than the route: with a 10 m range, a 20° slope can descend only
+     about 3 m before stopping (section 4, L2 "Swept space on a slope is lower"); turning
+     from a hover and descending directly, it cannot descend at all. Changed (section 9,
+     step 3, the 2026-11-29 entry): the slope is made gentler for the range (18.1° at
+     10 m), a slope not yet confirmed free is preceded by 3.5 m of level flight, and a
+     stretch that is too steep has more ways to gain horizontal distance. Offline at 10 m
+     all six scenarios pass, the row_middle north eave 12.5 m, 5.4 m high (true 5.4 m);
+     Gazebo at 10 m row_middle 8/8, row_end 12/12. Detached houses in Gazebo at 10 m
+     (2026-11-29): basic, clean, rotated pass, two_storey does not, because **scan
+     alignment at 10 m is not yet stable enough**: one scan with few wall points was turned
+     about 10° the wrong way, adding a false eave (section 9, step 3, the second 2026-11-29
+     entry; the fixes tried were not adopted). `DEPTH_RANGE` still stays at 18.5 m:
+     changing it to 10 m is for the user to decide; `WUKONG_DEPTH_RANGE=10`
+     (`mission_check.py --depth-range 10`, `DEPTH_RANGE=10 ./scripts/eval_m2.sh`) is used
+     to try it.
+2. **PX4 return details**: the v1.17.0 defaults have been checked (L4): `RTL_TYPE` 0,
+   `RTL_RETURN_ALT` 60 m, `RTL_CONE_ANG` 45°, `RTL_MIN_DIST` 10 m, `GF_ACTION` 2,
+   `GF_PREDICT` 0. Still to check: the value and behaviour of `COM_OBL_RC_ACT`; how return
+   chooses when there is no rally point and the takeoff point is invalid; the handling on
+   loss of position (`COM_POSCTL_NAVL`); whether to turn off the return cone
+   (`RTL_CONE_ANG` set to 0).
+3. **Changing PX4 parameters in flight**: whether `RTL_RETURN_ALT` can be set in flight
+   over uXRCE-DDS. If not, set it before takeoff from the H_safe in the site map; the
+   first time a site is flown, set a conservative value first.
+4. **Excluding distant hills and buildings in the horizon check**: by the parallax between
+   two positions; the exact method is to be verified during implementation. It only
+   affects false alarms (on the conservative side), so it is not urgent.
+5. **The pine's lowest branch height, which side of the house it is on, how far it is from
+   the takeoff point**: measured by the observation on arrival on M7's first flight,
+   confirmed by a person and written into the site map.
+6. **Latency t_d**: in simulation, measure the time from depth image exposure (the image
+   timestamp) until PX4 starts to brake; measure it again on the real drone. One known
+   part (2026-11-26, Gazebo): when an image reaches ROS, it is 8–48 ms (simulation time)
+   earlier than the latest pose sample.
+7. **Replace M3's free-ray capping**: `house_task.py` uses `FreeSpace` to cap the cells
+   not seen within the building extent; once the 3D grid is done, switch to the grid and
+   rerun M3's six scenarios as a regression.
+8. **How to take over when the safety pilot cannot see the drone** (e.g. behind the
+   house): what can be seen on the ground station, which mode to switch to, what to do
+   first; to be settled before the real drone.
+9. **Whether pixels without a return count as free on the real drone**
+   (`VoxelConfig.no_return_free`): measure in open space, facing the sky and facing a
+   textureless wall. If a stereo camera cannot do it, class A can hardly move in open
+   space and needs an active ranging sensor (e.g. lidar); consider this in the M6
+   selection.
+10. **Heading error in the voxel map** (found 2026-11-27): frames and scans in flight are
+   added to the voxel map with PX4's heading at the time, and in Gazebo the heading error
+   is about -6° right after takeoff and about ±2.5° afterwards, which at 10 m is 0.4–1 m;
+   the evidence of "free" is turned off by the same amount. Class A has some margin from
+   "occupied wins" and the 1.5 m swept volume, and there has been no problem yet, but this
+   should not be relied on. Photos are affected too: the judgement region of a photo is
+   computed from the pose at the time of shooting, and with the heading off by 3–4°, a
+   gutter 4 m away shifts about 0.3 m in the image (on 2026-11-27, basic missed the last
+   0.3 m of a gutter because of this). Options: apply the heading correction found by the
+   latest scan alignment to the following frames and photos (within the same period the
+   error changes slowly), or, when taking a photo, align the depth frame from the same
+   moment to the existing scans; the real drone's magnetic compass may be worse next to
+   houses.
 
-## 9. 实现顺序
+## 9. Implementation order
 
-1. 试 10 米量程（第 8 节第 1 项，2026-11-25）：与量程无关的准备已完成（看不到房屋时
-   前进再看，每一步扫过的空间要在体素地图里确认为空；看不到地面时取起飞点地面）；
-   暴露的问题是 M3 的扫描依赖远量程，切换推迟到第 3 步。
-2. 验收先行：树场景、`evaluate.py` 的最小距离和完成率检查、各场景预期拍到和跳过的
-   水槽清单。这样从一开始就能同时测出冒险和过度保守。
-3. A 级的到场观察和三维栅格（L0、L2）：确认为空的证据、已占据优先、按成像时刻的
-   位姿转换；扫描改为只穿过已确认为空的空间逐步探索（例如从屋顶上方越过去看联排的
-   背面）。能走到房屋背面后切到 10 米，M2、M3 的六个场景回归。
-   - 已完成（2026-11-25）：体素地图 `wukong_perception/voxels.py`；截取航线上已确认为空
-     的一段、朝前飞、原路返回 `wukong_mission/explore.py`。
-   - 已完成（2026-11-25），默认关闭（`SurveyConfig.seen_free_only`）：M3 的扫描和拍照
-     只飞确认为空的空间。每个站点或视点的路线仍在乐观的地图上规划，截取扫过的空间已确认
-     为空的一段；能完整到达的连续飞，否则先飞已确认的一段，转向剩下的路线扫描一次再
-     决定，看过以后仍无法前进的就跳过（记下原因）。升降：起飞点上方的竖直通道里直接
-     升降；其他地方按不超过 20° 的坡度（`explore.sloped`：爬升前后退、下降时冲过头
-     再飞回、从相邻一段借水平距离、或换个方向升降）；都不行时先沿回家的路线回到起飞点
-     上方升降。回家的路线全部确认为空时走它，否则原路返回。A 级的决定不按建筑没看到的
-     格子检查（那只用来引导规划，体素地图决定能不能飞）。离线（`mission_check.py
-     --seen-free`，沿航线每米一帧深度）：18.5 米时三个 M3 场景都通过，不跳过任何
-     站点或照片，飞行距离多 10–40%；10 米时没有离真实房屋太近的航线，但覆盖不够：
-     联排背面的屋檐找不到或拍不全，这是下一步。打开它之前，Gazebo 中的 `DepthCamera`
-     要在飞行中按成像时刻的完整位姿取帧（原来只在悬停时取帧，爬升段看不见；见下面
-     2026-11-26 一条）。
-   - 已完成（2026-11-25）：M2 的三个场景改走 M3 的流程（地图给的大概位置代替“最近的
-     建筑”），所以打开开关、切到 10 米时，六个场景都经过同一套检查。
-   - 已完成（2026-11-26）：边飞边建图。Gazebo 中的 `DepthCamera` 每移动 1 米或转 15°
-     取一帧加入体素地图，按成像时刻的完整位姿转换（`wukong_flight/pose_history.py`：
-     PX4 的位置和姿态样本按时间插值）。时钟：Gazebo 按仿真时钟给图像打时间戳，也就是
-     SITL 中 PX4 自己的时钟；PX4 经 uXRCE-DDS 发出的时间戳已经按 `timesync_status` 里
-     的偏移换成机载电脑的时钟（真机的相机也用这个时钟）。仿真慢于实时时这个偏移约每
-     10 秒重置一次（时间戳跳约 10 秒），之后几秒内每次更新再变几十毫秒；偏移变化前后
-     成像的帧不用，约占 15%。到达时图像比最新的位姿样本早 8–48 毫秒（仿真时间）。
-     和场景的真实几何比，飞行中的帧击中点误差中位数 0.05–0.08 米，倾斜 10° 以上时也
-     一样，和悬停扫描相同；剩下较大的偏差来自 PX4 自己的高度估计（有一处高了 0.3–0.45
-     米）。扫描也改用成像时刻的位姿，所以“静止”只要求不在动：Gazebo 中悬停的 x500
-     上下晃动约 0.1 m/s，航向停在离目标 0.5–1° 处，原来的门限（0.1 m/s、1°）在 A 级
-     每个站点转向之后常常要等十几秒，有两次等满 30 秒、超时原地降落。现在是 0.15 m/s、
-     2°，10 秒内达不到就照样扫描。体素地图加一帧的时间从约 0.29 秒降到 0.06 秒（结果
-     逐格相同）。Gazebo 回归（打开 `seen_free_only`，18.5 米，Claude 判断，
-     `log/eval_m2/20261126-232209`）：basic 9/9、clean 10/10、rotated 12/12、
-     row_middle 6/6、two_storey 26/26 通过；row_end 覆盖完整，但在戗角多识别出一段
-     2.6 米的斜屋檐，拍了一张没有水槽的照片（11/12），屋檐高度也整体低了 0.3 米，疑似
-     扫描漂移（M3 遗留问题第一条）；这次运行里 row_end 也有 2 次扫描用了请求时的位姿
-     （见下面 2026-11-27 一条），现有记录分不清漂移、这种回退和屋檐提取各占多少。
-     六个场景都没有超时，没有跳过站点或照片；有 8 次扫描等满 10 秒后照样扫描，13 次
-     扫描等满 1 秒仍没有成像时刻的位姿、改用请求时的位姿；飞行中的帧因为偏移变化没用上
-     的 2–17%。此前一次离线
-     运行中 two_storey 的东侧屋檐也因漂移断成两段，漏拍 0.65 米。开关仍默认关闭。
-   - 已完成（2026-11-27）：按评审修正边飞边建图。（1）图像时间戳用哪个时钟由
-     `run_task --depth-clock` 明确给出（Gazebo 为 `px4`，真实相机为 `companion`），
-     不再按离哪个时钟近来猜：两个时钟接近时（例如相差 200 毫秒），猜错不会报错，以
-     3 m/s 飞行时位置差 0.6 米。（2）PX4 估计器重置：不跨重置插值位姿；位置重置像 PX4
-     自己的飞行任务那样跟随（`pose_history.FrameShift`：收到的位置减去历次重置的
-     平移量，发出的设定点加上），所以起点、计划和体素地图在重置后仍然对齐；两条消息
-     之间计数器跳了不止一（有一次重置的平移量没看到）时刹车、原地降落。（3）拿不到
-     成像时刻位姿的扫描改用请求时的位姿，只用于房屋形状，不作为“空”的证据（以
-     `free=False` 进入体素地图，只加击中点；也不进 `FreeSpace`）；等待从 1 秒加到
-     3 秒，因为 PX4 重置时钟偏移后的几秒内拿不到位姿。（4）体素地图用 `take_frames()`
-     取帧，取走的帧不再保留，等待的帧最多 1024 个（约 60 MB），射线终点存为 float32。
-     Gazebo 回归（打开 `seen_free_only`，18.5 米，Claude 判断，`log/eval_m2/20261127-105603`）：
-     basic 8/8、rotated 12/12、row_end 13/13、row_middle 6/6 通过。two_storey 28/29：
-     上层南侧屋檐识别成斜的、东侧断成三段，下层南侧屋檐和车库南侧水槽错开，一张照片
-     没拍到水槽，车库南侧有 3 米（含有落叶的一段）没拍到；这是已知的屋檐识别问题（疑似
-     扫描漂移），这次所有扫描都用的是成像时刻的位姿。clean：从没有门窗的山墙照片上，
-     分类器两次都判断为“独立住宅、一层”，但置信度低（11-26 那次是中等），任务在不确定
-     时不检查，直接返航；改用场景真值判断房屋类型（`OFFLINE=1`，
-     `log/eval_m2/20261127-114651`）时，两条 12 米的屋檐都找到，10 段全部拍到。
-     六个场景都没有超时，没有跳过站点或照片；没有扫描需要用请求时的位姿（上次 13 次）。
-     5 个场景飞行中出现过姿态（航向）重置，每次有 1–5 帧因此不用，而不是跨重置插值；
-     没有出现位置重置。two_storey 的一轮拍照中间没有决定，取了约 400 帧：上限为 256
-     时丢了 142 帧（都在最后一次决定之后，本来也用不上），所以上限改为 1024。
-   - 已完成（2026-11-27）：`seen_free_only` 改为默认打开，`run_task --fly-unseen`
-     （`FLY_UNSEEN=1 ./scripts/eval_m2.sh`、`mission_check.py --fly-unseen`）按 M3 的
-     方式规划，只用于对比；`mission_check.py` 总是沿航线每米取一帧深度。房屋类型判断
-     把握不大时照样检查，报告里注明（clean 的素山墙两次因此没检查）。
-   - 已完成（2026-11-27）：查明“扫描漂移”的来源并处理。用 `sim/scan_replay.py` 把
-     Gazebo 保存的扫描（`scans.npz`）按场景的真实网格逐次拟合：位置误差只有约 0.1 米
-     （高度 0.1–0.35 米），航向误差却逐次不同，刚起飞时约 -6 度，之后正负约 2.5 度
-     （15 米外 3 度就是 0.8 米）；只修正航向和很小的平移后，点到真实表面的中位距离降到
-     几毫米。按真实位姿对齐后，2026-11-27 那次 two_storey 的屋檐全部正确（原来 1 漏
-     3 多）。原来的配准（`register.py`）认为航向误差远小于位置误差，只做平移，所以
-     比不对齐还差。现在 `register.align_scans` 让每次测绘扫描绕当时飞机的位置旋转，
-     只允许很小的平移（位置可信，所以求出的是每次的误差本身，不只是相互之间的差），
-     对齐到其余扫描的墙、屋顶和地面上；第一轮只用粗的平面，之后几轮加最细一级。和
-     真实误差比，对齐后的航向残差均方根 0.3–0.4 度（原来 1.4–2.4 度），30 次扫描约
-     5 秒，只在测绘结束、测量屋檐时算一次。在 38 次保存了真值的 Gazebo 运行上重新测量
-     屋檐（`scan_replay.py`）：不对齐 15 条漏识别、38 条多识别，只平移的旧配准 22 和
-     54，新配准 1 和 2；没有漂移时修正不超过 0.1 度，结果与不对齐完全相同。剩下的
-     两处：一次 two_storey 的东侧屋檐南端多延伸 1 米，南侧屋檐的东端吸附过去被拉斜
-     （按真实位姿对齐时没有）；一次 row_end 东侧多出一段 3.6 米的平行短屋檐。离线
-     `mission_check.py --heading-drift 4`（一开始偏 4 度，之后在正负 4 度内游走）：
-     clean 不对齐时漏拍 8.1 米和 4.3 米，对齐后通过；two_storey 不对齐时 5 条屋檐漏
-     识别，对齐后照片全部覆盖，西南角多出一段 3.3 米的斜屋檐（多拍两张）；
-     `--heading-drift 3` 时六个场景都通过，没有漂移时也都通过。Gazebo 回归（新的默认
-     设置，18.5 米，Claude 判断，`log/eval_m2/20261127-155439`）：clean 10/10、rotated
-     10/10、row_end 11/11、row_middle 6/6、two_storey 26/26 通过，屋檐都没有多识别或
-     漏识别，各次扫描的航向修正在 -3.5 到 +3.0 度之间；basic 8/8 判断正确，但南侧
-     水槽最末端 0.3 米的杂物不在判断区域里：拍这张照片时 PX4 的航向偏了约 3–4 度，
-     离水槽 4.4 米，约 0.3 米。配准只修正屋檐的位置，不修正之后拍照那一刻的航向。
-     这次 clean 的房屋类型判断是中等把握，放宽的门槛没有用上。六个场景都没有超时，
-     没有跳过站点或照片。体素地图仍用未对齐的帧，见第 8 节第 10 项。
-   - 2026-11-28，升降的走法（Gazebo row_middle 中低圈 6 站飞了 173 米，高圈 7 站 78 米，
-     多出的主要是 20° 坡度的绕行）。先查出两处没按 A 级的规则（第 3 节、第 7 节第 8 项）：
-     回家的路线全部确认为空时直接用，不检查坡度（规划器要越过屋顶时就地竖直爬升，
-     Gazebo 返航时在联排背面竖直爬了 4.7 米），也不朝前飞；找不到缓坡时退回规划的原路线，
-     原以为它竖直的部分不会确认为空，但从侧面看过时就被照原样飞了（离线 two_storey 有
-     一段 45° 的爬升）。现在回家的路线同样只在起飞点上方竖直升降、其他地方不超过 20°，
-     机头朝前；太陡的一段即使已确认为空也不飞，也不朝它做 way check（看一眼不会让它
-     变缓），改为经竖直通道升降或者跳过。几种走法（缓坡、先在竖直通道里升降）取代价
-     最小的：长度，没有全部确认为空时再加一次 way check，折合 20 米（Gazebo 中约 8 秒）。
-     附近没有缓坡所需的水平距离时，先回到起飞点上方升降再飞过去可能更近；只有那条路线
-     确实在竖直通道里升降时才算（否则从起飞点出发也可能在同一高度绕过整排房屋，路远，
-     而且都是没看过的空间）。`mission_check.py` 输出 way check 次数和竖直通道以外超过
-     20° 的段数。离线（18.5 米，六个场景都通过，都没有超过 20° 的段）：飞行距离 basic
-     298、clean 291、rotated 322、row_end 336、row_middle 350、two_storey 461 米，改之前
-     298、291、323、341、352、396 米。two_storey 多出的 65 米是一张照片：从下层屋檐的视点
-     （3.5 米高）到上层屋檐的视点（6.6 米高）水平只有 3.1 米，旁边是房屋，没有缓坡的
-     距离；原来照原样陡升，现在先回到起飞点上方。坡度规则的代价（`mission_check.py
-     --steep-seen-free`，只用于测量：扫过的空间已确认为空时不限坡度，包括竖直升降）：
-     295、291、322、325、285、360 米，独立屋几乎没有差别，联排和两层房屋少 3–22%
-     （row_middle 350→285 米，two_storey 461→360 米）。决定保留这条规则：陡升陡降时
-     相机看不到要去的地方，只能依靠早先从侧面看到的“空”，而体素地图用的帧还带着几度的
-     航向误差（第 8 节第 10 项）；省下的只是一次联排任务约 1 分钟。Gazebo（18.5 米，
-     log/eval_m2/20261128-091707，KEEP）六个场景都通过，竖直通道以外没有超过 20° 的段；
-     改之前的 20261127-155439 有两段（row_middle 回家时 31°，two_storey 拍照时 44°）。
-     飞行距离（真实轨迹）basic 362、clean 344、rotated 371、row_end 354、row_middle 399、
-     two_storey 534 米，改之前 354、351、374、357、399、459 米。two_storey 多出的 75 米
-     （任务长 0.8 分钟）和离线一样来自那张照片：先回到起飞点上方，再以约 12° 的坡度
-     飞到上层屋檐的视点。way check 朝空旷处时量程内什么都没有打到，日志里写
-     “scan … failed”，但看到的空间已经记入体素地图（改之前也一样）。以后要缩短航程，
-     在规则以内做：测绘先扫完一侧的高低两圈再越过屋顶，拍照按屋檐高度分组。
-   - 2026-11-28，开始试 10 米量程（`mission_check.py --depth-range 10`）。一开始只有
-     basic 通过，逐个修正：
-     （1）“超过 20°”的误报：按上限规划的坡度在确认为空处截断、取整到厘米后多出几毫米，
-     现在超出 1 厘米以内不算（`explore.SLOPE_TOLERANCE`）。
-     （2）计划里的每一段都单独通过检查：沿来路回家时拉直的一段、在确认为空处截断的最后
-     一段，取样点和规划器整段检查时不同，可能碰到转角的余量而被 `check_plan` 拒绝；
-     现在只在拉直后的一段通过检查时拉直，截断点不通过时往回收（`_checked_part`）。
-     （3）给了大概位置、在圆外不能再靠近时，看到 8 m² 就算找到房屋（rotated 在 10 米时
-     只看到屋顶一角，17.5 m²，不到 20 m²）。
-     （4）高圈的高度和离轮廓的距离按量程和相机视场算（`HouseTask._high_ring`）：比最高
-     点低 3 米以内的近处屋檐要在视场里（留 2 度）、在量程减 1 米以内。18.5 米时不变
-     （2.5 米、10 米），10 米时是 1.1 米、8 米。
-     （5）屋檐外侧“更低”的依据改用体素地图从上方连续为空（第 8 节第 1 项）。
-     （6）到了跟前才看到、已在余量以内时，先沿来路退出来（L1）。
-     （7）沿来路回家时拉直：直飞一段确认为空、不太陡、规划器上空闲就直飞
-     （`_corners_cut`）；10 米时测绘一点点往前挪，来路很长，回家的技能曾超出一次计划
-     200 个的上限。
-     离线 10 米：basic 275、clean 276、rotated 273、two_storey 447 米，都通过（18.5 米时
-     298、291、322、461 米：高圈更近）；联排还不行（第 8 节第 1 项）。18.5 米离线六个
-     场景都通过，距离不变（row_end 336→338 米）。Gazebo（18.5 米，Claude 判断，
-     `log/eval_m2/20261128-155419`）：clean、rotated、row_end、row_middle 通过，飞行
-     距离与改之前相差 7 米以内，没有撤出过；basic 的仿真没启动起来（uXRCE-DDS 建立
-     话题失败），two_storey 车库北侧第 1 段紧挨主楼，视点进了主楼的余量（屋檐线比上一次
-     偏 0.1 米，回放中与改动无关），这两个重跑（`20261128-163629`）都通过（8/8、26/26）。
-     同一天的两次中间回归里 row_end 两次没通过：联排的分户判断把墙上一扇蓝色窗户的
-     上沿当成了墙面换色。拍照点偏低、墙露得多时出现，和这里的改动无关（回放中屋檐高度
-     与不用依据时相同）；在提示词里排除窗户，又会把灰色横带下面墙板的分界也排除掉
-     （一张真分界 6 次漏 5 次），所以没有改。
-   - 2026-11-28 晚，10 米时的联排（第 8 节第 1 项），用户选的做法：
-     （A）只隔着没看到的格子、相距不超过 4 米的几块算同一栋（`heightmap.buildings` 的
-     `unseen_gap`，`SurveyConfig.unseen_gap`）。依据：没看到的格子取旁边最高的屋面高度，
-     这一列从这个高度往下一直确认为空、到比它低 1 米以上，屋面就在那之前结束，不合并
-     （`VoxelMap.open_down_from`）。不能用 `open_down_to`（从最高的空体素往下）：没看到
-     的屋顶下面，透过窗户的射线在房间里穿过，最高的空体素就在房间里。看到地面的空隙
-     不合并（单元测试）；没看到地面、也没有射线从低处穿过时，相距 2 米的两栋会被合并，
-     要等飞行中从旁边看过以后才分开。
-     （B）去另一侧的站点时，路线经过建筑外接矩形（外扩 1 米）里既没看到、在最高点到
-     其上方余量之间也没有射线穿过的格子，就先在已看到的屋面上方看一眼：离那些格子余量
-     加 1 米（规划器要求更远就再退），高出最高点余量加 0.5 米，朝着那个站点
-     （`HouseTask._roof_look`，扫描标签 `roof look`）。从那里能看到屋面一直升到屋脊，
-     以及屋脊另一侧上方的空间；之后规划器按看到的屋脊越过屋顶。row_middle 第一眼就看到
-     了 8.5 米的屋脊，外接矩形从 3 米深长到 10.7 米。
-     （C）`roof look` 不算测绘扫描（和 way check 一样只用来找建筑）：它只看到屋面，
-     对齐时曾被转了 9.3°（离线没有航向误差），在屋脊附近多出一条 7.9 米高的假屋檐。
-     （D）A 级沿来路回家时只走到第一个在起飞点上方竖直通道里的点：来回越过屋顶以后，
-     飞机已在起飞点旁边，回家的路线却又沿历史越过屋顶一次，其中一段当初贴着余量飞、
-     后来屋脊测高了 0.1 米，计划被拒，任务提前结束。
-     试过把高圈的屋檐假设从比最高点低 3 米改成 4 米（10 米时高圈降到与最高点齐平）：
-     row_middle 通过，但 two_storey（700 米，漏两条屋檐）和 row_end 变差，没有采用。
-     离线（`mission_check.py`）：18.5 米六个场景都通过，距离不变，row_end 触发一次
-     `roof look`，338→329 米；10 米 basic 275、clean 276、rotated 273、two_storey 447 米
-     通过（与改之前相同），row_middle 前后屋檐都找到了（改之前只有前面），但北面测高
-     0.5 米、往里 1.3 米，照片没对准；row_end 找到南北屋檐（改之前北面没有），东端
-     仍漏。都还没通过，原因见第 8 节第 1 项。
-     Gazebo（18.5 米，Claude 判断，`log/eval_m2/20261128-194401`）：basic 通过。
-     row_end 触发一次 `roof look`：前一站的扫描没拿到成像时刻的位姿，只记击中、不记空，
-     屋脊后面就算没从上方看过；从屋脊上方往前 18.5 米内什么也没打到，扫描报失败，
-     空的射线照样记入体素地图。它 10/10 段判断正确，但分户判断又把窗户当成墙面换色，
-     单元 4 南面西头 4 米没有检查（上面说的已知问题）。row_middle 北面屋檐往里偏 0.7 米，
-     照片拍到屋面、没拍到水槽：用这次的扫描回放（`sim/scan_replay.py`，不经过这次的
-     改动），对齐以后也偏 0.59 米，上一轮只偏 0.16 米，是这一轮的航向误差
-     （-4.0..+3.3°）和对齐造成的。clean（起飞前位置估计跳了 0.8 米，计划的起点不对）、
-     rotated、two_storey（PX4 停顿，6 秒、1.1 秒没有飞机状态）是环境问题。重跑
-     （`20261128-202943`）：clean 通过（10/10）；rotated、two_storey、row_middle 又都因
-     没有飞机状态而降落，再跑一次 rotated 还是一样，就停了。这时位置消息也晚了
-     0.5–0.7 秒（应为 100 Hz），仿真时 6 核的负载约 10；这类警告以前每轮 0–12 次，
-     这两轮 24、34 次，绝大多数在飞行中，不在决定计算期间（HouseTask 只在决定时运行）。
-     所以 rotated、two_storey 还没有在 Gazebo 里带着这次的改动飞通过（离线都通过、
-     距离不变），等机器空闲时补跑。
-   - 2026-11-28 晚（二），端户：没看到的格子沿联排长轴往外延伸 15 米
-     （`row_extension`），在目标户到了整排末端的那一头不再延伸，只外扩 1 米，和独立屋
-     一样（`HouseTask._unknown_cells`；“到了末端”用 `_unit_range`，与布站时判断整排
-     尽头的依据相同，来自分类时读出的户界）。这一头外面的站点本来就会布，只是一直
-     落在这个范围里。分类错了、整排其实还在延伸时，规划器会往那里规划，但 A 级只飞
-     确认为空的空间，看到房屋就停下或跳过。离线：row_end 10 米通过（376 米，改之前
-     592 米、东端漏掉），18.5 米 row_end 284 米（329 米），row_middle 不变。
-     Gazebo（18.5 米，Claude 判断，`log/eval_m2/20261128-220726`，负载约 4）：rotated
-     10/10、two_storey 26/26、row_end 11/11、row_middle 6/6 都通过，这一轮一次“没有新的
-     飞机状态”的警告也没有。按真实轨迹算的飞行距离与 11-28 下午那一轮比：rotated
-     378→376、two_storey 537→541、row_end 352→339、row_middle 396→398 米。加上前面通过
-     的 basic、clean，六个场景都已带着上一条的改动在 Gazebo 里飞通过。
-   - 2026-11-29，10 米时远侧的低圈（第 8 节第 1 项）。row_middle 远侧低圈的站点
-     沿联排背面按 20° 下降，降 2–3 米就停：挡路的是飞机正下方偏后、低 1.1–1.2 米的
-     一层体素，一直没确认为空。机身按竖直圆柱算，坡上扫过的空间比航线低约 1.3 米
-     （0.75 米半高加 1.5 米半径 × tan 20°）；这一层只能从同一坡上约 8.8 米以后看到，
-     斜距已到 10 米的边上；沿途的帧每米一张，正好在那里的帧又超出了量程。
-     在空旷处模拟（只有地面，飞行中每米一帧，悬停处扫描一次，10 米）：先平飞 0/2 米
-     再下降，一点也下不去；平飞 3 米以后，20° 降 3.1 米停，19° 降 3.9 米停，18° 和
-     18.1° 一次降 6.5 米；18.5 米时 20° 也要先平飞 3 米。另外量过、没有采用的两种：
-     把“飞机身后那一半余量不检查”从三维方向改成水平方向，10 米六个场景结果与不改
-     完全相同；把坡度一律降到 15°（只在测量脚本里改），row_middle 远侧的站点没有
-     放缓坡的余地，更差。改法（规则没有放宽，只是更严）：
-     （A）坡度上限由有效距离算出（`explore.seen_slope_deg`，`ExploreConfig.max_slope_deg`）：
-     从同一坡上往回不超过有效距离减 1 米、相机向下 28°（29° 减去隔像素取样少的约 1°）
-     要看得到扫过空间的底部；18.5 米时 20°，10 米时 18.1°。`too_steep` 的各处检查和
-     `mission_check.py` 的统计都改用它。
-     （B）还没确认为空的升降（坡度超过 5°、不在竖直通道里），前面又没有同方向直飞
-     3.5 米的，先沿它的方向直线平飞 3.5 米（`ExploreConfig.lead_in`、`explore.sloped`
-     的 `lead_in`/`seen`/`before`；`before` 是飞机直线飞到起点之前所在的点，
-     `HouseTask._came_from`）。放不下平飞段时照旧不平飞（`HouseTask._sloped`）。
-     （C）太陡的一段获得水平距离的办法（`explore._slope_options`）：原来爬升只能先后退、
-     下降只能冲过头再回来，朝别的方向升降只给竖直的一段；现在升降都可以先后退或冲过头，
-     水平距离不够的一段（不只是竖直的）也可以朝别的方向升降再平飞回来，取最短的。
-     row_middle 越过屋脊时在 13.7 米，到背面站点上方要降 9.2 米：往前冲过头超出了离
-     起飞点的距离限制（45 米），后退会进房子，现在沿联排方向下降。第一版只在需要平飞
-     起步时才给这些办法，Gazebo（10 米，记录已删）里 row_middle 北面第 4 段的拍照点
-     因此被跳过：那段下降已确认为空、不需要平飞，就只剩原来的两种办法。
-     离线（`mission_check.py`），飞行距离改之前 → 改之后：10 米 row_middle 不通过
-     591 → 通过 441 米（南北屋檐都是 12.5 米、5.4 米高，真实 5.4 米），row_end 376 → 342，
-     two_storey 447 → 406，basic 275 → 276，clean 276 → 276，rotated 273 → 274；18.5 米
-     row_middle 350 → 357，two_storey 461 → 405（高低屋面之间的升降有了更短的走法），
-     其余相同；都没有超过坡度上限的段。
-     Gazebo（Claude 判断）：10 米（`log/eval_m2/20261129-104536`，KEEP）row_middle 8/8、
-     row_end 12/12，联排第一次在 10 米量程下通过；row_middle 两条屋檐都是 12.5 米、
-     5.5 米高。18.5 米（`log/eval_m2/20261129-110404`，KEEP）六个场景都通过：basic 8/8、
-     clean 10/10、rotated 10/10、two_storey 26/26、row_end 11/11、row_middle 6/6。按真实
-     轨迹算的飞行距离与上一轮比：basic 369→353、clean 357→350、rotated 371→374、
-     two_storey 534→477、row_end 334→349、row_middle 394→392 米；10 米 row_middle 474、
-     row_end 362 米。竖直通道以外没有超过 21° 的段；10 米那一轮按 18.2° 统计有 3 段
-     在 18–19°，是日志里航点取整到 0.1 米的误差（最陡的一段水平 1.7 米、下降 0.6 米，
-     按 18.1° 应为 0.56 米）。
-   - 2026-11-29（二），独立屋 Gazebo 10 米（Claude 判断，`log/eval_m2/20261129-133955`，
-     KEEP）：basic 8/8、clean 10/10、rotated 10/10 通过；two_storey 27/31 不通过。多出
-     一条 11.9 米、5.7 米高的假屋檐（upper north gutter (2)，与南面主屋檐重叠），分给
-     它的 4 段因为没有安全的视点被跳过，南面主屋檐第 2–4 段因此没检查；车库南檐的杂物
-     也没拍到。原因在扫描对齐（`register.align_scans`）：最后一站（low ring station 27，
-     在房子西南约 10 米，只看到门廊和地面，墙面点很少）应转 -1.5°，却被转了 +8.2°。
-     粗搜航向选对了（0° 附近落在墙面上的点最多），是之后点到平面的细调把它拉偏了。
-     用这次的扫描重放（`scan_replay.py`），只换随机取样的种子，6 次里有 2 次某一站
-     转错约 7°；18.5 米那一轮（`20261129-110404`）的 two_storey 6 次都稳定。10 米时高圈
-     13 站里有 6 站一个点也没测到、2 站只有约 50 个点（离房子超过 10 米），参与对齐的
-     扫描只有 19 次（18.5 米时 29 次）。
-     试过、没有采用（代码在 `git stash` 里）：细调后，落在其余扫描墙面上的点比原来少，
-     就不采用这次移动。在 11-29 的三轮共 12 次运行上（每次 4 个种子），转错超过 3° 的
-     从 10 次降到 4 次，多识别的屋檐从 2 条降到 0，航向误差均方根从 0.67° 降到 0.56°；
-     但在 11-27 到 11-28 的 33 次运行上（多为 18.5 米，每次 2 个种子）更差：均方根从
-     0.34° 升到 0.41°，多识别从 3 条升到 13 条（其中一次 row_end 两个种子共 8 条）。
-     在理想的合成扫描上，这条规则还让第一站 6° 的误差只转回 5.2°：邻近的扫描已经对齐
-     到它当时的位置，更准的细调反而让墙面上的点略少。放宽的几种（在第一次采用的航向
-     1° 以内放行、允许少 20%、与未修正的扫描比较）在那 12 次运行上都不比不检查好；
-     最后加一轮限 0.5° 的细调，在合成扫描上也补不回来。另外，`scan_replay.py` 的测绘
-     扫描现在也排除 `roof look`，与 `HouseTask._survey_scans` 一致。
-   - 2026-11-29（三），代码审查（782d011 至 7a364a8）的四项，都已改：
-     （1）禁飞区本体内的起点（`check_plan`）：原来起点在本体内时这一段整段不检查，下一段
-     又同样判断，可以先往里飞再退出；高度栅格的本体（`inflated(0)`）比看到的多出至多一个
-     格子，离墙 0.1 米也算在内。现在每种禁飞区都有 `depth()`（到区域外最近一点的距离，
-     横向或向上）：从本体内开始的计划，任何一段上的任何一点都不比计划起点更深（误差
-     2 厘米，按计划起点算，不会一段段累积）；比余量还深的起点不接受任何计划。审查复现的
-     计划（墙内 0.1 米，先往里 2 米再退出）原来通过，现在被拒绝。
-     （2）屋檐外侧的体素依据（`edge_cells` 的 `clear_below`）：原来从这一列最高的空体素
-     往下算（`open_down_to`），屋顶没看到、下面只有穿窗射线时，最高的空体素就在房间里，
-     看到的屋面会被判为在那里结束（单元测试：半个屋顶没看到，原来多出一条朝向那一半的
-     假屋檐）。现在从旁边屋面的高度往下算（`open_down_from`，与联排合并相同），
-     `open_down_to` 删除。担心 10 米时屋檐外侧在屋面高度上看不到：临时把 Gazebo 10 米
-     clean、two_storey、row_end、row_middle 识别屋檐那一刻的体素地图导出来比较，屋檐外
-     0.5 米以外，从屋面以上到屋檐以下都确认为空，新旧两种算法识别出的屋檐完全相同
-     （two_storey 的门廊南檐靠这个依据，不用就漏掉）。
-     （3）坡前的平飞（`explore.sloped` 的 `lead`）：原来往回累计同方向的航段时不看坡度，
-     前面的爬升也算作平飞。现在往回先跳过同方向、同坡度（每米升降相差不超过 0.02，
-     `SAME_GRADE`）的几段：那是同一个坡，坡开始的地方同样要先平飞；再往前累计平飞的段。
-     坡度不同的升降不算平飞。
-     （4）有效距离太短、没有看得到的坡度时（`seen_slope_deg` 为 0，不到 3.4 米），
-     `_slope_options` 除以零。现在不给办法，只能平飞和在竖直通道里升降；1 米以下的距离
-     也返回 0（原来负的距离会算出 20°）；`WUKONG_DEPTH_RANGE` 必须是正数
-     （`geometry.depth_range_from`），否则启动时报错。
-     离线（`mission_check.py`）：18.5 米六个场景的结果和飞行距离与改之前完全相同；10 米
-     六个场景都通过，只有 row_middle 441 → 452 米（多了平飞段），都没有超过坡度上限的段。
-     Gazebo（Claude 判断）：10 米 basic 8/8、clean 10/10、rotated 10/10、row_end 11/11、
-     row_middle 8/8 通过，two_storey 24/28 不通过（还是扫描对齐转错产生的那条假屋檐，见
-     上一条）；18.5 米六个场景都通过：basic 8/8、clean 10/10、rotated 10/10、
-     two_storey 26/26、row_end 11/11、row_middle 6/6（`log/eval_m2/20261129-194712`，
-     KEEP）。10 米的记录：`20261129-190137`（联排，含识别屋檐那一刻的体素地图
-     `mission/eave_debug.pkl.gz`）、`20261129-193022`（basic、rotated），都 KEEP；clean、
-     two_storey 那一轮和下面（a）（b）那一轮没有放 KEEP，已被自动清理删掉。所有运行中
-     没有一个计划被检查拒绝。
-     另外发现的两个问题（下一条已改）：（a）10 米 clean 有一次把地面估成 1.48 米：环视和高圈都看不到
-     地面，起飞后第一次环视在北 8.5–9 米、1.4–1.5 米高看到一撮水平的点，刚过“尖峰”的
-     门槛（92 个点，门槛 89；正常时地面峰有几千个点），低圈因此飞在 6 米而不是 4.5 米，
-     一条屋檐也没识别出来。（b）10 米 basic 的总览照片在起飞点北 3 米、6 米高处拍，相机
-     水平，画面里只有南坡屋面、看不到墙，模型这次判为不是房屋（11-29 早些时候和之后
-     各一次判为独立屋）。
-   - 2026-11-29（四），上一条发现的两个 10 米问题（用户要求修）：
-     （a）地面的峰至少要有 300 个点（`heightmap.ground_height` 的 `min_points`，扫描每隔
-     4 个像素取一点），原来只要求比平均高出 4 倍。按 93 次 Gazebo 运行的扫描，在飞行中
-     每一个时刻重算：被当作地面的峰都在真实地面附近（-0.15 到 0.35 米），最少 426 个点；
-     10 米时低圈之前常有 40–140 个点的小峰，有的刚好不过门槛（80 对 86），出错那次 92
-     对 89。新门槛下这 93 次的地面估计都不变。
-     （b）总览照片（`HouseTask._overview`）：房屋比飞机低、飞机又不在竖直通道里时，先沿
-     来路回到通道里，再在那里下降拍照；没有这样的路时仍在原处、保持高度。10 米时发现
-     阶段要前进 3–6 米才找到房屋，原来都在 6 米高处拍；独立屋这时只看得到屋面。比飞机高
-     的房屋（联排、two_storey）本来就不下降，不受影响；18.5 米时都在起飞点上方找到房屋，
-     也不受影响。
-     离线：18.5 米六个场景结果、飞行距离与改之前完全相同；10 米六个场景都通过，basic
-     276 → 285、clean 276 → 286、rotated 274 → 327 米，其余不变。rotated 多出的是测绘：
-     从通道里开始，环的起点方位变了 3°，高圈、低圈收尾时各多一站（高圈最后一站在 362°），
-     屋檐和照片与之前相同。
-     Gazebo 10 米（Claude 判断）：basic 8/8、clean 10/10、rotated 10/10 通过
-     （`log/eval_m2/20261129-212155`、`-214334`，KEEP）。basic、rotated 在北 3 米处找到
-     房屋，退回起飞点上方、下降到 3.2 / 2.8 米拍总览；clean 在起飞点上方就找到了，下降
-     到 2.4 米。三次都判为独立屋，把握“中等”（原来在 6 米高处拍是“低”或判错）。basic
-     第一次飞到高圈后报 `lost vehicle state`（DEV_SETUP.md 里记的那个偶发问题）中断，
-     重飞通过。
-   - 发现：扫过的空间按竖直圆柱算（水平 1.5 米、上下各 0.75 米）。按 1.5 米的球算时，
-     20° 爬升段的球顶要到前方约 9.6 米才进入视野，10 米量程下几乎无法确认。圆柱也
-     只有从同一条线更靠后的地方才能看到爬升段的顶部：只在站点扫描时，从悬停开始
-     只能确认约 2 米。所以要**边飞边建图**：沿途的深度帧按成像时刻的完整位姿加入
-     体素地图。起飞点上方操作员确认的竖直通道半径至少约 3.5 米：相机要到前方约
-     2 米处才看得到 1.5 米机体的两侧。
-4. A 级的实时刹停（L3）和移动时机头朝前；测出延迟。
-5. A 级的撤离闭环：原路返回、电量检查、L5 的故障表和故障注入。
-6. 视点阶梯（L1），包括拍照相机的俯仰云台。
-7. B 级：上视、下视深度相机，爬升返航；最后单独验收 PX4 自动返航（L4）。
+1. Try the 10 m range (section 8, item 1, 2026-11-25): the preparation that does not depend
+   on the range is done (when the house is not seen, move forward and look again, and the
+   space each step sweeps must be confirmed free in the voxel map; when the ground is not
+   seen, use the ground at the takeoff point); the problem it exposed is that M3's scan
+   depends on a long range, so the switch is postponed to step 3.
+2. Acceptance first: tree scenes, the minimum distance and completion rate checks in
+   `evaluate.py`, and for each scenario a list of the gutters expected to be photographed
+   and expected to be skipped. This way both risk-taking and over-conservatism are
+   measured from the start.
+3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
+   occupied wins, transforming with the pose at imaging time; the scan changes to explore
+   step by step only through space already confirmed free (for example crossing over the
+   roof to see the back of a townhouse row). Once it can reach the back of the house,
+   switch to 10 m and rerun the six M2 and M3 scenarios as a regression.
+   - Done (2026-11-25): the voxel map `wukong_perception/voxels.py`; cutting the part of a
+     route that is confirmed free, flying nose forward, returning the way it came:
+     `wukong_mission/explore.py`.
+   - Done (2026-11-25), off by default (`SurveyConfig.seen_free_only`): M3's scan and
+     photos fly only in space confirmed free. The route to each station or viewpoint is
+     still planned on the optimistic map, and the part whose swept space is already
+     confirmed free is cut off; if the whole route can be reached, fly it in one go;
+     otherwise fly the confirmed part first, turn towards the rest of the route, scan once
+     and decide again; if it still cannot go on after looking, skip it (recording the
+     reason). Climbs and descents: straight up and down in the open column above the
+     takeoff point; elsewhere at a slope of no more than 20° (`explore.sloped`: back up
+     before climbing, overshoot when descending and fly back, borrow horizontal distance
+     from the neighbouring leg, or climb or descend in another direction); when none of
+     these works, first go back along the route home to above the takeoff point and climb
+     or descend there. Take the route home when it is all confirmed free, otherwise return
+     the way it came. Class A decisions are not checked against the building's cells not
+     seen (those only guide planning; the voxel map decides whether it can fly). Offline
+     (`mission_check.py --seen-free`, one depth frame per metre along the route): at 18.5 m
+     all three M3 scenarios pass, with no station or photo skipped and 10–40% more flight
+     distance; at 10 m no route comes too close to the real house, but the coverage is not
+     enough: the eaves on the back of the townhouse rows are not found or not photographed
+     in full; that is the next step. Before turning it on, the `DepthCamera` in Gazebo must
+     take frames in flight, with the full pose at imaging time (before, it took frames only
+     while hovering, so the climbs could not be seen; see the 2026-11-26 entry below).
+   - Done (2026-11-25): M2's three scenarios now follow M3's flow (the approximate position
+     from the map replaces "the nearest building"), so when the switch is turned on and the
+     range switched to 10 m, all six scenarios go through the same checks.
+   - Done (2026-11-26): mapping while flying. The `DepthCamera` in Gazebo takes a frame
+     every 1 m moved or 15° turned and adds it to the voxel map, transformed with the full
+     pose at imaging time (`wukong_flight/pose_history.py`: PX4's position and attitude
+     samples interpolated in time). Clocks: Gazebo timestamps images with the simulation
+     clock, which in SITL is PX4's own clock; the timestamps PX4 sends over uXRCE-DDS have
+     already been converted to the companion computer's clock with the offset in
+     `timesync_status` (the real drone's camera also uses this clock). When the simulation
+     runs slower than real time, this offset resets about every 10 s (the timestamps jump
+     by about 10 s), and for a few seconds afterwards each update changes it by tens of
+     milliseconds more; frames imaged across an offset change are not used, about 15%. On
+     arrival an image is 8–48 ms (simulation time) earlier than the latest pose sample.
+     Compared with the scene's true geometry, the median error of the hit points in frames
+     taken in flight is 0.05–0.08 m, the same when tilted by more than 10°, and the same as
+     for hovering scans; the larger deviations that remain come from PX4's own altitude
+     estimate (in one place 0.3–0.45 m too high). Scans now also use the pose at imaging
+     time, so "still" only means not moving: in Gazebo a hovering x500 bobs up and down at
+     about 0.1 m/s, and its heading settles 0.5–1° from the target; with the old thresholds
+     (0.1 m/s, 1°), after turning at each station class A often waited more than ten
+     seconds, and twice it waited the full 30 s, timed out and landed on the spot. Now the
+     thresholds are 0.15 m/s and 2°, and if they are not reached within 10 s, it scans
+     anyway. The time to add a frame to the voxel map dropped from about 0.29 s to 0.06 s
+     (results identical cell by cell). Gazebo regression (`seen_free_only` on, 18.5 m,
+     Claude judging, `log/eval_m2/20261126-232209`): basic 9/9, clean 10/10, rotated
+     12/12, row_middle 6/6, two_storey 26/26 pass; row_end coverage is complete, but an
+     extra 2.6 m diagonal eave was recognized at the hip corner and a photo without a
+     gutter was taken (11/12), and the eave height was 0.3 m too low throughout, suspected
+     scan drift (the first item of M3's open issues); in this run row_end also had 2 scans
+     that used the pose at request time (see the 2026-11-27 entry below), and the existing
+     records cannot tell how much comes from drift, from this fallback and from eave
+     extraction. None of the six scenarios timed out, and no station or photo was skipped;
+     8 scans waited the full 10 s and then scanned anyway, 13 scans still had no pose at
+     imaging time after waiting the full 1 s and used the pose at request time; 2–17% of
+     the frames in flight were not used because of offset changes. In an earlier offline
+     run, the east eave of two_storey also broke into two pieces because of drift, missing
+     0.65 m. The switch is still off by default.
+   - Done (2026-11-27): mapping while flying, fixed after review. (1) Which clock the image
+     timestamps use is given explicitly by `run_task --depth-clock` (`px4` for Gazebo,
+     `companion` for a real camera), no longer guessed by which clock is closer: when the
+     two clocks are close (e.g. 200 ms apart), a wrong guess raises no error, and at 3 m/s
+     the position is off by 0.6 m. (2) PX4 estimator resets: the pose is not interpolated
+     across a reset; position resets are followed the way PX4's own flight tasks do it
+     (`pose_history.FrameShift`: received positions minus the translations of all resets
+     so far, sent setpoints plus them), so the start, the plan and the voxel map stay
+     aligned after a reset; if the counter jumps by more than one between two messages
+     (the translation of one reset was not seen), brake and land on the spot. (3) A scan
+     that cannot get the pose at imaging time uses the pose at request time, and is used
+     only for the house shape, not as evidence of "free" (it enters the voxel map with
+     `free=False`, adding only hit points; it does not enter `FreeSpace` either); the wait
+     is raised from 1 s to 3 s, because for a few seconds after PX4 resets the clock offset
+     no pose is available. (4) The voxel map takes frames with `take_frames()`; frames
+     taken are not kept, at most 1024 frames wait (about 60 MB), and ray end points are
+     stored as float32. Gazebo regression (`seen_free_only` on, 18.5 m, Claude judging,
+     `log/eval_m2/20261127-105603`): basic 8/8, rotated 12/12, row_end 13/13, row_middle
+     6/6 pass. two_storey 28/29: the upper storey's south eave was recognized as diagonal
+     and the east eave broke into three pieces, the lower storey's south eave and the
+     garage's south gutter were offset from each other, one photo missed its gutter, and
+     3 m on the garage's south side (including a section with leaves) was not
+     photographed; this is the known eave recognition problem (suspected scan drift), and
+     this time every scan used the pose at imaging time. clean: from photos of the gable
+     wall with no doors or windows, the classifier twice judged "detached house, one
+     storey" but with low confidence (medium in the 11-26 run); when uncertain, the
+     mission does not inspect and returns home directly; when the house type was judged
+     from the scene truth instead (`OFFLINE=1`, `log/eval_m2/20261127-114651`), both 12 m
+     eaves were found and all 10 sections photographed. None of the six scenarios timed
+     out, and no station or photo was skipped; no scan needed the pose at request time (13
+     last time). In 5 scenarios an attitude (heading) reset happened in flight; each time
+     1–5 frames were not used because of it, rather than interpolating across the reset; no
+     position reset happened. In one photo round of two_storey there was no decision in
+     between and about 400 frames were taken: with a limit of 256, 142 frames were dropped
+     (all after the last decision, so they would not have been used anyway), so the limit
+     was changed to 1024.
+   - Done (2026-11-27): `seen_free_only` is now on by default; `run_task --fly-unseen`
+     (`FLY_UNSEEN=1 ./scripts/eval_m2.sh`, `mission_check.py --fly-unseen`) plans the M3
+     way, for comparison only; `mission_check.py` always takes one depth frame per metre
+     along the route. When the house type judgement has low confidence, it inspects anyway
+     and notes this in the report (twice the plain gable of clean was not inspected
+     because of this).
+   - Done (2026-11-27): the source of "scan drift" was found and handled. With
+     `sim/scan_replay.py`, the scans Gazebo saved (`scans.npz`) were fitted one by one to
+     the scene's true mesh: the position error is only about 0.1 m (height 0.1–0.35 m),
+     but the heading error differs from scan to scan, about -6° right after takeoff and
+     about ±2.5° afterwards (3° at 15 m is 0.8 m); after correcting only the heading and a
+     very small translation, the median distance from the points to the true surfaces
+     drops to a few millimetres. Aligned with the true pose, the eaves of the 2026-11-27
+     two_storey run are all correct (before: 1 missed, 3 extra). The old registration
+     (`register.py`) assumed the heading error was much smaller than the position error
+     and only translated, so it was worse than not aligning at all. Now
+     `register.align_scans` rotates each survey scan about the drone's position at that
+     time, allowing only a very small translation (the position is trusted, so what it
+     finds is each scan's own error, not just the differences between scans), and aligns
+     it to the walls, roofs and ground of the other scans; the first round uses only the
+     coarse planes, later rounds add the finest level. Compared with the true errors, the
+     RMS heading residual after alignment is 0.3–0.4° (before: 1.4–2.4°); 30 scans take
+     about 5 s, computed only once, when the survey ends and the eaves are measured.
+     Remeasuring the eaves on 38 Gazebo runs that saved the ground truth
+     (`scan_replay.py`): without alignment 15 eaves missed and 38 extra, with the old
+     translation-only registration 22 and 54, with the new registration 1 and 2; without
+     drift the correction is no more than 0.1°, and the results are exactly the same as
+     without alignment. The two that remain: once, the south end of two_storey's east eave
+     extended 1 m too far, and the east end of the south eave snapped to it and was pulled
+     diagonal (not when aligned with the true pose); once, row_end got an extra 3.6 m
+     short parallel eave on the east side. Offline `mission_check.py --heading-drift 4`
+     (4° off at the start, then wandering within ±4°): clean without alignment missed
+     8.1 m and 4.3 m, with alignment it passes; two_storey without alignment had 5 eaves
+     not recognized, with alignment the photos cover everything, with an extra 3.3 m
+     diagonal eave at the southwest corner (two extra photos); with `--heading-drift 3` all
+     six scenarios pass, and without drift all pass too. Gazebo regression (the new
+     defaults, 18.5 m, Claude judging, `log/eval_m2/20261127-155439`): clean 10/10,
+     rotated 10/10, row_end 11/11, row_middle 6/6, two_storey 26/26 pass, with no extra or
+     missed eaves, and the heading corrections of the scans between -3.5 and +3.0°; basic
+     8/8 judged correctly, but the debris in the last 0.3 m of the south gutter was not in
+     the judgement region: when this photo was taken, PX4's heading was off by about
+     3–4°, at 4.4 m from the gutter, which is about 0.3 m. Registration corrects only the
+     eave positions, not the heading at the moment of later photos. This time clean's
+     house type judgement had medium confidence, so the relaxed threshold was not needed.
+     None of the six scenarios timed out, and no station or photo was skipped. The voxel
+     map still uses unaligned frames; see section 8, item 10.
+   - 2026-11-28, how to climb and descend (in Gazebo row_middle the low ring flew 173 m for
+     6 stations, the high ring 78 m for 7 stations; the extra was mostly detours for the
+     20° slope). First, two places were found that did not follow class A's rules
+     (section 3, section 7, item 8): when the route home was all confirmed free, it was
+     used directly, without checking the slope (when the planner had to cross the roof, it
+     climbed straight up on the spot; on return in Gazebo it climbed 4.7 m straight up
+     behind the townhouse row), and was not flown nose forward; when no gentle slope was
+     found, it fell back to the original planned route, assuming that its vertical parts
+     would never be confirmed free, but once they had been seen from the side they were
+     flown as they were (offline, two_storey had a 45° climb). Now the route home likewise
+     climbs or descends straight up and down only above the takeoff point, and elsewhere at
+     no more than 20°, nose forward; a stretch that is too steep is not flown even if it is
+     confirmed free, and no way check is made towards it (a look will not make it gentler);
+     instead the drone climbs or descends through the open column, or skips. Among the
+     possible ways (a gentle slope, or first climbing or descending in the open column), the
+     one with the least cost is taken: the cost is the length, plus, when it is not all
+     confirmed free, one way check counted as 20 m (about 8 s in Gazebo). When there is not
+     enough horizontal distance for a gentle slope nearby, going back to above the takeoff
+     point to climb or descend and then flying over may be shorter; this counts only when
+     that route really climbs or descends in the open column (otherwise, starting from the
+     takeoff point, it might also go around the whole row at the same height: a long way,
+     and all through space not seen). `mission_check.py` prints the number of way checks
+     and the number of legs steeper than 20° outside the open column. Offline (18.5 m, all
+     six scenarios pass, none has a leg steeper than 20°): flight distance basic 298, clean
+     291, rotated 322, row_end 336, row_middle 350, two_storey 461 m; before the change
+     298, 291, 323, 341, 352, 396 m. two_storey's extra 65 m is one photo: from the
+     viewpoint of the lower eave (3.5 m high) to the viewpoint of the upper eave (6.6 m
+     high) is only 3.1 m horizontally, next to the house, with no room for a gentle slope;
+     before, it climbed steeply as planned, now it first goes back to above the takeoff
+     point. The cost of the slope rule (`mission_check.py --steep-seen-free`, only for
+     measuring: when the swept space is already confirmed free there is no slope limit,
+     straight vertical climbs and descents included): 295, 291, 322, 325, 285, 360 m; for
+     detached houses almost no difference, for townhouse rows and two-storey houses 3–22%
+     shorter (row_middle 350→285 m, two_storey 461→360 m). Decided to keep the rule: in
+     steep climbs and descents the camera cannot see where the drone is going, and it can
+     only rely on the "free" seen earlier from the side, while the frames the voxel map uses
+     still carry a few degrees of heading error (section 8, item 10); the saving is only
+     about 1 minute per townhouse row mission. Gazebo (18.5 m,
+     log/eval_m2/20261128-091707, KEEP): all six scenarios pass, with no leg steeper than
+     20° outside the open column; the run before the change, 20261127-155439, had two
+     (row_middle 31° on the way home, two_storey 44° while photographing). Flight distance
+     (true trajectory) basic 362, clean 344, rotated 371, row_end 354, row_middle 399,
+     two_storey 534 m; before the change 354, 351, 374, 357, 399, 459 m. two_storey's extra
+     75 m (the mission 0.8 min longer) comes, as offline, from that photo: first back to
+     above the takeoff point, then fly at a slope of about 12° to the upper eave's
+     viewpoint. When a way check faces open space, nothing within the range is hit and the
+     log says "scan … failed", but the space seen has already been recorded in the voxel
+     map (the same before the change). To shorten flights later, do it within the rule: in
+     the survey, finish scanning the high and low rings on one side before crossing the
+     roof; group the photos by eave height.
+   - 2026-11-28, started trying the 10 m range (`mission_check.py --depth-range 10`). At
+     first only basic passed; fixed one by one:
+     (1) False "steeper than 20°" reports: a slope planned at the limit, cut where it is
+     confirmed free and rounded to centimetres, came out a few millimetres over; now an
+     excess within 1 cm does not count (`explore.SLOPE_TOLERANCE`).
+     (2) Each leg in the plan passes the check on its own: a straightened leg on the way
+     home along the way it came, or the last leg cut where it is confirmed free, has
+     different sample points from those used when the planner checks the whole route, so it
+     may touch a corner's margin and be rejected by `check_plan`; now a leg is straightened
+     only when the straightened leg passes the check, and the cut point is pulled back when
+     it does not pass (`_checked_part`).
+     (3) When given an approximate position and unable to get closer outside the circle,
+     seeing 8 m² counts as finding the house (at 10 m, rotated saw only a corner of the
+     roof, 17.5 m², less than 20 m²).
+     (4) The high ring's height and its distance from the outline are computed from the
+     range and the camera's field of view (`HouseTask._high_ring`): near eaves up to 3 m
+     below the highest point must be in the field of view (with 2° to spare) and within the
+     range minus 1 m. At 18.5 m unchanged (2.5 m, 10 m); at 10 m 1.1 m, 8 m.
+     (5) The evidence for "lower" outside the eave now uses the voxel map: free all the way
+     down from above (section 8, item 1).
+     (6) When something is seen only up close and the drone is already inside its margin,
+     first back out along the way it came (L1).
+     (7) Straightening on the way home along the way it came: if a straight flight is
+     confirmed free, not too steep, and free on the planner, fly straight (`_corners_cut`);
+     at 10 m the survey creeps forward bit by bit, the way back is very long, and the skills
+     for the way home once exceeded the limit of 200 per plan.
+     Offline at 10 m: basic 275, clean 276, rotated 273, two_storey 447 m, all pass (at
+     18.5 m 298, 291, 322, 461 m: the high ring is closer); townhouse rows not yet
+     (section 8, item 1). At 18.5 m offline all six scenarios pass, distances unchanged
+     (row_end 336→338 m). Gazebo (18.5 m, Claude judging, `log/eval_m2/20261128-155419`):
+     clean, rotated, row_end, row_middle pass, flight distance within 7 m of before the
+     change, no backing out; basic's simulation did not start (uXRCE-DDS failed to create
+     topics); in two_storey, section 1 on the garage's north side is right next to the main
+     building, and the viewpoint went into the main building's margin (the eave line 0.1 m
+     off compared with the previous run; in replay unrelated to the change); both were
+     rerun (`20261128-163629`) and passed (8/8, 26/26). In two intermediate regressions on
+     the same day, row_end failed twice: the townhouse row's unit boundary judgement took
+     the top edge of a blue window on the wall for a change in wall colour. This happens
+     when the photo point is low and more wall shows, and it is unrelated to the changes
+     here (in replay the eave height was the same as without the evidence); excluding
+     windows in the prompt would also exclude the boundary of the siding under a grey
+     horizontal band (one real boundary was missed 5 times out of 6), so it was not
+     changed.
+   - 2026-11-28 evening, townhouse rows at 10 m (section 8, item 1), the approach the user
+     chose:
+     (A) Pieces separated only by cells not seen, and no more than 4 m apart, count as one
+     building (`unseen_gap` in `heightmap.buildings`, `SurveyConfig.unseen_gap`). Evidence:
+     a cell not seen takes the height of the highest roof surface next to it; if its column
+     is confirmed free all the way down from this height to more than 1 m below it, the
+     roof surface ends before that cell, and the pieces are not merged
+     (`VoxelMap.open_down_from`). `open_down_to` (down from the highest free voxel) cannot
+     be used: under a roof not seen, rays through windows cross the room, and the highest
+     free voxel is in the room. A gap where the ground is seen is not merged (unit test);
+     when the ground is not seen and no ray passes low through the gap, two buildings 2 m
+     apart are merged, and they are separated only after they have been seen from the side
+     in flight.
+     (B) When going to a station on the other side, if the route passes through cells within
+     the building's bounding rectangle (grown by 1 m) that have neither been seen nor been
+     crossed by any ray between the highest point and the margin above it, first take a
+     look from above the roof surface already seen: the margin plus 1 m away from those
+     cells (further back if the planner requires it), the margin plus 0.5 m above the
+     highest point, facing that station (`HouseTask._roof_look`, scan label `roof look`).
+     From there it can see the roof surface rising all the way to the ridge, and the space
+     above the other side of the ridge; the planner then crosses the roof by the ridge it
+     saw. In row_middle the first look saw the 8.5 m ridge, and the bounding rectangle grew
+     from 3 m deep to 10.7 m.
+     (C) `roof look` does not count as a survey scan (like a way check, it is used only to
+     find buildings): it sees only the roof surface, and during alignment it was once
+     turned by 9.3° (offline, where there is no heading error), adding a false eave 7.9 m
+     high near the ridge.
+     (D) When class A goes home along the way it came, it only goes as far as the first
+     point in the open column above the takeoff point: after crossing the roof and coming
+     back, the drone was already next to the takeoff point, but the route home crossed the
+     roof once more along the history; one leg of it had been flown at the edge of the
+     margin, the ridge was later measured 0.1 m higher, the plan was rejected, and the
+     mission ended early.
+     Tried changing the high ring's eave assumption from 3 m below the highest point to 4 m
+     (at 10 m the high ring then drops to level with the highest point): row_middle passes,
+     but two_storey (700 m, two eaves missed) and row_end got worse; not adopted.
+     Offline (`mission_check.py`): at 18.5 m all six scenarios pass, distances unchanged;
+     row_end triggers one `roof look`, 338→329 m. At 10 m basic 275, clean 276, rotated
+     273, two_storey 447 m pass (the same as before the change); row_middle finds both the
+     front and back eaves (before the change only the front), but the north one is
+     measured 0.5 m too high and 1.3 m too far in, and the photos missed it; row_end finds
+     the south and north eaves (before the change not the north one), the east end is
+     still missed. Neither passes yet; for the reasons see section 8, item 1.
+     Gazebo (18.5 m, Claude judging, `log/eval_m2/20261128-194401`): basic passes. row_end
+     triggers one `roof look`: the previous station's scan did not get the pose at imaging
+     time, so it recorded only hits and no free space, and the space behind the ridge
+     counted as not seen from above; from above the ridge nothing within 18.5 m ahead was
+     hit, the scan reported failure, and the free rays were recorded in the voxel map
+     anyway. It judged 10/10 sections correctly, but the unit boundary judgement again took
+     a window for a change in wall colour, and the west 4 m of unit 4's south side was not
+     inspected (the known problem mentioned above). row_middle's north eave was 0.7 m too
+     far in, and the photo caught the roof surface but not the gutter: replaying this run's
+     scans (`sim/scan_replay.py`, without going through this change), it is still 0.59 m
+     off after alignment, while in the previous round it was off by only 0.16 m; this comes
+     from this round's heading error (-4.0..+3.3°) and the alignment. clean (the position
+     estimate jumped 0.8 m before takeoff, so the plan's start was wrong), rotated and
+     two_storey (PX4 stalled: 6 s and 1.1 s with no vehicle status) were environment
+     problems. Rerun (`20261128-202943`): clean passes (10/10); rotated, two_storey and
+     row_middle all landed again for lack of vehicle status; running rotated once more gave
+     the same, so the runs were stopped. At that time the position messages were also
+     0.5–0.7 s late (they should come at 100 Hz), and during the simulation the load on the
+     6 cores was about 10; such warnings used to number 0–12 per round, these two rounds had
+     24 and 34, the vast majority in flight, not while a decision was being computed
+     (HouseTask runs only when deciding). So rotated and two_storey have not yet flown
+     through in Gazebo with this change (offline both pass, distances unchanged); run them
+     again when the machine is idle.
+   - 2026-11-28 evening (2), end units: the cells not seen extend 15 m outward along the
+     long axis of the townhouse row (`row_extension`); at the end where the target unit is
+     the end of the whole row they no longer extend, and are only grown by 1 m, as for a
+     detached house (`HouseTask._unknown_cells`; "is the end" uses `_unit_range`, the same
+     evidence used when placing stations to judge where the whole row ends, which comes
+     from the unit boundaries read during classification). The stations beyond this end
+     were always placed, but they kept falling inside this range. If the classification is
+     wrong and the row actually continues, the planner will plan there, but class A flies
+     only through space confirmed free, and stops or skips when it sees the house. Offline:
+     row_end at 10 m passes (376 m; before the change 592 m, with the east end missed),
+     row_end at 18.5 m 284 m (329 m), row_middle unchanged. Gazebo (18.5 m, Claude judging,
+     `log/eval_m2/20261128-220726`, load about 4): rotated 10/10, two_storey 26/26, row_end
+     11/11, row_middle 6/6 all pass, and this round had not a single "no new vehicle
+     status" warning. Flight distance by the true trajectory compared with the 11-28
+     afternoon round: rotated 378→376, two_storey 537→541, row_end 352→339, row_middle
+     396→398 m. With basic and clean, which passed earlier, all six scenarios have now flown
+     through in Gazebo with the change in the previous entry.
+   - 2026-11-29, the far low ring at 10 m (section 8, item 1). The stations of row_middle's
+     far low ring descend at 20° along the back of the row and stop after 2–3 m: what
+     blocks the way is a layer of voxels just below and slightly behind the drone,
+     1.1–1.2 m lower, which is never confirmed free. The body is taken as a vertical
+     cylinder, so the space swept on a slope is about 1.3 m lower than the route (0.75 m
+     half height plus 1.5 m radius × tan 20°); this layer can be seen only from about 8.8 m
+     or more back on the same slope, where the slant distance is already at the edge of
+     10 m; along the way there is one frame per metre, and the frame that happens to be at
+     that point is beyond the range.
+     Simulated in open space (ground only, one frame per metre in flight, one scan at the
+     hover point, 10 m): flying level 0/2 m first and then descending, it cannot descend at
+     all; after 3 m of level flight, at 20° it stops after descending 3.1 m, at 19° after
+     3.9 m, at 18° and 18.1° it descends 6.5 m in one go; at 18.5 m, 20° also needs 3 m of
+     level flight first. Two other changes were measured and not adopted: changing "the
+     half of the margin behind the drone is not checked" from the 3D direction to the
+     horizontal direction gave exactly the same results in the six 10 m scenarios; lowering
+     the slope to 15° everywhere (changed only in the measurement script) was worse, since
+     row_middle's far stations had no room for a gentler slope. The changes (the rule is
+     not relaxed, only made stricter):
+     (A) The slope limit is computed from the effective range (`explore.seen_slope_deg`,
+     `ExploreConfig.max_slope_deg`): from no further back on the same slope than the
+     effective range minus 1 m, with the camera looking 28° down (29° minus the about 1°
+     lost by sampling every other pixel), the bottom of the swept space must be visible;
+     20° at 18.5 m, 18.1° at 10 m. All the `too_steep` checks and the statistics in
+     `mission_check.py` now use it.
+     (B) A climb or descent not yet confirmed free (slope over 5°, not in the open column)
+     that does not have a straight flight of 3.5 m in the same direction just before it
+     first flies level in a straight line in its direction for 3.5 m
+     (`ExploreConfig.lead_in`; `lead_in`/`seen`/`before` of `explore.sloped`; `before` is
+     the point where the drone was before it flew straight to the start,
+     `HouseTask._came_from`). When there is no room for the level leg, it goes without one,
+     as before (`HouseTask._sloped`).
+     (C) Ways for a stretch that is too steep to gain horizontal distance
+     (`explore._slope_options`): before, a climb could only back up first and a descent
+     could only overshoot and come back, and climbing or descending in another direction
+     was offered only for a vertical stretch; now both climbs and descents can back up
+     first or overshoot, and a stretch without enough horizontal distance (not only a
+     vertical one) can also climb or descend in another direction and then fly level back;
+     the shortest is taken. row_middle crosses the ridge at 13.7 m and has to descend 9.2 m
+     to above the back station: overshooting forward goes beyond the distance limit from
+     the takeoff point (45 m), and backing up would enter the house, so now it descends
+     along the row. The first version offered these ways only when a level start was
+     needed, and in Gazebo (10 m, records deleted) the photo point of row_middle's north
+     section 4 was skipped because of this: that descent was already confirmed free and
+     needed no level start, so only the original two ways were left.
+     Offline (`mission_check.py`), flight distance before → after the change: at 10 m
+     row_middle fail 591 → pass 441 m (south and north eaves both 12.5 m, 5.4 m high, true
+     5.4 m), row_end 376 → 342, two_storey 447 → 406, basic 275 → 276, clean 276 → 276,
+     rotated 273 → 274; at 18.5 m row_middle 350 → 357, two_storey 461 → 405 (climbs and
+     descents between the high and low roof surfaces now have a shorter way), the rest the
+     same; none has a leg over the slope limit.
+     Gazebo (Claude judging): 10 m (`log/eval_m2/20261129-104536`, KEEP) row_middle 8/8,
+     row_end 12/12, the first time townhouse rows pass with a 10 m range; both row_middle
+     eaves 12.5 m, 5.5 m high. 18.5 m (`log/eval_m2/20261129-110404`, KEEP) all six
+     scenarios pass: basic 8/8, clean 10/10, rotated 10/10, two_storey 26/26, row_end
+     11/11, row_middle 6/6. Flight distance by the true trajectory compared with the
+     previous round: basic 369→353, clean 357→350, rotated 371→374, two_storey 534→477,
+     row_end 334→349, row_middle 394→392 m; at 10 m row_middle 474, row_end 362 m. Outside
+     the open column no leg is steeper than 21°; in the 10 m round, counted against 18.2°,
+     3 legs were at 18–19°, which is the error from rounding waypoints to 0.1 m in the log
+     (the steepest leg is 1.7 m horizontal with a 0.6 m descent; at 18.1° it should be
+     0.56 m).
+   - 2026-11-29 (2), detached houses in Gazebo at 10 m (Claude judging,
+     `log/eval_m2/20261129-133955`, KEEP): basic 8/8, clean 10/10, rotated 10/10 pass;
+     two_storey 27/31 fails. There is an extra false eave, 11.9 m, 5.7 m high (upper north
+     gutter (2), overlapping the main south eave); the 4 sections assigned to it were
+     skipped because there was no safe viewpoint, and because of this sections 2–4 of the
+     main south eave were not inspected; the debris in the garage's south eave was not
+     photographed either. The cause is in scan alignment (`register.align_scans`): the last
+     station (low ring station 27, about 10 m southwest of the house, seeing only the porch
+     and the ground, with very few wall points) should have been turned by -1.5°, but was
+     turned by +8.2°. The coarse heading search chose correctly (near 0° the most points
+     fall on the walls); the point-to-plane refinement afterwards pulled it off. Replaying
+     this run's scans (`scan_replay.py`) and changing only the seed of the random sampling,
+     in 2 of 6 replays some station was turned about 7° the wrong way; the two_storey of the
+     18.5 m round (`20261129-110404`) was stable in all 6. At 10 m, 6 of the 13 high ring
+     stations measured not a single point and 2 stations only about 50 points (more than
+     10 m from the house), and only 19 scans took part in the alignment (29 at 18.5 m).
+     Tried and not adopted (the code is in `git stash`): after refinement, if fewer points
+     fall on the walls of the other scans than before, the move is not adopted. On the 12
+     runs of the three 11-29 rounds (4 seeds each), turns more than 3° wrong dropped from 10
+     to 4, extra eaves from 2 to 0, and the RMS heading error from 0.67° to 0.56°; but on
+     the 33 runs from 11-27 to 11-28 (mostly 18.5 m, 2 seeds each) it was worse: the RMS
+     rose from 0.34° to 0.41°, and extra eaves from 3 to 13 (8 of them in one row_end run,
+     across its two seeds). On ideal synthetic scans this rule also turned the first
+     station's 6° error back by only 5.2°: the neighbouring scans had already been aligned
+     to its position at the time, so a more accurate refinement left slightly fewer points
+     on the walls. The relaxed variants (let it pass within 1° of the heading adopted the
+     first time, allow 20% fewer, compare with the uncorrected scans) were none of them
+     better than no check on those 12 runs; a final round of refinement limited to 0.5° did
+     not recover it on the synthetic scans either. Also, the survey scans in
+     `scan_replay.py` now exclude `roof look` too, consistent with
+     `HouseTask._survey_scans`.
+   - 2026-11-29 (3), the four items of the code review (782d011 to 7a364a8), all changed:
+     (1) A start inside the body of a no-fly zone (`check_plan`): before, when the start was
+     inside the body, that leg was not checked at all, and the next leg was judged the same
+     way, so a plan could fly further in first and then back out; the body in the height
+     grid (`inflated(0)`) is at most one cell larger than what was seen, and 0.1 m from the
+     wall counts as inside. Now every kind of no-fly zone has `depth()` (the distance to the
+     nearest point outside the zone, sideways or upward): for a plan starting inside the
+     body, no point on any leg is deeper than the plan's start (tolerance 2 cm, measured
+     against the plan's start, so it does not accumulate leg by leg); for a start deeper
+     than the margin no plan is accepted. The plan the review reproduced (0.1 m inside the
+     wall, 2 m further in first, then back out) used to pass and is now rejected.
+     (2) The voxel evidence outside the eave (`clear_below` in `edge_cells`): before, it
+     counted down from the highest free voxel in the column (`open_down_to`); when the roof
+     was not seen and below there were only rays through windows, the highest free voxel
+     was in the room, and the roof surface seen would be judged to end there (unit test:
+     with half the roof not seen, there used to be an extra false eave facing that half).
+     Now it counts down from the height of the roof surface next to it (`open_down_from`,
+     the same as for merging a townhouse row), and `open_down_to` is deleted. In case at
+     10 m the outside of the eave is not seen at roof surface height: the voxel maps from
+     the moment the eaves were recognized in Gazebo at 10 m (clean, two_storey, row_end,
+     row_middle) were exported temporarily and compared; beyond 0.5 m outside the eave,
+     everything from above the roof surface to below the eave is confirmed free, and the
+     old and new algorithms recognized exactly the same eaves (two_storey's south porch
+     eave relies on this evidence and is missed without it).
+     (3) Level flight before a slope (`lead` in `explore.sloped`): before, when legs in the
+     same direction were accumulated backwards, the slope was not considered, so a
+     preceding climb also counted as level flight. Now, going backwards, it first skips the
+     legs in the same direction with the same grade (climb per metre differing by no more
+     than 0.02, `SAME_GRADE`): that is the same slope, and where the slope starts it
+     likewise has to fly level first; then it accumulates the level legs before that.
+     Climbs and descents with a different slope do not count as level flight.
+     (4) When the effective range is too short for any slope to be seen (`seen_slope_deg`
+     is 0, under 3.4 m), `_slope_options` divided by zero. Now it offers no ways, only level
+     flight and climbing or descending in the open column; distances under 1 m also return
+     0 (before, a negative distance gave 20°); `WUKONG_DEPTH_RANGE` must be positive
+     (`geometry.depth_range_from`), otherwise there is an error at startup.
+     Offline (`mission_check.py`): at 18.5 m the results and flight distances of the six
+     scenarios are exactly the same as before the change; at 10 m all six scenarios pass,
+     only row_middle 441 → 452 m (more level legs), and none has a leg over the slope
+     limit.
+     Gazebo (Claude judging): at 10 m basic 8/8, clean 10/10, rotated 10/10, row_end
+     11/11, row_middle 8/8 pass, two_storey 24/28 fails (still the false eave from the scan
+     alignment turning a scan the wrong way, see the previous entry); at 18.5 m all six
+     scenarios pass: basic 8/8, clean 10/10, rotated 10/10, two_storey 26/26, row_end
+     11/11, row_middle 6/6 (`log/eval_m2/20261129-194712`, KEEP). The 10 m records:
+     `20261129-190137` (townhouse rows, including the voxel map from the moment the eaves
+     were recognized, `mission/eave_debug.pkl.gz`) and `20261129-193022` (basic, rotated),
+     both KEEP; the round with clean and two_storey and the round of (a) and (b) below were
+     not given KEEP and have been deleted by the automatic cleanup. In all the runs not one
+     plan was rejected by the check.
+     Two other problems were found (fixed in the next entry): (a) at 10 m, clean once
+     estimated the ground at 1.48 m: neither the look-around nor the high ring could see
+     the ground; in the first look-around after takeoff it saw a cluster of horizontal
+     points 8.5–9 m to the north and 1.4–1.5 m high, just over the "peak" threshold (92
+     points, threshold 89; normally the ground peak has thousands of points), so the low
+     ring flew at 6 m instead of 4.5 m, and not a single eave was recognized. (b) At 10 m,
+     basic's overview photo was taken 3 m north of the takeoff point at 6 m high, with the
+     camera level; the image shows only the south roof surface and no walls, and this time
+     the model judged it not a house (earlier on 11-29 and afterwards it judged it a
+     detached house, once each).
+   - 2026-11-29 (4), the two 10 m problems found in the previous entry (the user asked for
+     them to be fixed):
+     (a) The ground peak must have at least 300 points (`min_points` of
+     `heightmap.ground_height`; the scan takes one point every 4 pixels); before, it only
+     had to be 4 times higher than the average. Using the scans of 93 Gazebo runs,
+     recomputed at every moment in flight: the peaks taken as ground were all near the
+     true ground (-0.15 to 0.35 m), with at least 426 points; at 10 m, before the low ring,
+     there were often small peaks of 40–140 points, some just under the threshold (80 vs
+     86); the time it went wrong it was 92 vs 89. With the new threshold, the ground
+     estimates of these 93 runs are all unchanged.
+     (b) The overview photo (`HouseTask._overview`): when the house is lower than the drone
+     and the drone is not in the open column, first go back along the way it came into the
+     column, then descend there and take the photo; if there is no such way, stay where it
+     is and keep the altitude. At 10 m the discovery phase has to move forward 3–6 m to find
+     the house, and the photo used to be taken at 6 m high; for a detached house only the
+     roof surface can be seen from there. Houses higher than the drone (townhouse rows,
+     two_storey) never needed a descent and are not affected; at 18.5 m the house is
+     always found above the takeoff point, so they are not affected either.
+     Offline: at 18.5 m the results and flight distances of the six scenarios are exactly
+     the same as before the change; at 10 m all six scenarios pass, basic 276 → 285, clean
+     276 → 286, rotated 274 → 327 m, the rest unchanged. The extra in rotated is in the
+     survey: starting from the column, the ring's starting bearing changed by 3°, and the
+     high and low rings each got one more station at the end (the high ring's last station
+     at 362°); the eaves and photos are the same as before.
+     Gazebo at 10 m (Claude judging): basic 8/8, clean 10/10, rotated 10/10 pass
+     (`log/eval_m2/20261129-212155`, `-214334`, KEEP). basic and rotated found the house
+     3 m north, went back to above the takeoff point and descended to 3.2 / 2.8 m for the
+     overview; clean found it above the takeoff point and descended to 2.4 m. All three
+     were judged detached houses with "medium" confidence (before, taken at 6 m high, it
+     was "low" or judged wrong). basic, after first flying to the high ring, reported
+     `lost vehicle state` (the flake recorded in DEV_SETUP.md) and was interrupted; flown
+     again, it passed.
+   - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
+     up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
+     only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be
+     confirmed. With a cylinder too, the top of a climb can only be seen from further back
+     on the same line: scanning only at stations, from a hover only about 2 m can be
+     confirmed. So **mapping while flying** is needed: depth frames along the way are added
+     to the voxel map with the full pose at imaging time. The operator-confirmed open
+     column above the takeoff point has a radius of at least about 3.5 m: the camera sees
+     both sides of the 1.5 m body only about 2 m ahead.
+4. Class A real-time braking (L3) and nose forward while moving; measure the latency.
+5. Class A evacuation closed loop: returning the way it came, the battery check, L5's
+   failure table and fault injection.
+6. The viewpoint ladder (L1), including the tilt gimbal of the photo camera.
+7. Class B: up-looking and down-looking depth cameras, climb to return; finally the
+   separate acceptance test of PX4 automatic return (L4).

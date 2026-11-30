@@ -132,7 +132,7 @@ run with `python3 sim/scan_replay.py RUN_SCENARIO_DIR --errors`, replacing
 If ROS 2 cannot find the vehicle, check that `scripts/env.sh` is sourced,
 the simulator is still running, and `ros2 topic list` shows `/fmu/…`
 topics. If the GUI is blank, try headless mode and consult the
-[development troubleshooting notes](DEV_SETUP.md#10-常见问题). A repeat
+[development troubleshooting notes](DEV_SETUP.md#10-troubleshooting). A repeat
 PX4 SITL battery-health error can indicate a stalled simulator; restart
 the simulation before retrying. Keep noteworthy runs with a `KEEP` file
 in the run directory. Logs are local and unprotected old runs are rotated.
@@ -248,6 +248,6 @@ python3 sim/mission_check.py --depth-range 10 row_middle row_end
 
 找不到飞机时，确认当前终端已加载 `scripts/env.sh`、仿真仍在运行，以及
 `ros2 topic list` 有 `/fmu/…` 话题。Gazebo 画面异常可先试无界面模式，也可查看
-[开发环境常见问题](DEV_SETUP.md#10-常见问题)。PX4 SITL 若反复报告电池不健康，
+[开发环境常见问题](DEV_SETUP.md#10-troubleshooting)。PX4 SITL 若反复报告电池不健康，
 可能是仿真停滞，重启后再试。需留存的运行可在运行目录放置 `KEEP` 文件。日志在本地，
 未保护的旧运行会轮换清理。

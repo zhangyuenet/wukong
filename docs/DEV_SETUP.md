@@ -1,452 +1,551 @@
-# 开发环境搭建 (Development Setup)
+# Development Setup
 
-本文档对应 [PLAN.md](PLAN.md) 的 M0 阶段：在 Ubuntu 虚拟机里搭好 PX4 仿真、
-Gazebo 和 ROS 2，并让三者连通。第一次使用请先看[双语上手指南](GETTING_STARTED.md)。
+This document covers the M0 stage of [PLAN.md](PLAN.md): setting up PX4 simulation,
+Gazebo and ROS 2 in an Ubuntu virtual machine and getting the three connected. If this is
+your first time, read the [bilingual getting-started guide](GETTING_STARTED.md) first.
 
 For installation, your first flight, and current test results, start with the
 [bilingual getting-started guide](GETTING_STARTED.md#english).
 
-## 1. 版本
+## 1. Versions
 
-| 组件 | 版本 | 说明 |
+| Component | Version | Notes |
 |---|---|---|
-| Ubuntu | 24.04 LTS（ARM64） | VMware Fusion 虚拟机，宿主机为 MacBook Air M2 |
-| ROS 2 | Jazzy | 与 Ubuntu 24.04 配套的 LTS 版本 |
-| Gazebo | Harmonic | PX4 与 ROS 2 Jazzy 共同支持的版本 |
-| PX4 | v1.17.0 | 本项目锁定版本 |
-| px4_msgs | `release/1.17` | 必须与 PX4 版本对应 |
-| Micro XRCE-DDS Agent | v2.4.3 | PX4 v1.17 不兼容 v3.x |
+| Ubuntu | 24.04 LTS (ARM64) | VMware Fusion virtual machine; the host is a MacBook Air M2 |
+| ROS 2 | Jazzy | The LTS release that goes with Ubuntu 24.04 |
+| Gazebo | Harmonic | The version supported by both PX4 and ROS 2 Jazzy |
+| PX4 | v1.17.0 | Version pinned by this project |
+| px4_msgs | `release/1.17` | Must match the PX4 version |
+| Micro XRCE-DDS Agent | v2.4.3 | PX4 v1.17 is not compatible with v3.x |
 
-所有版本号集中写在 [scripts/versions.env](../scripts/versions.env) 和
-[wukong.repos](../wukong.repos)，升级时只改这两个文件。
+All version numbers are kept in [scripts/versions.env](../scripts/versions.env) and
+[wukong.repos](../wukong.repos); to upgrade, change only these two files.
 
-## 2. 目录布局
+## 2. Directory layout
 
 ```
 ~/wip/
-├── wukong/                     本仓库，同时也是 colcon 工作空间
-│   ├── src/                    Wukong 自己的 ROS 2 功能包
-│   │   └── third_party/        由 wukong.repos 导入的 px4_msgs 等（不提交）
-│   ├── build/ install/ log/    colcon 产物（不提交）
+├── wukong/                     this repository, also the colcon workspace
+│   ├── src/                    Wukong's own ROS 2 packages
+│   │   └── third_party/        px4_msgs etc., imported by wukong.repos (not committed)
+│   ├── build/ install/ log/    colcon output (not committed)
 │   └── scripts/
-└── wukong_deps/                第三方源码，放在仓库之外
+└── wukong_deps/                third-party sources, kept outside the repository
     ├── PX4-Autopilot/
     └── Micro-XRCE-DDS-Agent/
 ```
 
-## 3. 虚拟机准备
+## 3. Preparing the virtual machine
 
-开始之前，在 VMware Fusion 的虚拟机设置里确认：
+Before you start, check these in the VMware Fusion virtual machine settings:
 
-- **显示器 → 加速 3D 图形**：打开。Gazebo 需要 OpenGL 3.3 以上。
-- **处理器**：M2 有 8 个核心，可以给虚拟机 6 个，编译会快不少（当前是 4 个）。
-- **内存**：保持 12GB 左右即可。
-- **磁盘**：至少留出 30GB 空间。PX4 源码加编译产物大约 10GB。
+- **Display → Accelerate 3D Graphics**: on. Gazebo needs OpenGL 3.3 or later.
+- **Processors**: the M2 has 8 cores; giving the VM 6 makes builds a good deal faster
+  (it currently has 4).
+- **Memory**: about 12GB is enough.
+- **Disk**: leave at least 30GB free. The PX4 source plus build output is about 10GB.
 
-## 4. 安装步骤
+## 4. Installation steps
 
-每一步都可以重复执行。中途失败的话，修好问题后重跑当前这一步就行。
+Every step can be run again. If one fails partway, fix the problem and rerun that step.
 
 ```bash
 cd ~/wip/wukong
 
-# 1. ROS 2 Jazzy、ros_gz 和开发工具（约 15 分钟）
+# 1. ROS 2 Jazzy, ros_gz and dev tools (about 15 minutes)
 ./scripts/setup/01_ros2.sh
 
-# 2. PX4 源码、PX4 依赖（含 Gazebo Harmonic）、编译 SITL（约 30–60 分钟）
+# 2. PX4 source, PX4 dependencies (including Gazebo Harmonic), build SITL (about 30–60 minutes)
 ./scripts/setup/02_px4.sh
-#    完成后注销并重新登录一次
+#    When it finishes, log out and log back in once
 
-# 3. Micro XRCE-DDS Agent（约 10 分钟）
+# 3. Micro XRCE-DDS Agent (about 10 minutes)
 ./scripts/setup/03_xrce_agent.sh
 
-# 4. 导入 px4_msgs / px4_ros_com，编译工作空间，并把 env.sh 加入 ~/.bashrc
+# 4. Import px4_msgs / px4_ros_com, build the workspace, and add env.sh to ~/.bashrc
 ./scripts/setup/04_workspace.sh
 
-# 5. 任务层的 Python 包（Claude API SDK），装在 ~/.local
+# 5. Python packages for the task layer (Claude API SDK), installed in ~/.local
 ./scripts/setup/05_python_deps.sh
 
-# 打开一个新终端后自检
+# Self-check after opening a new terminal
 ./scripts/check_env.sh
 ```
 
-`04_workspace.sh` 会在 `~/.bashrc` 中加入一行 `source .../scripts/env.sh`。
-这个文件负责加载 ROS 2 和本仓库的工作空间，把 ROS 2 节点发现限制在本机，
-并让 Gazebo 的界面走 XWayland。
+`04_workspace.sh` adds a line `source .../scripts/env.sh` to `~/.bashrc`.
+That file loads ROS 2 and this repository's workspace, limits ROS 2 node discovery to
+this machine, and makes the Gazebo GUI go through XWayland.
 
-## 5. 连通性测试
+## 5. Connectivity test
 
-打开两个终端。
+Open two terminals.
 
-**终端 1：一条命令启动仿真**
+**Terminal 1: start the simulation with one command**
 
 ```bash
-./scripts/sim.sh                   # 带相机的 x500 + 房屋世界，带 Gazebo 界面
-HEADLESS=1 ./scripts/sim.sh        # 无界面，省 CPU
-./scripts/sim.sh gz_x500           # 不带相机的机型
-WORLD=default ./scripts/sim.sh     # PX4 自带的空世界
+./scripts/sim.sh                   # x500 with camera + house world, with the Gazebo GUI
+HEADLESS=1 ./scripts/sim.sh        # no GUI, saves CPU
+./scripts/sim.sh gz_x500           # model without a camera
+WORLD=default ./scripts/sim.sh     # PX4's own empty world
 ```
 
-`sim.sh` 会依次启动 XRCE-DDS Agent、PX4 SITL + Gazebo，机型带相机时还会启动
-相机桥，把图像发到 ROS 2 话题 `/camera/image_raw`。出现 `pxh>` 提示符后，就可以
-在这里输入 PX4 命令。按 Ctrl+C 或输入 `shutdown`，会把所有进程停掉。日志在
-`log/sim/`。
+`sim.sh` starts the XRCE-DDS Agent, then PX4 SITL + Gazebo, and, when the model has a
+camera, the camera bridge, which publishes the images to the ROS 2 topic
+`/camera/image_raw`. Once the `pxh>` prompt appears, you can type PX4 commands there.
+Press Ctrl+C or type `shutdown` to stop all the processes. Logs are in `log/sim/`.
 
-仿真世界 `wukong_house` 在 [sim/worlds/](../sim/worlds/)，起飞点以北 15 米有一栋
-房屋，南侧水槽里有落叶，北侧水槽是干净的。PX4 只从自己的目录加载世界文件，
-`sim.sh` 会把本仓库的世界文件链接过去。
+The simulation world `wukong_house` is in [sim/worlds/](../sim/worlds/): there is a house
+15 metres north of the takeoff point, the south gutter has leaves in it, and the north
+gutter is clean. PX4 loads world files only from its own directory, so `sim.sh` links this
+repository's world files there.
 
-**相机需要显示器**：VMware 里用的 ogre1 渲染引擎只能通过 X 显示器（GLX）渲染，
-即使 `HEADLESS=1` 也一样。在桌面的终端里运行没有问题；通过 SSH 或在没有
-`DISPLAY` 的环境中运行时，Gazebo 会报 `Unable to open display` 并崩溃。这种情况
-下先设置 `export DISPLAY=:0`（需要桌面已登录），或者改用不带相机的 `gz_x500`。
-桌面是 GNOME Wayland 时，`:0` 是 Xwayland，还要指定它的授权文件，否则仍然报
-`Unable to open display`：
-`export XAUTHORITY=$(ls /run/user/$(id -u)/.mutter-Xwaylandauth.* | head -1)`。
+**The camera needs a display**: the ogre1 render engine used in VMware can render only
+through an X display (GLX), even with `HEADLESS=1`. Running from a terminal on the desktop
+is fine; when run over SSH or anywhere without `DISPLAY`, Gazebo reports
+`Unable to open display` and crashes. In that case first set `export DISPLAY=:0` (the
+desktop must be logged in), or use the camera-less `gz_x500` instead. When the desktop is
+GNOME Wayland, `:0` is Xwayland and you also have to give its authorization file, otherwise
+it still reports `Unable to open display`:
+`export XAUTHORITY=$(ls /run/user/$(id -u)/.mutter-Xwaylandauth.* | head -1)`.
 
-**终端 2：ROS 2**
+**Terminal 2: ROS 2**
 
 ```bash
-ros2 topic list | grep fmu                          # 应列出约 65 个 /fmu/in/... 和 /fmu/out/... 话题
+ros2 topic list | grep fmu                          # should list about 65 /fmu/in/... and /fmu/out/... topics
 ros2 topic echo /fmu/out/vehicle_status_v1 --once
-ros2 run px4_ros_com offboard_control               # 解锁，起飞到 5 米高度悬停
+ros2 run px4_ros_com offboard_control               # arm, take off and hover at 5 m
 ```
 
-`pxh>` 提示符只在启动完成时打印一次，很快会被后续日志推上去，但 shell 一直在
-等待输入。按一下回车就能看到新的提示符。也可以从任意终端用
-`./scripts/px4cmd.sh <命令>` 发送 PX4 命令，例如
-`./scripts/px4cmd.sh commander land`，效果与在 `pxh>` 中输入相同。
+The `pxh>` prompt is printed only once, when startup finishes, and is soon pushed up by
+later log output, but the shell is still waiting for input. Press Enter to see a new
+prompt. You can also send PX4 commands from any terminal with
+`./scripts/px4cmd.sh <command>`, for example
+`./scripts/px4cmd.sh commander land`, which has the same effect as typing it at `pxh>`.
 
-如果无人机起飞并悬停（`/fmu/out/vehicle_local_position_v1` 的 `z` 约为 -5，
-NED 坐标系中负值表示向上），就说明 PX4、Gazebo、ROS 2 三者已经连通。之后可以
-在 `pxh>` 中输入 `commander land` 让它降落。
+If the drone takes off and hovers (`z` of `/fmu/out/vehicle_local_position_v1` is about -5;
+in the NED frame a negative value means up), PX4, Gazebo and ROS 2 are connected. You can
+then type `commander land` at `pxh>` to land it.
 
-## 6. 用 Wukong 自己的节点飞一次
+## 6. A flight with Wukong's own node
 
-`wukong_flight` 功能包的 `fly_mission` 节点完成起飞、按航点飞行、降落，结束后
-自动退出。仿真启动后，在终端 2 中：
+The `fly_mission` node of the `wukong_flight` package takes off, flies through waypoints,
+lands, and exits when done. After the simulation has started, in Terminal 2:
 
 ```bash
-colcon build --symlink-install --packages-select wukong_flight   # 第一次或改动 setup.py 后
+colcon build --symlink-install --packages-select wukong_flight   # the first time, or after changing setup.py
 
-ros2 run wukong_flight fly_mission                    # 起飞到 5 米，向北飞 5 米，降落
+ros2 run wukong_flight fly_mission                    # take off to 5 m, fly 5 m north, land
 ros2 run wukong_flight fly_mission --ros-args \
-    --params-file install/wukong_flight/share/wukong_flight/config/square.yaml   # 飞一个 10 米正方形
-ros2 run wukong_flight fly_mission --ros-args -p waypoints:="[20.0, 0.0, 8.0]"   # 自定义航点
+    --params-file install/wukong_flight/share/wukong_flight/config/square.yaml   # fly a 10 m square
+ros2 run wukong_flight fly_mission --ros-args -p waypoints:="[20.0, 0.0, 8.0]"   # custom waypoints
 ```
 
-航点是“北、东、高度”三个数一组，单位米，相对起飞点。正常结束时退出码为 0。
+Waypoints are groups of three numbers, "north, east, altitude", in metres, relative to the
+takeoff point. On a normal finish the exit code is 0.
 
-- 飞行中按 **Ctrl+C**：先刹车悬停，再自动降落，落地后退出。再按一次立即退出，
-  由 PX4 的失效保护接管。
-- 飞行中在 `pxh>` 里切换模式（例如 `commander mode auto:loiter`），节点会认为有人接管，
-  立即停止发指令并退出。降落阶段同样如此：PX4 进入降落模式后再被切走，节点不会切回去；
-  PX4 10 秒内没有进入降落模式时，节点也不再请求，交给 PX4 的失效保护。
+- **Ctrl+C** during flight: the node first brakes and hovers, then lands automatically and
+  exits after touchdown. Press it again to exit at once; PX4's failsafe takes over.
+- Switching mode at `pxh>` during flight (for example `commander mode auto:loiter`) makes
+  the node assume someone has taken over: it stops sending commands at once and exits. The
+  same holds during landing: if PX4 has entered land mode and is then switched away, the
+  node does not switch it back; if PX4 has not entered land mode within 10 seconds, the node
+  stops requesting it and leaves it to PX4's failsafe.
 
-可以连续运行多次，不需要重启仿真。每次都以当前所在位置为起飞点。
+You can run it several times in a row without restarting the simulation. Each run uses the
+current position as the takeoff point.
 
-> **关于 `NAV_DLL_ACT`**：PX4 v1.17 的 `gz_x500` 机型把 `NAV_DLL_ACT`（数据链
-> 丢失时的动作）设为 2（返航）。这样一来，没有 MAVLink 地面站（如 QGroundControl）
-> 时，PX4 会报 `Preflight Fail: No connection to the GCS` 并拒绝解锁。仿真中
-> 由 ROS 2 节点控制飞行，所以 `sim.sh` 在 PX4 启动后把它改为 0。这个参数必须在
-> 启动后设置：用 `PX4_PARAM_NAV_DLL_ACT=0` 环境变量在启动时设置不会生效。
-> **这一设置只用于仿真，真机必须保留数据链丢失保护。**
+> **About `NAV_DLL_ACT`**: PX4 v1.17's `gz_x500` model sets `NAV_DLL_ACT` (the action on
+> data link loss) to 2 (return home). As a result, with no MAVLink ground station (such as
+> QGroundControl), PX4 reports `Preflight Fail: No connection to the GCS` and refuses to
+> arm. In simulation the flight is controlled by ROS 2 nodes, so `sim.sh` changes it to 0
+> after PX4 starts. This parameter must be set after startup: setting it at startup with the
+> `PX4_PARAM_NAV_DLL_ACT=0` environment variable does not take effect.
+> **This setting is for simulation only; a real drone must keep its data link loss protection.**
 
-## 7. 用一句话完成任务（M1 历史入口）
+## 7. Completing a task from one sentence (M1, historical entry point)
 
-本节记录 M1 的固定房屋演示。第一次试飞建议使用[当前的 `basic` 场景流程](GETTING_STARTED.md#中文)。
+This section records the M1 fixed-house demo. For a first flight, use the
+[current `basic` scenario procedure](GETTING_STARTED.md#english) instead.
 
-`wukong_mission` 功能包的 `run_task` 把一句话交给 Claude 规划成技能序列，飞完后
-汇总照片判断结果。先把 Claude API 密钥写进仓库根目录的 `.env`（参考
-`.env.example`，`.env` 不会被提交）：
+`run_task` in the `wukong_mission` package hands a sentence to Claude to plan as a
+sequence of skills, and after the flight it collects the photo verdicts into a summary.
+First put the Claude API key in `.env` at the repository root (see `.env.example`; `.env`
+is not committed):
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-仿真启动后，在终端 2 中：
+After the simulation has started, in Terminal 2:
 
 ```bash
-colcon build --symlink-install            # 第一次需要编译 wukong_mission
+colcon build --symlink-install            # wukong_mission needs building the first time
 
-ros2 run wukong_mission run_task "帮我检查一下面前这栋房子的水槽，需要清理的地方拍照片给我"
-ros2 run wukong_mission run_task --offline "任意一句话"   # 不联网：固定计划 + 不判断照片
+ros2 run wukong_mission run_task "Check the gutters on the house in front of me and send me photos of the places that need cleaning"
+ros2 run wukong_mission run_task --offline "any sentence"   # no network: fixed plan + photos not judged
 ```
 
-一次任务的过程：
+How a task runs:
 
-1. 读取无人机当前位置。
-2. **在地面上规划**：Claude 根据地图（[sim_house.yaml](../src/wukong_mission/config/sim_house.yaml)）
-   把这句话变成技能序列。计划必须通过飞行前检查（高度、距离、与房屋保持 2 米
-   以上），不通过就把错误反馈给 Claude 重试一次，仍不通过就**不起飞**。
-3. **飞行**：按计划执行。每拍一张照片，就在后台线程里交给 Claude 判断，飞行
-   不等待结果。
-4. 降落后等待判断结果，写出报告。
+1. Read the drone's current position.
+2. **Plan on the ground**: Claude turns the sentence into a sequence of skills using the map
+   ([sim_house.yaml](../src/wukong_mission/config/sim_house.yaml)). The plan must pass the
+   preflight check (altitude, distance, staying at least 2 metres from the house); if it
+   fails, the errors are fed back to Claude for one retry, and if it still fails the drone
+   **does not take off**.
+3. **Fly**: execute the plan. Each photo taken is handed to Claude for judging on a
+   background thread; the flight does not wait for the result.
+4. After landing, wait for the verdicts and write the report.
 
-照片和报告在 `log/missions/<时间>/`（`report.md` 给人看，`report.json` 给程序用）。
-`log/` 不会被提交。
+Photos and the report are in `log/missions/<timestamp>/` (`report.md` for people,
+`report.json` for programs). `log/` is not committed.
 
-技能有：起飞、飞到某点（可以指定朝向某个点）、悬停、拍照、返航降落、原地降落。
-飞行速度限制在 3 m/s。网络或 API 出错时：规划阶段出错就不起飞；判断阶段出错，
-报告里这张照片标为“未判断”，飞行不受影响。
+The skills are: take off, fly to a point (optionally facing a given point), hover, take a
+photo, return home and land, land in place. Flight speed is limited to 3 m/s. On network or
+API errors: an error in the planning stage means no takeoff; an error in the judging stage
+marks that photo as "not judged" in the report and does not affect the flight.
 
-## 8. 检查不同房屋的水槽（M2）
+## 8. Inspecting the gutters of different houses (M2)
 
-M2 中无人机只知道房屋的大概位置。它在那附近找到房屋，绕房屋扫描深度，算出房屋
-轮廓和屋檐线，再沿屋檐逐段拍照，每段照片单独交给 Claude 判断。从 2026-11-25 起，
-M2 的场景和 M3 走同一个流程（第 9 节），只是用大概位置代替“最近的建筑”；原来起飞前
-就排好整圈扫描航线的 M2 流程不再使用。
+In M2 the drone knows only the approximate position of the house. It finds the house near
+there, scans depth around it, works out the house outline and eave lines, then photographs
+along the eaves section by section, and the photos of each section are judged by Claude
+separately. Since 2026-11-25 the M2 scenarios use the same procedure as M3 (section 9),
+only with the approximate position in place of "the nearest building"; the original M2
+procedure, which laid out the whole scan route around the house before takeoff, is no
+longer used.
 
-**仿真场景**在 [sim/scenarios/](../sim/scenarios/)，每个 YAML 文件描述一栋房屋：
-位置、尺寸、朝向、屋顶坡度，以及每段水槽的状态（`clean` 干净、`leaves` 有落叶、
-`blocked` 堵塞）。启动时 `sim.sh` 会生成三样东西，放在 `sim/generated/<场景>/`
-（不提交）：
+**Simulation scenarios** are in [sim/scenarios/](../sim/scenarios/). Each YAML file
+describes one house: position, size, orientation, roof pitch, and the state of each gutter
+section (`clean`; `leaves`, with fallen leaves; `blocked`). At startup `sim.sh` generates
+three things in `sim/generated/<scenario>/` (not committed):
 
-- 仿真世界文件；
-- `truth.json`：真值，用来给报告打分；
-- `map.yaml`：给无人机的粗略地图，只有房屋的大概位置（有误差）和一个肯定能
-  包住房屋的半径。
+- the simulation world file;
+- `truth.json`: the ground truth, used to score the report;
+- `map.yaml`: a rough map for the drone, with only the approximate position of the house
+  (with an error) and a radius that is sure to contain the house.
 
 ```bash
-SCENARIO=basic ./scripts/sim.sh          # 终端 1；默认机型 x500_depth（带深度相机）
+SCENARIO=basic ./scripts/sim.sh          # Terminal 1; default model x500_depth (with depth camera)
 
-ros2 run wukong_mission run_task --scenario basic "检查这栋房子的水槽，告诉我哪几段需要清理"
-python3 sim/evaluate.py log/missions/<时间>/report.json sim/generated/basic/truth.json
+ros2 run wukong_mission run_task --scenario basic "Check the gutters on this house and tell me which sections need cleaning"
+python3 sim/evaluate.py log/missions/<timestamp>/report.json sim/generated/basic/truth.json
 ```
 
-一次任务的过程：
+How a task runs:
 
-1. Claude 只理解要检查哪栋房屋、哪几个方向的水槽，不负责坐标。
-2. 在起飞点上方环视扫描，取伸进大概位置那个圆里、离圆心最近的建筑（圆一定包住房屋，
-   邻居也可能伸进来）。有效深度距离内看不到时朝大概位置前进再看，但不进入那个圆和
-   它外面的安全距离：看到房屋之前，整个圆柱是禁飞区。
-3. 之后和 M3 一样：拍一张照片由 Claude 判断房屋类型，分高低两圈逐站扫描，用高度图
-   识别屋檐，规划逐段拍照的视点（先试距屋檐 4.5 米、比水槽高 0.9 米，被挡住或进了
-   禁飞区时再远一些、高一些）。房屋没看到的部分按地图给的最高高度禁飞。
-4. 飞行中给出的新航点必须通过飞行前检查才会执行，检查不通过就按已经检查过的路线
-   返航。
-5. 每张照片按拍照时的位姿裁剪到对应的那一段（相邻段的部分调暗），再交给
-   Claude 判断。裁剪框上沿在水槽上方 0.6 米、下沿在下方 0.9 米，留出高度估计的
-   误差；上沿不能再高，否则会把转角后面更远的水槽也框进来。按位姿算出这一段不在
-   画面里时，报“未检查”，不用整张照片代替。
-6. 报告按段列出结果，`report.json` 里带每段实际判断的那一段的坐标。`evaluate.py`
-   按位置把它和真值对应，逐段打分。
+1. Claude only works out which house to inspect and the gutters on which sides; it does not
+   deal with coordinates.
+2. A look-around scan above the takeoff point; it takes the building that reaches into the
+   circle around the approximate position and is closest to its centre (the circle is sure
+   to contain the house, and neighbours may reach into it too). If nothing is seen within
+   the effective depth range, it moves toward the approximate position and looks again, but
+   does not enter that circle or the safety distance outside it: until the house has been
+   seen, the whole cylinder is a no-fly zone.
+3. From there on it is the same as M3: a photo for Claude to judge the house type, a
+   station-by-station scan in a high and a low ring, the eaves found from the height map,
+   and viewpoints planned for photographing section by section (first trying 4.5 metres
+   from the eave and 0.9 metres above the gutter; if that is blocked or in a no-fly zone,
+   further away and higher). The parts of the house that were not seen are a no-fly zone up
+   to the maximum height the map gives.
+4. New waypoints issued in flight are executed only if they pass the preflight check; if
+   the check fails, the drone returns home along the route already checked.
+5. Each photo is cropped, using the pose at the time it was taken, to the section it is for
+   (the parts showing adjacent sections are darkened), then handed to Claude for judging.
+   The top of the crop box is 0.6 metres above the gutter and the bottom 0.9 metres below,
+   leaving room for error in the height estimate; the top cannot go any higher, or it would
+   also take in a more distant gutter round a corner. When the pose shows that the section
+   is not in the frame, the result is "not inspected", rather than using the whole photo
+   instead.
+6. The report lists the results by section, and `report.json` carries, for each section,
+   the coordinates of the stretch actually judged. `evaluate.py` matches these to the ground
+   truth by position and scores each section.
 
-输出目录里还有 `survey_points.npy`（对齐后的扫描点云）、`scans.npz`（每次扫描单独
-保存，对齐之前，带转换时用的位姿）、`registration.json`（每次扫描的航向修正）、
-`eaves.json`（识别出的屋檐）和 `flight_frames.npz`（飞行中加入体素地图的深度帧：
-成像时刻的位姿和每帧的一部分击中点），方便排查。`python3 sim/scan_replay.py
-log/eval_m2/<时间>/<场景>` 用 `scans.npz` 重新测量屋檐并和真值比较，`--align
-none,heading,truth` 分别是不对齐、按任务的方式对齐、按真实几何对齐（对齐能达到的
-上限），`--errors` 列出每次扫描的真实位姿误差。日志里
-`depth frames in flight` 一行说明取了多少帧、有多少帧因为得不到成像时刻的位姿没有用、
-有几次扫描只能用请求时的位姿（这样的扫描只用于房屋形状，不作为“空”的证据）。
+The output directory also holds `survey_points.npy` (the aligned scan point cloud),
+`scans.npz` (each scan saved separately, before alignment, with the pose used for the
+transform), `registration.json` (the heading correction of each scan), `eaves.json` (the
+eaves found) and `flight_frames.npz` (the depth frames added to the voxel map in flight:
+the pose at exposure time and part of each frame's hit points), for troubleshooting.
+`python3 sim/scan_replay.py log/eval_m2/<timestamp>/<scenario>` uses `scans.npz` to measure
+the eaves again and compare them with the ground truth; `--align none,heading,truth` means,
+respectively, no alignment, alignment the way the task does it, and alignment to the true
+geometry (the best that alignment can do); `--errors` lists the true pose error of each
+scan. The `depth frames in flight` line in the log says how many frames were taken, how many
+were not used because no pose at exposure time could be found, and how many scans could only
+use the pose at the time of the request (such scans are used only for the house shape, not
+as evidence that space is empty).
 
-深度图像的时间戳用哪个时钟由 `run_task --depth-clock` 说明，不按时间戳猜：Gazebo 用
-仿真时钟，也就是 SITL 中 PX4 的时钟（`px4`，默认）；真实相机的驱动用机载电脑的时钟
-（`companion`），上真机时必须改。说错时日志里几乎每帧都是 “its stamp is seconds from
-every pose sample”。
+Which clock the depth image timestamps use is stated with `run_task --depth-clock`, not
+guessed from the timestamps: Gazebo uses the simulation clock, which in SITL is PX4's clock
+(`px4`, the default); a real camera's driver uses the companion computer's clock
+(`companion`), and this must be changed for the real drone. When it is set wrong, nearly
+every frame in the log says "its stamp is seconds from every pose sample".
 
-**关于高度**：PX4 的高度估计会随气压计漂移，在仿真中与真值相差可达约 0.45 米，
-偶尔几秒内突然偏开（有一次飞机实际下沉了 0.9 米，自己没察觉）。飞行和拟合使用同一个
-高度坐标系，但测屋檐和拍照不在同一时刻，中间的漂移会让水槽在照片里偏离预测的位置，
-所以裁剪框上下都留了余量。`eaves.json` 里的 `ground_level` 是从点云中测得的地面高度，
-和实际比较时要减去它。点云里没有地面（高度直方图里没有明显的峰，例如相机水平、
-飞机在 6 米高处时，10 米以内看不到地面）时取起飞点的地面，即 0。
+**About altitude**: PX4's altitude estimate drifts with the barometer. In simulation it can
+differ from the truth by up to about 0.45 metres, and now and then it jumps off within a few
+seconds (once the aircraft actually sank 0.9 metres without noticing). Flight and fitting
+use the same altitude frame, but measuring the eaves and taking the photos happen at
+different times, and the drift in between can move the gutter away from its predicted place
+in the photo, so the crop box has a margin above and below. `ground_level` in `eaves.json`
+is the ground height measured from the point cloud; subtract it when comparing with reality.
+When the point cloud has no ground (no clear peak in the height histogram; for example, with
+the camera level and the aircraft 6 metres up, the ground cannot be seen within 10 metres),
+the ground at the takeoff point, that is 0, is used.
 
-## 9. 复杂房屋（M3）
+## 9. Complex houses (M3)
 
-M3 的场景不告诉无人机房屋在哪里、是什么类型，地图里只有安全限制和搜索半径；
-房屋类型（独立屋还是联排、几层、目标户的分界）由 Claude 看照片判断。`run_task`
-会根据正在运行的仿真世界自动选择地图，不需要指定场景，命令和 M2 一样：
+M3 scenarios do not tell the drone where the house is or what type it is; the map holds
+only the safety limits and a search radius. Claude judges the house type (detached house or
+townhouse row, how many storeys, the boundaries of the target unit) from a photo. `run_task`
+picks the map automatically from the simulation world that is running, so no scenario needs
+to be given, and the command is the same as in M2:
 
 ```bash
-SCENARIO=two_storey ./scripts/sim.sh      # 两层独立屋，带车库和门廊
-SCENARIO=row_middle ./scripts/sim.sh      # 五户联排，目标是中间户
-SCENARIO=row_end ./scripts/sim.sh         # 四户联排，目标是端户（三面水槽）
+SCENARIO=two_storey ./scripts/sim.sh      # two-storey detached house with garage and porch
+SCENARIO=row_middle ./scripts/sim.sh      # five-unit townhouse row, the target is the middle unit
+SCENARIO=row_end ./scripts/sim.sh         # four-unit townhouse row, the target is the end unit (gutters on three sides)
 
-ros2 run wukong_mission run_task "帮我检查一下旁边这栋房子所有的水槽，告诉我哪几段需要清理"
-./scripts/eval_m2.sh two_storey row_end row_middle    # 批量打分
+ros2 run wukong_mission run_task "Check all the gutters on the house next to me and tell me which sections need cleaning"
+./scripts/eval_m2.sh two_storey row_end row_middle    # batch scoring
 ```
 
-`evaluate.py` 分三项验收：每段的判断是否正确（照片里拍到的杂物都算，包括邻居家的）；
-目标房屋的水槽有没有超过 0.5 米的一段没拍到；别人家的水槽有没有超过 0.5 米被拍进来
-并判断。`eval_m2.sh` 同时运行 `sim/truth_pose.py` 记录飞机的真实位姿，打分时按真实
-位姿核对每张照片的判断区域里实际是哪一段水槽，位置漂移会表现为漏拍或越界；单独运行
-`evaluate.py` 时用 `--poses` 指定位姿文件，不指定就按报告声明的范围计算。
+`evaluate.py` checks three things for acceptance: whether each section's verdict is correct
+(any debris caught in the photo counts, including the neighbour's); whether any stretch of
+the target house's gutters longer than 0.5 metres was not photographed; and whether more
+than 0.5 metres of someone else's gutter was photographed and judged. `eval_m2.sh` also runs
+`sim/truth_pose.py` to record the aircraft's true pose; when scoring, the true pose is used
+to check which gutter section actually lies in the judged region of each photo, so position
+drift shows up as a missed stretch or as reaching past the target. When running
+`evaluate.py` on its own, give the pose file with `--poses`; without it, scoring uses the
+extents the report declares.
 
-`--offline` 不联网时没有 Claude 判断房屋类型，改用仿真生成的真值
-（`sim/generated/<场景>/truth.json`）代替，作用和离线时的假照片判断一样，只用于仿真。
+With `--offline` (no network) there is no Claude to judge the house type, so the ground
+truth generated by the simulation (`sim/generated/<scenario>/truth.json`) is used instead.
+It plays the same role as the fake photo verdicts offline, and is for simulation only.
 
-一次任务的过程：
+How a task runs:
 
-1. 在起飞点上方 6 米环视扫描，找出最近的建筑。有效深度距离（`geometry.DEPTH_RANGE`）
-   以内没有建筑时，沿起飞前机头的朝向每次前进 3 米再扫描（最后一步可以短一些），
-   直到看到建筑，或者扫描范围到达搜索半径。每一步扫过的空间必须在体素地图里确认为空
-   （起飞点上方半径 3.5 米的竖直通道算作操作员确认的空），前方走廊里看到任何东西也
-   不再前进。所以起飞前要把飞机朝着房屋放下；仿真里由场景的 `takeoff_facing_deg`
-   决定（默认正北），`sim.sh` 按它放置飞机。
-2. 对准房屋正面上离起飞点最近的位置（离两端至少 3 米），停稳后拍一张照片，画上
-   每米一格的刻度尺和一条中线，由 Claude 判断是独立屋还是联排；联排还要读出中线所在
-   那一户的分界。端户靠外的一端直接取整排的尽头。判断失败、读不出户界，或读出的
-   那一户不是中线所在的那一户时，不检查，直接返航，报告里写明原因：否则会检查到
-   邻居家的水槽。Claude 把握不大时照样按它的判断检查，报告的“Understood as”一行
-   注明“Unsure what kind of house this is”，请用户核对（Gazebo 中没有门窗的山墙被
-   判断对了，但把握不大，原来因此什么都不检查）。
-   房屋比飞机低时，先沿起飞点上方的竖直通道下降，直到画面下沿落在房屋前方 1 米的
-   地面上再拍，让整个正面从地面起都在画面里：从 6 米高俯视单层房屋时，墙只露出约
-   0.5 米，Claude 判断的把握不大，于是不检查；下沿只到墙上离地 0.5 米处时，素墙被
-   画面截断，也有一次判为把握不大。
-   （照片比拍照请求晚几百毫秒到达，飞机还在转动时刻度尺会画偏，所以这张照片要像深度
-   扫描一样等朝向误差在 1 度以内、静止 1 秒再拍。）
-3. 逐站扫描：每扫描一次就重新估计建筑轮廓，只决定下一站。先在高处绕一圈，
-   再降低绕一圈。联排只扫描目标户附近，需要时从屋顶上方越过。默认只飞体素地图
-   确认为空的空间（M4 A 级，`SurveyConfig.seen_free_only`）；`run_task --fly-unseen`
-   按 M3 的方式规划（房屋以外没看到的空间算作空），只用于对比。A 级只在起飞点上方
-   竖直升降，其他地方的升降坡度不超过 20°（相机上下各看 29°，飞的时候看得到要去的
-   地方），回家的路线也一样；附近没有缓坡所需的水平距离时（升降 6.7 米要 18 米），
-   先回到起飞点上方升降，再飞过去，取两者中较短的一个。
-4. 测绘扫描先相互对齐（`wukong_perception/register.py`）：PX4 的航向估计在 Gazebo 中
-   每次扫描都差几度（刚起飞时约 -6 度），位置却准到约 0.1 米，所以每次扫描绕当时
-   飞机的位置旋转，只允许很小的平移，对齐到其余扫描的墙、屋顶和地面上；日志里
-   `scan(s) lined up` 一行给出修正的范围。然后用高度图识别所有楼层的屋檐，规划逐段拍照的航线（绕开一切看到的东西），
-   拍照、判断、写报告。拍照前要离视点 0.2 米以内、速度连续 0.5 秒低于 0.15 m/s：
-   判断照片的哪一部分要用拍照时的位姿来算，而水槽离画面底边只有约 6°，飞机还在下降
-   或刹车时，水槽一端会出画面。屋檐两端多拍 0.3 米；较低屋顶的屋檐一端紧挨更高的楼体（车库接主楼墙）
-   时多拍 1.2 米，因为扫描没对齐时，高墙在高度图里会盖到低屋面上，测得的屋檐会短
-   约 1 米（扫描对齐后、甚至按真实位姿对齐时也短 1.1–1.4 米，所以这条规则保留）。联排沿长轴方向的水槽在共用墙外多拍 1.5 米：先问 Claude 照片里
-   两户的分界在哪里，只判断目标户一侧；看不到分界时，只判断按读数属于目标户的部分。
-   一张照片里看到的分界也约束同一条水槽的其他照片，完全在分界之外的段标为
-   “邻居家，未检查”。
+1. A look-around scan 6 metres above the takeoff point finds the nearest building. If there
+   is no building within the effective depth range (`geometry.DEPTH_RANGE`), the drone moves
+   3 metres at a time along the heading of the nose before takeoff and scans again (the last
+   step can be shorter), until it sees a building or the scanned area reaches the search
+   radius. The space each step sweeps through must be confirmed empty in the voxel map (the
+   open column of radius 3.5 metres above the takeoff point counts as empty, confirmed by the
+   operator), and the drone also stops moving forward if anything is seen in the corridor
+   ahead. So before takeoff, set the aircraft down facing the house; in simulation this is
+   given by the scenario's `takeoff_facing_deg` (default due north), and `sim.sh` places the
+   aircraft accordingly.
+2. The drone lines up on the point of the house front nearest the takeoff point (at least
+   3 metres from either end), and once settled takes a photo, draws on it a scale with one
+   mark per metre and a centre line, and has Claude judge whether it is a detached house or
+   a townhouse row; for a row Claude must also read off the boundaries of the unit the centre
+   line falls on. For an end unit, the outer end is simply the end of the whole row. If the
+   judgement fails, the unit boundaries cannot be read, or the unit read off is not the one
+   on the centre line, nothing is inspected: the drone returns home directly and the report
+   states why; otherwise it would inspect the neighbours' gutters. When Claude is not
+   confident, the drone still inspects according to its judgement, and the report's
+   "Understood as" line notes "Unsure what kind of house this is" and asks the user to check
+   (in Gazebo, a gable with no doors or windows was judged correctly but without confidence,
+   and so nothing used to be inspected).
+   When the house is lower than the aircraft, it first descends in the open column above
+   the takeoff point until the bottom edge of the frame falls on the ground 1 metre in front
+   of the house, and then takes the photo, so that the whole front from the ground up is in
+   the frame: looking down from 6 metres at a single-storey house, only about 0.5 metres of
+   wall shows, Claude was not confident, and so nothing was inspected; with the bottom edge
+   only 0.5 metres up the wall, a plain wall was cut off by the frame and was once also judged
+   without confidence.
+   (The photo arrives a few hundred milliseconds after the photo request, and while the
+   aircraft is still turning the scale would be drawn in the wrong place, so, as with the
+   depth scans, this photo waits until the heading error is within 1 degree and the aircraft
+   has been still for 1 second.)
+3. Station-by-station scanning: after each scan the building outline is estimated again,
+   and only the next station is decided. First a ring high up, then a lower ring. For a
+   townhouse row only the area near the target unit is scanned, crossing over the roof when
+   needed. By default the drone flies only through space that the voxel map has confirmed
+   empty (M4 class A, `SurveyConfig.seen_free_only`); `run_task --fly-unseen` plans the M3
+   way (unseen space outside the house counts as empty), for comparison only. Class A climbs
+   and descends vertically only above the takeoff point; anywhere else climbs and descents
+   are no steeper than 20° (the camera sees 29° up and down, so in flight it can see where it
+   is going), and the route home is the same; when the horizontal distance a gentle slope
+   needs is not available nearby (a 6.7 metre climb or descent needs 18 metres), the drone
+   goes back above the takeoff point to climb or descend and then flies over, taking
+   whichever of the two is shorter.
+4. The survey scans are first aligned with each other (`wukong_perception/register.py`):
+   in Gazebo, PX4's heading estimate is off by a few degrees on every scan (about -6 degrees
+   just after takeoff), while the position is accurate to about 0.1 metres, so each scan is
+   rotated about the aircraft's position at that time, with only a very small translation
+   allowed, to line it up with the walls, roofs and ground of the other scans; the
+   `scan(s) lined up` line in the log gives the range of the corrections. Then the eaves of
+   all storeys are found from the height map, the route for photographing section by section
+   is planned (going around everything seen), and the drone takes the photos, has them
+   judged and writes the report. Before a photo the aircraft must be within 0.2 metres of the
+   viewpoint, with its speed below 0.15 m/s for 0.5 seconds in a row: which part of the photo
+   is judged is worked out from the pose at the time of the photo, and the gutter is only
+   about 6° above the bottom edge of the frame, so if the aircraft is still descending or
+   braking, one end of the gutter goes out of the frame. Each eave is photographed 0.3 metres
+   past both ends; where one end of the eave of a lower roof is right against a taller part
+   of the building (a garage against the wall of the main house), 1.2 metres past it,
+   because when the scans are not aligned, the tall wall covers the lower roof in the height
+   map and the measured eave comes out about 1 metre short (after scan alignment, and even
+   when aligned by the true pose, it is still 1.1–1.4 metres short, so this rule stays). For
+   a townhouse row, the gutters along the long axis are photographed 1.5 metres past the
+   party wall: Claude is first asked where the boundary between the two units is in the
+   photo, and only the target unit's side is judged; when no boundary can be seen, only the
+   part that belongs to the target unit according to the reading is judged. A boundary seen
+   in one photo also constrains the other photos of the same gutter, and sections entirely
+   past the boundary are marked "neighbour's home, not inspected".
 
-不用 Gazebo 也能检查逻辑：
+The logic can also be checked without Gazebo:
 
 ```bash
-python3 sim/perception_check.py two_storey     # 只检查屋檐识别
-python3 sim/mission_check.py two_storey row_end                    # 整个任务
-python3 sim/mission_check.py --heading-drift 4 two_storey           # 含航向估计误差
-python3 sim/mission_check.py --fly-unseen row_end   # 按 M3 的方式规划，只用于对比
-python3 sim/mission_check.py --steep-seen-free row_middle   # 测量坡度规则的代价
-python3 sim/mission_check.py --depth-range 10 basic two_storey   # 10 米有效深度距离
+python3 sim/perception_check.py two_storey     # eave detection only
+python3 sim/mission_check.py two_storey row_end                    # the whole task
+python3 sim/mission_check.py --heading-drift 4 two_storey           # with heading estimate error
+python3 sim/mission_check.py --fly-unseen row_end   # plan the M3 way, for comparison only
+python3 sim/mission_check.py --steep-seen-free row_middle   # measure the cost of the slope rule
+python3 sim/mission_check.py --depth-range 10 basic two_storey   # 10 m effective depth range
 ```
 
-`mission_check.py` 用光线投射代替深度相机，和飞行中一样沿每段航线每隔 1 米取一帧
-深度加入体素地图（模拟边飞边建图），每个场景一两分钟。`--heading-drift 4` 让航向
-估计一开始偏 4 度，之后逐次扫描在正负 4 度以内随机游走（Gazebo 中实测正负 2.5 度
-左右，刚起飞时 -6 度）；`--drift` 是位置的随机游走（米）；`--no-register` 不对齐
-扫描。Gazebo 中对应的是 `run_task --fly-unseen` 和 `FLY_UNSEEN=1 ./scripts/eval_m2.sh`。
-每个场景的结果行给出扫描次数（其中 way check 几次）、飞行距离，以及竖直通道以外
-超过 20° 的升降段数（应为 0，`-v` 列出每一段）。`--steep-seen-free` 只用于测量：
-扫过的空间已在体素地图里确认为空时，升降不受坡度限制（包括竖直升降），尽管飞的时候
-相机看不到；比较两次的飞行距离就是坡度规则的代价（`ExploreConfig.steep_seen_free`，
-Gazebo 中没有对应的开关）。`--depth-range 10` 丢弃 10 米以外的深度读数（默认 18.5 米，
-`geometry.DEPTH_RANGE`，也可以用环境变量 `WUKONG_DEPTH_RANGE` 设置），Gazebo 中对应
-`DEPTH_RANGE=10 ./scripts/eval_m2.sh`。现在独立屋在 10 米下可以完成，联排还不行
-（OBSTACLE_AVOIDANCE.md 第 8 节第 1 项）。
+`mission_check.py` uses ray casting in place of the depth camera and, as in flight, adds a
+depth frame to the voxel map every 1 metre along each leg (simulating mapping while flying);
+each scenario takes a minute or two. `--heading-drift 4` starts the heading estimate 4
+degrees off, after which it random-walks within plus or minus 4 degrees from scan to scan
+(measured in Gazebo: about plus or minus 2.5 degrees, and -6 degrees just after takeoff);
+`--drift` is a random walk of the position (metres); `--no-register` does not align the
+scans. In Gazebo the counterparts are `run_task --fly-unseen` and
+`FLY_UNSEEN=1 ./scripts/eval_m2.sh`. Each scenario's result line gives the number of scans
+(and how many of them were way checks), the flight distance, and the number of climbing or
+descending legs steeper than 20° outside the open column (this should be 0; `-v` lists each
+one). `--steep-seen-free` is for measurement only: when the space swept through has already
+been confirmed empty in the voxel map, climbs and descents are not limited by the slope
+(vertical ones included), even though the camera cannot see there in flight; comparing the
+flight distance of the two runs gives the cost of the slope rule
+(`ExploreConfig.steep_seen_free`, with no corresponding switch in Gazebo).
+`--depth-range 10` discards depth readings beyond 10 metres (the default is 18.5 metres,
+`geometry.DEPTH_RANGE`, which can also be set with the environment variable
+`WUKONG_DEPTH_RANGE`); the Gazebo counterpart is `DEPTH_RANGE=10 ./scripts/eval_m2.sh`.
+Detached houses can now be completed at 10 metres; townhouse rows cannot yet
+(OBSTACLE_AVOIDANCE.md section 8, item 1).
 
-## 10. 常见问题
+## 10. Troubleshooting
 
-**Gazebo 三维视图一片灰色，看不到地面和无人机**
+**The Gazebo 3D view is all grey, with no ground and no drone**
 
-这是 VMware 3D 驱动跑 Gazebo 默认渲染引擎 ogre2 时的问题：只画得出背景色，
-画不出任何物体。实测对比如下：
+This happens when the VMware 3D driver runs Gazebo's default render engine, ogre2: it draws
+only the background colour and no objects at all. Measured comparison:
 
-| 渲染方式 | 结果 | 界面 CPU 占用 |
+| Rendering | Result | GUI CPU usage |
 |---|---|---|
-| ogre2 + VMware 硬件加速 | 全灰 | — |
-| ogre2 + 软件渲染（`LIBGL_ALWAYS_SOFTWARE=1`） | 正常 | 约 145% |
-| ogre1 + 硬件加速 | 正常 | 约 10% |
+| ogre2 + VMware hardware acceleration | All grey | — |
+| ogre2 + software rendering (`LIBGL_ALWAYS_SOFTWARE=1`) | Normal | About 145% |
+| ogre1 + hardware acceleration | Normal | About 10% |
 
-因此 `sim.sh` 默认设置 `PX4_GZ_SIM_RENDER_ENGINE=ogre`。换到有独立显卡的机器
-后，可以用 `PX4_GZ_SIM_RENDER_ENGINE=ogre2 ./scripts/sim.sh` 改回 ogre2。
-M2 阶段加入相机传感器时，需要再验证 ogre1 下相机图像是否正常。
+So `sim.sh` sets `PX4_GZ_SIM_RENDER_ENGINE=ogre` by default. On a machine with a discrete
+graphics card, you can switch back to ogre2 with
+`PX4_GZ_SIM_RENDER_ENGINE=ogre2 ./scripts/sim.sh`.
+When the camera sensor is added in M2, it still has to be checked that the camera images
+are correct under ogre1.
 
-**Gazebo 窗口黑屏、崩溃，或报 OpenGL / ogre2 错误**
+**The Gazebo window is black, crashes, or reports OpenGL / ogre2 errors**
 
-1. 运行 `glxinfo -B`，确认 OpenGL 版本在 3.3 以上，并且渲染器不是 `llvmpipe`。
-2. 检查 `~/.profile` 里是否还有 `SVGA_VGPU10=0`。PX4 的安装脚本在 VMware 中
-   会加上这一行，它会把 OpenGL 降到 2.1。`02_px4.sh` 会自动删掉它，删除后
-   需要重新登录才生效。
-3. 确认 VMware 的“加速 3D 图形”已经打开。
-4. 实在不行，登录界面右下角选择 “Ubuntu on Xorg” 再试。
+1. Run `glxinfo -B` and check that the OpenGL version is 3.3 or later and the renderer is
+   not `llvmpipe`.
+2. Check whether `~/.profile` still has `SVGA_VGPU10=0`. PX4's install script adds this line
+   in VMware, and it lowers OpenGL to 2.1. `02_px4.sh` removes it automatically; after it is
+   removed you need to log in again for the change to take effect.
+3. Check that VMware's "Accelerate 3D Graphics" is on.
+4. If nothing else works, choose "Ubuntu on Xorg" at the bottom right of the login screen
+   and try again.
 
-**`ros2 topic list` 里看不到 `/fmu/...` 话题**
+**No `/fmu/...` topics in `ros2 topic list`**
 
-- 确认 Agent 正在运行，端口为 8888。
-- 确认当前终端已经加载了 `env.sh`：`echo $WUKONG_ROOT` 有输出。
-- 确认 `px4_msgs` 的分支与 PX4 版本对应（见第 1 节）。两边对不上时，需要运行
-  PX4 的消息转换节点，见 PX4 文档 *ROS 2 Message Translation Node*。
+- Check that the Agent is running, on port 8888.
+- Check that the current terminal has loaded `env.sh`: `echo $WUKONG_ROOT` prints something.
+- Check that the `px4_msgs` branch matches the PX4 version (see section 1). If they do not
+  match, you need to run PX4's message translation node; see *ROS 2 Message Translation
+  Node* in the PX4 documentation.
 
-**colcon 编译 Python 包时报 setuptools 相关的警告或错误**
+**setuptools warnings or errors when colcon builds Python packages**
 
-PX4 的安装脚本会用 pip 往 `~/.local` 安装一批 Python 包，其中可能包括较新的
-setuptools，与 ROS 2 用 apt 安装的版本冲突。可以用
-`pip list --user | grep -i setuptools` 检查；必要时执行
-`pip uninstall --break-system-packages setuptools`，删掉用户目录里的那份。
+PX4's install script uses pip to install a set of Python packages into `~/.local`, which may
+include a newer setuptools that conflicts with the version ROS 2 installed with apt. Check
+with `pip list --user | grep -i setuptools`; if needed, run
+`pip uninstall --break-system-packages setuptools` to remove the copy in the user directory.
 
-**PX4 报 `gz_bridge: Task already running` 或 `failed to start and spawn model`**
+**PX4 reports `gz_bridge: Task already running` or `failed to start and spawn model`**
 
-上一次仿真的 Gazebo 服务器还在运行。`pgrep -af '^gz sim'` 查看，用
-`pkill -f '^gz sim'` 结束后再启动。
+The Gazebo server of the previous simulation is still running. Look for it with
+`pgrep -af '^gz sim'`, end it with `pkill -f '^gz sim'`, then start again.
 
-**`run_task` 报 “no vehicle position from PX4”，但 PX4 话题都在**
+**`run_task` reports "no vehicle position from PX4", but the PX4 topics are all there**
 
-PX4 的位置估计没有接受 GPS：航向没有对准，因为磁场被判为“受到干扰”。用
-`./scripts/px4cmd.sh listener estimator_status_flags` 检查，`cs_yaw_align` 为
-False、`cs_mag_field_disturbed` 为 True 就是这个问题。
+PX4's position estimate has not accepted GPS: the heading has not been aligned, because the
+magnetic field is judged "disturbed". Check with
+`./scripts/px4cmd.sh listener estimator_status_flags`: if `cs_yaw_align` is
+False and `cs_mag_field_disturbed` is True, this is the problem.
 
-原因是 PX4 会在飞行中学习磁力计偏置，并在上锁时保存。在同一个 PX4 上仿真飞行
-几十次后，偏置漂到了 0.25 高斯，约为地磁场的一半，修正后的磁场强度明显偏小。
-`sim.sh` 现在每次启动时把 `CAL_MAG0_*OFF` 清零，并关闭 `SENS_MAG_AUTOCAL`。
-这只用于仿真，真机必须使用真实的磁力计校准。
+The cause is that PX4 learns the magnetometer bias in flight and saves it on disarm. After a
+few dozen simulated flights on the same PX4, the bias had drifted to 0.25 gauss, about half
+of the Earth's field, so the corrected field strength was clearly too small. `sim.sh` now
+zeroes `CAL_MAG0_*OFF` at every startup and turns off `SENS_MAG_AUTOCAL`.
+This is for simulation only; a real drone must use a real magnetometer calibration.
 
-**解锁被拒，PX4 报 `Preflight Fail: Battery unhealthy`**
+**Arming refused, PX4 reports `Preflight Fail: Battery unhealthy`**
 
-这是 PX4 SITL 的问题，出现过两次，都在带深度相机的仿真运行约 10 分钟、飞过几次
-之后。现象是 PX4 里所有按定时器运行的模块同时停止，模拟电池和 `load_mon` 都不再
-发布消息；由数据驱动的模块（传感器、位置估计）照常运行。电池状态超过 5 秒没有
-更新，PX4 就判定电池故障，拒绝解锁。
+This is a PX4 SITL problem. It has happened twice, both times after the simulation with the
+depth camera had been running for about 10 minutes and had flown a few times. All of PX4's
+timer-driven modules stop at the same time, and neither the simulated battery nor `load_mon`
+publishes any more; data-driven modules (sensors, position estimate) keep running. When the
+battery status has not been updated for more than 5 seconds, PX4 decides the battery has
+failed and refuses to arm.
 
-用 `./scripts/px4cmd.sh uorb top -1 battery_status cpuload` 检查：两者的
-RATE 都是 0，就是这个问题。重启仿真即可。
+Check with `./scripts/px4cmd.sh uorb top -1 battery_status cpuload`: if the RATE of both is
+0, this is the problem. Restarting the simulation fixes it.
 
-还没有找到触发条件：空转超过 10 分钟、连续飞 4 次都没有复现。要查清原因，需要
-用 gdb 附加到 PX4 进程，而这台虚拟机限制了 ptrace，必须用 sudo。
-`scripts/eval_m2.sh` 每个场景都重新启动仿真，不受影响。
+The trigger has not been found: idling for more than 10 minutes and flying 4 times in a row
+both failed to reproduce it. Finding the cause needs gdb attached to the PX4 process, and
+this virtual machine restricts ptrace, so it needs sudo.
+`scripts/eval_m2.sh` restarts the simulation for each scenario, so it is not affected.
 
-**任务中途报 `-> land (lost vehicle state)`，但 PX4 一切正常**
+**The task reports `-> land (lost vehicle state)` partway through, but PX4 is fine**
 
-`run_task` 超过 0.5 秒收不到 PX4 的状态或位置消息，就认为失去了联系。M3 中出现过
-一次：PX4 的日志显示飞机一直在 offboard 模式下正常悬停，是 `run_task` 这一侧暂时
-没有收到消息，原因还没查清。现在的处理：
+If `run_task` receives no status or position message from PX4 for more than 0.5 seconds, it
+considers the contact lost. This happened once in M3: PX4's log shows the aircraft hovering
+normally in offboard mode the whole time; it was the `run_task` side that briefly received
+no messages, and the cause has not been found yet. Current handling:
 
-- 中断不到 1 秒：保持最后的设定点，恢复后继续飞。
-- 超过 1 秒：请 PX4 原地降落，并持续重发降落指令，直到重新收到消息、确认已经落地
-  上锁；60 秒仍无消息就结束任务，由 PX4 的失效保护处置。报告里写明飞行没有完成，
-  没拍到的段标为“未检查”。
-- 日志里的 `no fresh vehicle state: status ... position ... old` 记录了哪种消息停了
-  多久，再出现时用它查原因。
+- An interruption of under 1 second: hold the last setpoint and continue the flight once
+  messages are back.
+- Over 1 second: ask PX4 to land in place, and keep resending the land command until
+  messages arrive again and landing and disarm are confirmed; if there are still no messages
+  after 60 seconds, end the task and leave it to PX4's failsafe. The report states that the
+  flight was not completed, and the sections not photographed are marked "not inspected".
+- The log line `no fresh vehicle state: status ... position ... old` records which messages
+  stopped and for how long; if this happens again, use it to find the cause.
 
-**磁盘被 PX4 日志写满**
+**The disk filled up with PX4 logs**
 
-PX4 SITL 的启动脚本默认设置 `SDLOG_MODE=1`，意思是从启动开始记录日志，直到
-第一次上锁。仿真启动后如果一直不起飞，日志就会一直写下去，速度约 1 GB/小时。
-仿真曾经空转两天，写出了一个 44 GB 的 `.ulg` 文件。
+PX4 SITL's startup script sets `SDLOG_MODE=1` by default, which means logging from startup
+until the first arm. If the simulation is started and never takes off, the log keeps
+growing, at about 1 GB per hour. The simulation once idled for two days and wrote a 44 GB
+`.ulg` file.
 
-现在 `sim.sh` 在 PX4 启动后把 `SDLOG_MODE` 改为 0，并重启 logger，只在解锁期间
-记录日志，每次飞行约 10 MB。日志在
-`$PX4_DIR/build/px4_sitl_default/rootfs/log/`，超过 5 GB 时 `sim.sh` 启动时会提醒。
-可以随时整个删除。
+Now `sim.sh` changes `SDLOG_MODE` to 0 after PX4 starts and restarts the logger, so it logs
+only while armed, about 10 MB per flight. The logs are in
+`$PX4_DIR/build/px4_sitl_default/rootfs/log/`; when they exceed 5 GB, `sim.sh` warns at
+startup. They can be deleted entirely at any time.
 
-不用仿真时记得关掉，`pgrep -af 'px4|gz sim'` 可以检查是否还有残留进程。
+Remember to shut the simulation down when you are not using it; `pgrep -af 'px4|gz sim'`
+checks for leftover processes.
 
-**在没有终端的环境里运行 PX4（脚本、CI）**
+**Running PX4 without a terminal (scripts, CI)**
 
-`make px4_sitl` 会启动交互式的 `pxh>` shell。没有终端时，它会在 EOF 上空转，
-日志可以在几分钟内涨到几百 MB。`sim.sh` 检测到没有终端时，会自动改用
-`px4 -d`（daemon 模式）。
+`make px4_sitl` starts the interactive `pxh>` shell. Without a terminal it spins on EOF, and
+the log can grow to several hundred MB within a few minutes. When `sim.sh` detects that there
+is no terminal, it automatically uses `px4 -d` (daemon mode) instead.
 
 **QGroundControl**
 
-M0 阶段用 ROS 2 节点控制无人机，暂时用不到 QGroundControl。需要时建议装在
-Mac 宿主机上，再通过 UDP 连到虚拟机里的 PX4 SITL。
+In M0 the drone is controlled by ROS 2 nodes, so QGroundControl is not needed for now. When
+it is needed, it is best installed on the Mac host and connected over UDP to the PX4 SITL
+in the virtual machine.

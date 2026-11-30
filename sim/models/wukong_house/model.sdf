@@ -115,8 +115,7 @@
         </material>
       </visual>
 
-      <!-- Leaf debris in the SOUTH gutter, sticking out above the lip -->
-      <!-- 南侧水槽里的落叶，高出外沿，从侧面能看到 -->
+      <!-- Leaf debris in the SOUTH gutter, sticking out above the lip so it shows from the side -->
       <visual name="debris_1">
         <pose>-3.6 -4.55 2.70 0 0 0.3</pose>
         <geometry><box><size>0.9 0.14 0.18</size></box></geometry>

@@ -1,409 +1,547 @@
-# Wukong 整体计划 (Project Plan)
+# Wukong Project Plan
 
-本文档规划 Wukong 项目的整体路线。它是一份会持续修订的工作文档，每完成一个
-阶段后回来更新。
+This document plans the overall roadmap of the Wukong project. It is a working document
+that is revised continuously: come back and update it after each stage is finished.
 
-## 1. 目标
+## 1. Goals
 
-**长期目标**：一个可以用自然语言下达任务的无人机自主工作平台，同一套软件能
-适配不同的生活和工作场景。
+**Long-term goal**: an autonomous drone work platform that takes tasks in natural
+language. The same software can adapt to different scenarios in daily life and work.
 
-**第一个场景**：检查房屋的屋檐水槽（gutter）。用户说一句话，无人机起飞、找到
-房屋、沿屋檐逐段检查、判断哪里需要清理、把照片交给用户，然后返航降落。
+**First scenario**: inspect the eave gutters of a house. The user says one sentence. The
+drone takes off, finds the house, inspects the eaves section by section, decides where
+cleaning is needed, gives the photos to the user, then returns home and lands.
 
-**房屋检查的目标**：水槽只是第一个用例。用户要求检查的、从房屋外面用眼睛能
-分辨的任何东西，都应该能检查：屋顶的烟囱、墙上的窗户、大门、连接前后门的
-平台（deck）、台阶等等。见 M5。
+**House inspection goal**: the gutter is only the first use case. Anything the user asks
+to check that the eye can make out from outside the house should be checkable: the
+chimney on the roof, the windows on the walls, the front door, the deck that connects the
+front and back doors, the steps, and so on. See M5.
 
-**个人目标**：以这个场景为牵引，系统地积累机器人软件的基础能力，包括感知、
-定位、规划、安全，以及机载实时系统与大模型之间的分工。
+**Personal goal**: use this scenario as the driver to build up the basic capabilities of
+robot software systematically, including perception, localization, planning, safety, and
+the division of work between the onboard real-time system and large models.
 
-## 2. 范围
+**Reusable knowledge** (from 2026-11-30): the project's product is not only code for one
+drone and one task, but also the experience gained, written so that other robot projects
+can reuse it. Robots need accumulated skills on the chain from vision to recognition to
+action, much as people do; telling at a glance which part of a wall belongs to which
+townhouse is such a skill. Each development problem worth learning from becomes an
+**episode**. What stays true once its special conditions are removed is distilled into a
+**skill**: a document AI agents can read, with evaluation cases and a stated level of
+evidence. For example, a lawn robot that must find townhouse boundaries should be able to
+start from ours. This runs alongside the milestones and does not hold them up; how many
+skills come out of it is secondary. The knowledge base is in `knowledge/`; the rules are
+in [KNOWLEDGE.md](KNOWLEDGE.md).
 
-第一个场景要做的：
+## 2. Scope
 
-- 自然语言指令到任务步骤的转换
-- 房屋、屋檐、水槽的视觉识别
-- 沿屋檐的自主飞行与拍摄
-- 水槽状况的图像判断与结果汇报
-- 自动返航、降落，以及异常情况下的安全处置
+What the first scenario does:
 
-第一个场景不做的：
+- Turn a natural-language instruction into task steps
+- Visual recognition of the house, the eaves and the gutters
+- Autonomous flight and photography along the eaves
+- Image-based judgement of gutter condition, and reporting the result
+- Automatic return home and landing, and safe handling of abnormal situations
 
-- 对任意陌生房屋的可靠全自主（真机阶段先限定在已知房屋）
-- 贴近障碍物的近距离飞行（保持在屋檐上方和外侧，用高分辨率相机拍摄）
-- 任何接触或操作物体的动作
-- 超视距飞行
+What the first scenario does not do:
 
-## 3. 设计原则
+- Reliable full autonomy on any unfamiliar house (the real-drone stage is first limited
+  to a known house)
+- Close-range flight near obstacles (stay above and outside the eaves, and photograph
+  with a high-resolution camera)
+- Any action that touches or manipulates objects
+- Flight beyond visual line of sight
 
-1. **仿真优先**：每个功能先在仿真中跑通，再考虑真机。
-2. **安全靠几何，不靠识别**：避障依赖深度测量，不依赖"认出"障碍物是什么，
-   并且在断网时也必须有效。
-3. **大模型不阻塞**：语言理解和图像判断不进入任何实时环路。云端变慢或失联时，
-   无人机悬停或返航。
-4. **先闭环，再变强**：先用最简单的实现打通整条链路，再逐个环节替换成更好的
-   实现。
-5. **默认保护隐私**：真实的坐标、飞行日志、影像和密钥不进入仓库。
+## 3. Design principles
 
-## 4. 系统架构
+1. **Simulation first**: every feature runs in simulation first, before the real drone is
+   considered.
+2. **Safety from geometry, not from recognition**: obstacle avoidance relies on depth
+   measurement, not on "recognising" what an obstacle is, and it must also work when the
+   network is down.
+3. **Large models never block**: language understanding and image judgement do not enter
+   any real-time loop. When the cloud slows down or is unreachable, the drone hovers or
+   returns home.
+4. **Close the loop first, then make it stronger**: first connect the whole chain with the
+   simplest implementation, then replace each link with a better implementation, one at a
+   time.
+5. **Privacy by default**: real coordinates, flight logs, images and keys do not go into
+   the repository.
+
+## 4. System architecture
 
 ```
-用户的一句话
+One sentence from the user
      │
      ▼
-任务规划（大模型，云端）      把指令拆成技能调用序列
+Task planning (large model, cloud)       breaks the instruction into a sequence of skill calls
      │
      ▼
-任务管理（ROS 2，机载）       状态机、进度、电量、异常处置
+Task management (ROS 2, onboard)         state machine, progress, battery, handling of abnormal events
      │
-     ├── 感知（ROS 2，机载）  房屋与屋檐识别、深度测距、视觉定位
-     ├── 规划（ROS 2，机载）  沿屋檐的航线、避障
-     └── 图像判断（大模型）   每段水槽是否需要清理（异步，不阻塞飞行）
+     ├── Perception (ROS 2, onboard)     house and eave recognition, depth ranging, visual localization
+     ├── Planning (ROS 2, onboard)       route along the eaves, obstacle avoidance
+     └── Image judgement (large model)   does each gutter section need cleaning (asynchronous, does not block flight)
      │
      ▼
-飞行控制（PX4）               位置与姿态控制、失效保护、返航
+Flight control (PX4)                     position and attitude control, failsafe, return home
 ```
 
-各层的时间尺度：
+Time scales of the layers:
 
-| 层 | 频率 | 位置 |
+| Layer | Rate | Where |
 |---|---|---|
-| 姿态与电机控制 | 几百 Hz 以上 | PX4 飞控 |
-| 避障、定位、屋檐跟踪 | 10–50 Hz | 机载电脑 |
-| 语义决策 | 约 1 Hz 或更低 | 机载或云端 |
-| 指令解析、照片判断 | 一次性或异步 | 云端 |
+| Attitude and motor control | several hundred Hz and above | PX4 flight controller |
+| Obstacle avoidance, localization, eave tracking | 10–50 Hz | Onboard computer |
+| Semantic decisions | about 1 Hz or lower | Onboard or cloud |
+| Instruction parsing, photo judgement | One-off or asynchronous | Cloud |
 
-## 5. 技术选型
+## 5. Technology choices
 
-| 项 | 选择 | 说明 |
+| Item | Choice | Notes |
 |---|---|---|
-| 飞控 | PX4 | 与 ROS 2 集成最紧，BSD 许可 |
-| 中间件 | ROS 2 | 版本在 M0 阶段按 PX4 文档的推荐确定 |
-| 仿真 | Gazebo | 使用 PX4 自带的 X500 四旋翼模型 |
-| 开发环境 | Ubuntu（ARM64 虚拟机） | 在 MacBook Air M2（24GB）上用 VMware Fusion 运行，与日后的机载电脑同为 ARM64 架构 |
-| 许可证 | Apache-2.0 | 与 ROS 2（Apache-2.0）和 PX4（BSD-3）兼容，带专利授权条款 |
-| 大模型 | 云端 API | 先用现成的视觉语言模型，后期评估机载小模型 |
-| 真机（M6 起） | Holybro X500 v2 + 机载电脑 + 深度相机 | 具体型号在 M6 阶段确定 |
+| Flight controller | PX4 | Tightest integration with ROS 2, BSD license |
+| Middleware | ROS 2 | Version chosen in M0, following the recommendation in the PX4 documentation |
+| Simulation | Gazebo | Uses the X500 quadrotor model that comes with PX4 |
+| Development environment | Ubuntu (ARM64 virtual machine) | Runs in VMware Fusion on a MacBook Air M2 (24GB); the same ARM64 architecture as the later onboard computer |
+| License | Apache-2.0 | Compatible with ROS 2 (Apache-2.0) and PX4 (BSD-3), includes a patent grant clause |
+| Large model | Cloud API | Use an existing vision-language model first; evaluate small onboard models later |
+| Real drone (from M6) | Holybro X500 v2 + onboard computer + depth camera | Exact models decided in M6 |
 
-## 6. 里程碑
+## 6. Milestones
 
-每个阶段都有明确的完成标准，达到后才进入下一阶段。
+Each stage has clear completion criteria. Only when they are met does the next stage
+start.
 
-### M0 开发环境
+### M0 Development environment
 
-- [x] 搭好 Ubuntu 开发环境（步骤见 [DEV_SETUP.md](DEV_SETUP.md)）
-- [x] PX4 仿真、Gazebo、ROS 2 三者连通
-- [x] 用 ROS 2 节点让仿真无人机起飞、飞到指定点、降落（`wukong_flight` 包的
-  `fly_mission` 节点）
-- [x] 确定仓库的目录结构和代码规范（见 [CONVENTIONS.md](CONVENTIONS.md)）
+- [x] Set up the Ubuntu development environment (steps in [DEV_SETUP.md](DEV_SETUP.md))
+- [x] Connect PX4 simulation, Gazebo and ROS 2
+- [x] Use a ROS 2 node to make the simulated drone take off, fly to a given point and land
+  (the `fly_mission` node of the `wukong_flight` package)
+- [x] Settle the repository's directory layout and coding conventions (see
+  [CONVENTIONS.md](CONVENTIONS.md))
 
-**完成标准**：一条命令启动仿真，一个 ROS 2 节点能控制无人机完成起降。
+**Completion criteria**: one command starts the simulation, and one ROS 2 node can make
+the drone take off and land.
 
-### M1 最小闭环（仿真）
+### M1 Minimal closed loop (simulation)
 
-- [x] 输入一句自然语言，大模型把它转换成技能调用序列（`wukong_mission` 的
-  `run_task`）
-- [x] 技能库的第一版：起飞、飞到某点（可指定朝向）、悬停、拍照、返航、降落，
-  以及飞行前的几何检查（`wukong_flight`）
-- [x] 无人机飞到房屋旁拍照（仿真房屋世界、相机桥接），照片交给视觉语言模型判断
-- [x] 返回一段文字结论（`report.md`）
+- [x] Input one natural-language sentence, and the large model turns it into a sequence of
+  skill calls (`run_task` in `wukong_mission`)
+- [x] First version of the skill library: take off, fly to a point (a heading can be
+  given), hover, take a photo, return home, land, and the pre-flight geometry check
+  (`wukong_flight`)
+- [x] The drone flies next to the house and takes photos (simulated house world, camera
+  bridge), and the photos go to a vision-language model for judgement
+- [x] Return a text conclusion (`report.md`)
 
-**完成标准**：在仿真中，从一句话到返航降落全程无人工干预，并得到判断结果。
-**已完成（2026-11-20）**：“检查水槽”和“检查屋顶”两条指令在仿真中全程无人工
-干预，报告正确指出南侧水槽有落叶。
+**Completion criteria**: in simulation, from one sentence to return home and landing with
+no human intervention, and a judgement result is obtained.
+**Done (2026-11-20)**: the two instructions "inspect the gutters" and "inspect the roof"
+ran in simulation from start to end with no human intervention, and the report correctly
+pointed out leaves in the south gutter.
 
-### M2 完整场景（仿真）
+### M2 Full scenario (simulation)
 
-- [x] 在 Gazebo 中搭建带屋檐水槽的房屋：场景文件描述房屋和每段水槽的状态
-  （干净、落叶、堵塞），生成仿真世界、真值和粗略地图（`sim/scenario.py`）
-- [x] 识别房屋并提取屋檐线：环绕扫描深度图，拟合房屋轮廓和屋檐（`wukong_perception`）
-- [x] 沿屋檐飞行，逐段拍摄：扫描后在飞行中规划视点，仍须通过飞行前检查
-- [x] 汇总成报告：哪几段需要清理，附对应照片（每段裁剪后单独判断）
+- [x] Build houses with eave gutters in Gazebo: a scenario file describes the house and the
+  state of each gutter section (clean, leaves, blocked), and from it the simulation world,
+  the ground truth and a rough map are generated (`sim/scenario.py`)
+- [x] Recognise the house and extract the eave lines: scan depth images while circling,
+  and fit the house outline and the eaves (`wukong_perception`)
+- [x] Fly along the eaves and photograph them section by section: after the scan,
+  viewpoints are planned in flight, and they must still pass the pre-flight check
+- [x] Compile a report: which sections need cleaning, with the matching photos (each
+  section is cropped and judged on its own)
 
-**完成标准**：对仿真中不同的房屋和水槽状态，报告结果与实际设置一致。
+**Completion criteria**: for different houses and gutter states in simulation, the report
+matches the actual setup.
 
-**已完成（2026-11-20）**：`scripts/eval_m2.sh` 在 3 个场景（正南北朝向、转 30 度的
-长房屋、全部干净）上全部通过，`sim/evaluate.py` 按杂物的真实位置逐段打分。
-无人机自己分段，边界与场景的分段不完全对齐，所以杂物只在边界 0.3 米以内时，
-两种答案都算对。
+**Done (2026-11-20)**: `scripts/eval_m2.sh` passes on all 3 scenarios (aligned north-south,
+a long house rotated 30 degrees, all clean). `sim/evaluate.py` scores each section by the
+true position of the debris. The drone splits the eaves into sections itself, and its
+boundaries do not fully align with the scenario's sections, so when debris is within
+0.3 m of a boundary, both answers count as correct.
 
-遗留问题：PX4 SITL 偶尔出现定时任务全部停止，表现为解锁时报电池故障，原因未查明，
-见 [DEV_SETUP.md](DEV_SETUP.md) 常见问题。
+Open issue: PX4 SITL occasionally has all its scheduled tasks stop, which shows up as a
+battery failure reported at arming. The cause is not known. See the common problems in
+[DEV_SETUP.md](DEV_SETUP.md).
 
-2026-11-25 起，M2 的三个场景改走 M3 的流程（见 M3 的同日记录），起飞前排好整圈扫描
-航线的 M2 流程不再使用。
+From 2026-11-25, the three M2 scenarios use the M3 flow instead (see the M3 entry of the
+same day). The M2 flow, which lays out the whole-circle scan route before takeoff, is no
+longer used.
 
-### M3 复杂房屋（仿真）
+### M3 Complex houses (simulation)
 
-北美常见的房屋比 M2 的单层长方形房屋复杂得多：独立屋通常地上两层，每层都可能有
-若干段水槽，还有车库、门廊等较低的屋顶；联排房屋两户到六户甚至更多连成一排，
-共用山墙，只能检查其中一户的范围，而端户的水槽可能有三面。
+Common North American houses are much more complex than the single-storey rectangular
+house of M2. A detached house usually has two storeys above ground, each storey may have
+several gutter sections, and there are lower roofs such as garages and porches. A
+townhouse row joins two to six or even more units in a line, with shared gable walls;
+only the extent of one unit may be inspected, and an end unit may have gutters on three
+sides.
 
-- [x] 在场景生成器中加入两层独立屋（含较低的车库、门廊屋顶）和多户联排
-  （`sim/buildings.py`，屋顶用网格文件）
-- [x] 找出离起飞点最近的房屋：先在起飞点上方环视扫描，取最近的建筑
-- [x] 从点云中识别多个高度的屋面和屋檐（高度图，`wukong_perception/heightmap.py`）
-- [x] 分层扫描：逐站规划，先高圈后低圈；没看到的建筑部分按允许的最高建筑高度禁飞
-- [x] 联排中只检查目标那一户：Claude 看一张画了刻度尺的正面照片，判断房屋类型、
-  户数和目标户的分界（`classify.py`），判断失败或读不出户界时不检查（把握不大时
-  照样检查，报告里注明，2026-11-27）；拍水槽时在近照里再核对
-  两户的分界，只判断目标户一侧。真机阶段由用户确认一次，写入本地场地配置
-  （尚未实现确认流程）
-- [x] 报告按楼层和方向列出各段水槽
+- [x] Add two-storey detached houses (with lower garage and porch roofs) and multi-unit
+  townhouse rows to the scenario generator (`sim/buildings.py`, roofs are mesh files)
+- [x] Find the house nearest the takeoff point: first do a look-around scan above the
+  takeoff point, and take the nearest building
+- [x] Recognise roof surfaces and eaves at several heights from the point cloud (height
+  map, `wukong_perception/heightmap.py`)
+- [x] Layered scanning: plan station by station, high ring first, then low ring; the parts
+  of the building not yet seen are a no-fly zone up to the highest allowed building height
+- [x] In a townhouse row, inspect only the target unit: Claude looks at a front photo with
+  a scale ruler drawn on it and judges the house type, the number of units and the
+  boundaries of the target unit (`classify.py`). If the judgement fails or the unit
+  boundaries cannot be read, it does not inspect (with low confidence it still inspects
+  and notes this in the report, 2026-11-27). When it photographs the gutter, it checks
+  the boundary between the two units again in the close-up photo, and judges only the
+  target unit's side. In the real-drone stage the user confirms once, and the answer is
+  written into the local site configuration (the confirmation flow is not implemented
+  yet)
+- [x] The report lists each gutter section by storey and direction
 
-**完成标准**：在单层、两层、联排中间户和联排端户的仿真场景中，无人机只检查目标
-房屋，不漏掉它的任何一段水槽（包括端户侧面和较低的屋顶），报告结果与实际设置一致。
+**Completion criteria**: in simulation scenarios of a single-storey house, a two-storey
+house, a townhouse middle unit and a townhouse end unit, the drone inspects only the target
+house, misses none of its gutter sections (including the end unit's side and the lower
+roofs), and the report matches the actual setup.
 
-**状态（2026-11-24）**：达到完成标准。六个场景（单层 `basic`、`clean`、`rotated`，
-`two_storey`，`row_middle`，`row_end`）按 2026-11-23 的验收标准在同一次评估中全部
-通过，都按真实位姿核对（`log/eval_m2/20261124-115831`）。结果还不完全稳定：同一天
-另一次 `two_storey` 因扫描漂移失败（见遗留问题第一条）。
+**Status (2026-11-24)**: completion criteria met. Six scenarios (single-storey `basic`,
+`clean`, `rotated`, `two_storey`, `row_middle`, `row_end`) all passed in the same
+evaluation under the 2026-11-23 acceptance criteria, all checked against the true pose
+(`log/eval_m2/20261124-115831`). The results are not fully stable yet: on the same day,
+another `two_storey` run failed because of scan drift (see the first open issue).
 
-**第一次验收（2026-11-21）**：Gazebo 中由 Claude 判断房屋类型和照片，`two_storey`
-24/24、`row_end` 11/11、`row_middle` 8/8，均无漏拍。（这是当时评分器的结果；按
-2026-11-23 的标准，中间户越进邻居家 2.3–2.9 米，两层独立屋有两处约 0.8 米漏拍，
-都不通过。）
+**First acceptance (2026-11-21)**: in Gazebo, with Claude judging the house type and the
+photos: `two_storey` 24/24, `row_end` 11/11, `row_middle` 8/8, none with gaps. (This was
+the result of the scorer at that time. Under the 2026-11-23 criteria, the middle unit
+reached 2.3–2.9 m into the neighbour's unit, and the two-storey detached house had two
+gaps of about 0.8 m; neither passes.)
 
-**复查（2026-11-22）**：去掉联排场景地图里残留的“这是联排”提示后复测，发现并修复了
-几个问题：
-- 拍照阶段规划航线时把没看到的空间当成了空地，绕过联排两端时贴着墙飞；
-  现在没看到的空间同样是障碍，航线从屋顶上方越过。离线检查（`sim/mission_check.py`）
-  新增了航线与真实房屋网格的距离检查（不小于 1 米）。
-- 飞行中规划用飞机的实际位置，检查用目标点，航线贴着余量时会被否决；现在都用目标点。
-- 短暂收不到 PX4 消息时，状态机把默认值当成了“已落地”而提前结束；现在中断 1 秒内
-  保持，超过 1 秒原地降落并持续重发降落指令，直到确认落地。
-- 评估（`sim/evaluate.py`）现在还要求每条目标水槽至少 80% 被拍到、飞行完整结束；
-  没拍到的段在报告里标为“未检查”。
+**Re-check (2026-11-22)**: after removing a leftover "this is a townhouse row" hint from the
+townhouse scenario maps and testing again, several problems were found and fixed:
+- When planning the route for the photo stage, unseen space was treated as free space, so
+  going around the two ends of the row flew right along the walls. Now unseen space is
+  also an obstacle, and the route goes over the roof. The offline check
+  (`sim/mission_check.py`) gained a check of the distance between the route and the true
+  house mesh (no less than 1 m).
+- In-flight planning used the drone's actual position while the check used the target
+  point, so a route close to the margin was rejected. Now both use the target point.
+- When PX4 messages briefly stopped arriving, the state machine took the default values as
+  "landed" and ended early. Now it holds through an interruption of up to 1 second; after
+  more than 1 second it lands in place and keeps resending the land command until landing
+  is confirmed.
+- The evaluation (`sim/evaluate.py`) now also requires that at least 80% of each target
+  gutter is photographed and that the flight ends completely. Sections not photographed
+  are marked "not inspected" in the report.
 
-用新标准复测：两个联排场景都完整飞完、全部覆盖、没有贴墙，`row_middle` 5/6、
-`row_end` 12/13，错的两段见下面前两条遗留问题。
+Retest under the new criteria: both townhouse scenarios flew to the end, covered
+everything and did not fly along the walls; `row_middle` 5/6, `row_end` 12/13. The two
+wrong sections are explained by the first two open issues below.
 
-**复查（2026-11-23，代码评审）**：评审指出三个问题，都已修复：
-- 降落阶段会抢回控制权：PX4 进入降落模式后被遥控或失效保护切走，节点仍每秒重发
-  降落指令，没有尽头。现在 PX4 进入降落模式之前，只在飞机仍处于 offboard 时请求
-  降落（同时保持设定点）；之后只观察。任何时候模式被切走都立即停止发指令；10 秒内
-  没进入降落模式也放弃，交给 PX4 的失效保护。单元测试和 SITL 中降落途中切到 Hold
-  验证过。
-- 户界不确定时仍检查联排：房屋类型判断失败、把握不大、读不出户界，或读出的那一户
-  不是中线所在的那一户时，现在不检查，直接返航并写明原因。共用墙外多拍 1.5 米，
-  先问 Claude 照片里两户的分界在哪，只判断目标户一侧；看不到分界时只判断读数范围
-  以内的部分；一张照片里看到的分界也约束同一条水槽的其他照片。户界改为按每条屋檐
-  自己的方向投影到背面（沿外接矩形长轴投影时，背面偏了 1.8 米）。
-- 评分器放行越界和漏拍：`sim/evaluate.py` 现在分三项验收：每段判断正确；目标水槽
-  没有超过 0.5 米的一段没拍到；别人家的水槽最多带进 0.5 米。`eval_m2.sh` 同时记录
-  真实位姿（`sim/truth_pose.py`），按照片判断区域里实际看到的水槽打分，不再按报告
-  声明的范围。报告也改为写实际判断的那一段；段不在画面里时报“未检查”，不再用
-  整张照片代替。
+**Re-check (2026-11-23, code review)**: the review pointed out three problems, all fixed:
+- The landing stage would take control back: after PX4 entered land mode and was then
+  switched away by RC or by a failsafe, the node still resent the land command every
+  second, with no end. Now, before PX4 enters land mode, the node requests landing only
+  while the drone is still in offboard (and keeps sending the setpoint); after that it only
+  observes. Whenever the mode is switched away, it stops sending commands at once; if land
+  mode is not entered within 10 seconds it also gives up and leaves it to the PX4
+  failsafe. Verified by unit tests and by switching to Hold during landing in SITL.
+- Townhouse rows were inspected even when the unit boundaries were uncertain. Now, when the
+  house type judgement fails, the confidence is low, the unit boundaries cannot be read, or
+  the unit read is not the one the centre line falls in, it does not inspect: it returns
+  home directly and writes down the reason. It photographs an extra 1.5 m past a party
+  wall, first asks Claude where the boundary between the two units is in the photo, and
+  judges only the target unit's side. When the boundary cannot be seen, it judges only the
+  part within the range that was read. A boundary seen in one photo also constrains the
+  other photos of the same gutter. Unit boundaries are now projected to the back along each
+  eave's own direction (when projected along the long axis of the bounding rectangle, the
+  back was off by 1.8 m).
+- The scorer let overreach and gaps pass. `sim/evaluate.py` now has three acceptance
+  items: every section is judged correctly; no stretch of a target gutter longer than
+  0.5 m is left unphotographed; at most 0.5 m of a neighbour's gutter is brought in.
+  `eval_m2.sh` also records the true pose (`sim/truth_pose.py`), and scoring is based on
+  the gutter actually visible in the judged area of each photo, no longer on the range the
+  report claims. The report also now states the section that was actually judged; when the
+  section is not in the frame it reports "not inspected", instead of using the whole photo.
 
-按新标准在 Gazebo 中复测（都按真实位姿核对）：`row_middle` 6/6、`row_end` 12/12，
-都没有越界和漏拍；`two_storey` 25/25 判断正确，但车库南侧水槽有 1.8 米不在任何照片的
-判断区域里，不通过。
+Retest in Gazebo under the new criteria (all checked against the true pose): `row_middle`
+6/6, `row_end` 12/12, both with no overreach and no gaps. `two_storey` judged 25/25
+correctly, but 1.8 m of the garage's south gutter was not in the judged area of any
+photo, so it failed.
 
-**复查（2026-11-24）**：
+**Re-check (2026-11-24)**:
 
-车库南侧漏拍，两个原因叠加：
-- 拍得太早：原来只要求离视点 0.5 米以内、速度低于 0.3 m/s。那张照片是从 6.7 米
-  降到 3.8 米后马上拍的，飞机还高 0.35 米，水槽贴到了画面底边。机身此时往往还在
-  刹车，倾斜 3–4°。现在要求离视点 0.2 米以内、速度连续 0.5 秒低于 0.15 m/s；
-  不限制倾斜（有风时悬停本来就斜，记录的位姿里有倾斜角）。复测中拍照时倾斜不超过
-  1.5°，水槽最低在第 1008 行（画面 1080 行）。代价是每张照片平均多等 2–3 秒，
-  整次飞行长 70–95 秒。
-- 屋檐测短：扫描没对齐时，主楼的高墙在高度图里盖到了车库屋面上，车库屋檐西端在
-  五次 Gazebo 运行中都比实际短 1.0–1.2 米（离线无漂移时不到 0.1 米）。现在屋檐一端
-  紧挨更高的楼体时多拍 1.2 米（其他端仍是 0.3 米），拍过头的部分只是墙。
-  联排不用这条规则，两端由共用墙的规则处理。
-原来以为测得的屋檐偏高 0.2–0.3 米也是原因，用真值核对后，实际只比水槽外沿高
-0.1–0.17 米，影响不大。
+The gap on the garage's south side had two causes added together:
+- The photo was taken too early. It used to require only being within 0.5 m of the
+  viewpoint and a speed below 0.3 m/s. That photo was taken right after descending from
+  6.7 m to 3.8 m; the drone was still 0.35 m too high, and the gutter touched the bottom
+  edge of the frame. At that moment the airframe is often still braking, tilted 3–4°. Now
+  it requires being within 0.2 m of the viewpoint and a speed below 0.15 m/s for 0.5
+  seconds in a row. Tilt is not limited (hovering in wind is tilted anyway, and the
+  recorded pose includes the tilt angle). In the retest the tilt at photo time was no more
+  than 1.5°, and the gutter was at row 1008 at the lowest (the frame has 1080 rows). The
+  cost is 2–3 seconds more waiting per photo on average, and each flight is 70–95 seconds
+  longer.
+- The eave was measured too short. When the scans were not aligned, the tall wall of the
+  main building covered the garage roof surface in the height map, and the west end of the
+  garage eave came out 1.0–1.2 m shorter than the real one in all five Gazebo runs (under
+  0.1 m offline without drift). Now, when one end of an eave is right next to a taller part
+  of the building, it photographs 1.2 m extra there (other ends are still 0.3 m); the
+  overshoot only shows wall. Townhouse rows do not use this rule; their two ends are
+  handled by the party wall rule.
+At first the measured eave being 0.2–0.3 m too high was also thought to be a cause.
+Checked against the ground truth, it is actually only 0.1–0.17 m above the outer edge of
+the gutter, which has little effect.
 
-按新标准复测单层场景时又发现两个问题：
-- 单层地图走 M2 的流程，M3 加上的房屋类型说明假定房屋已经由 Claude 判断过，
-  写报告时崩溃：M3 以来单层场景一直写不出报告，之前的评估只跑了 M3 场景，没发现。
-- 裁剪框上沿只在水槽上方 0.4 米，而高度估计与真值相差可达约 0.45 米。`rotated`
-  有一次拍照时高度估计比真值高 0.37 米（飞机几秒内实际下沉了 0.9 米，自己没察觉），
-  水槽外沿比裁剪框高出 1 个像素，漏了 3 米。上沿改为 0.6 米：M2 时是 0.7 米，曾把
-  转角后面更远的水槽也框进来判断，所以没有再放大。复测中水槽离裁剪框上下边至少
-  还有 76 像素（约 0.25 米）。
+Retesting the single-storey scenarios under the new criteria found two more problems:
+- The single-storey maps went through the M2 flow, but the house type description added in
+  M3 assumed the house had already been judged by Claude, so writing the report crashed.
+  Since M3 the single-storey scenarios had never produced a report; earlier evaluations
+  only ran the M3 scenarios, so this was not noticed.
+- The top edge of the crop box was only 0.4 m above the gutter, while the height estimate
+  can differ from the truth by up to about 0.45 m. In one `rotated` photo the height
+  estimate was 0.37 m above the truth (the drone actually sank 0.9 m within a few seconds
+  without noticing), the outer edge of the gutter was 1 pixel above the crop box, and 3 m
+  were missed. The top edge is now 0.6 m. In M2 it was 0.7 m, which once also boxed in a
+  farther gutter behind a corner for judgement, so it was not made any larger. In the
+  retest the gutter was still at least 76 pixels (about 0.25 m) from the top and bottom
+  edges of the crop box.
 
-结果（`log/eval_m2/20261124-115831`）：`two_storey` 25/25、`row_middle` 7/7、
-`row_end` 13/13、`basic` 8/8、`clean` 10/10、`rotated` 10/10，都没有漏拍和越界。
+Results (`log/eval_m2/20261124-115831`): `two_storey` 25/25, `row_middle` 7/7, `row_end`
+13/13, `basic` 8/8, `clean` 10/10, `rotated` 10/10, all with no gaps and no overreach.
 
-**M2 的场景改走 M3 的流程（2026-11-25）**：M2 的流程起飞前就排好整圈扫描航线，
-M4 只飞确认为空的空间时无法逐段检查，所以三个单层场景也改走 M3 的流程，只维护
-一套。地图给的大概位置代替“最近的建筑”：取伸进那个圆、离圆心最近的建筑，看不到时
-朝圆前进，但不进入圆和安全距离；没看到的部分按地图给的最高高度禁飞。M7 的已知房屋
-也走这条路。Gazebo 中暴露两个问题，都已修复：
-- 判断房屋类型的照片从 6 米高拍，单层房屋的墙几乎全在画面以下，Claude 判断把握不大，
-  于是不检查。现在房屋比飞机低时，先在起飞点上方的竖直通道里下降，让画面下沿落在
-  房屋前方 1 米的地面上（单层场景约 2.4–3.4 米高）。比飞机高的房屋（M3 的三个场景
-  都在 8 米以上）不变。下沿只到墙上离地 0.5 米时，`basic` 又有一次判为把握不大。
-- 山墙端两次扫描错开一格（0.2 米）时，屋檐沿线延伸在那里停下，`clean` 的西侧屋檐
-  短了 1 米。现在延伸时往里多找一格屋面。用 Gazebo 的扫描重算：这处到了转角，
-  `two_storey` 的车库和门廊屋檐末端也各补上 0.2–0.4 米，其他不变。
+**M2 scenarios move to the M3 flow (2026-11-25)**: the M2 flow lays out the whole-circle
+scan route before takeoff, which cannot inspect section by section once M4 flies only
+through space confirmed empty. So the three single-storey scenarios also move to the M3
+flow, and only one flow is maintained. The approximate location given by the map replaces
+"the nearest building": take the building that reaches into that circle and is nearest the
+circle's centre. When nothing is seen, advance toward the circle, but do not enter the
+circle or its safety distance. Parts not seen are a no-fly zone up to the maximum height
+given by the map. The known house of M7 also takes this path. Gazebo exposed two problems,
+both fixed:
+- The photo for judging the house type was taken from 6 m high. For a single-storey house
+  the walls were almost entirely below the frame, Claude's judgement had low confidence,
+  and so it did not inspect. Now, when the house is lower than the drone, the drone first
+  descends in the open column above the takeoff point until the bottom edge of the frame
+  falls on the ground 1 m in front of the house (about 2.4–3.4 m high in the single-storey
+  scenarios). Houses taller than the drone (all three M3 scenarios are above 8 m) are
+  unchanged. When the bottom edge only reached a point on the wall 0.5 m above the ground,
+  `basic` was once again judged with low confidence.
+- When two scans at a gable end were offset by one cell (0.2 m), the extension of the eave
+  along its line stopped there, and the west eave of `clean` was 1 m short. Now the
+  extension looks one more cell inward for roof surface. Recomputed with the Gazebo scans:
+  this eave now reaches the corner, and the ends of the garage and porch eaves of
+  `two_storey` each gain 0.2–0.4 m; everything else is unchanged.
 
-结果（同一份代码两轮，`log/eval_m2/20261125-215437`、`20261125-221608`）：`basic`、
-`rotated` 两轮都通过；`clean` 一轮通过，另一轮因扫描漂移失败，见遗留问题第一条。
-`two_storey` 26/26（`20261125-212910`）、`row_middle` 6/6、`row_end` 13/13 也用改过的
-屋檐延伸通过。另有一轮三个单层场景都在扫描中途悬停不稳、技能超时，原地降落：那段
-时间 PX4 的状态消息间隔超过 2 秒，环视阶段（还没有用到这次改动的代码）就已经变慢，
-是仿真本身变慢，重跑正常。
+Results (same code, two rounds, `log/eval_m2/20261125-215437`, `20261125-221608`): `basic`
+and `rotated` passed in both rounds; `clean` passed in one round and failed in the other
+because of scan drift, see the first open issue. `two_storey` 26/26 (`20261125-212910`),
+`row_middle` 6/6 and `row_end` 13/13 also passed with the changed eave extension. In one
+more round, all three single-storey scenarios hovered unsteadily midway through the scan, a
+skill timed out, and the drone landed in place. During that time PX4 status messages were
+more than 2 seconds apart, and the look-around stage (which does not yet use the code
+changed here) had already slowed down. It was the simulation itself slowing down; a rerun
+was normal.
 
-遗留问题：
-- GPS 漂移让各次扫描之间错开 0.2–0.9 米，偶尔多识别或漏识别一条短屋檐，或者把转角
-  推出去 1–1.5 米（例如四坡顶转角处多出一条斜的屋檐）；扫描配准（`register.py`）在
-  真实数据上反而更差，暂未启用。M4 的视觉定位会改善。
-  （2026-11-27 查明并处理：不是 GPS 漂移，是航向。按真实几何拟合 Gazebo 保存的扫描，
-  位置误差只有约 0.1 米，航向误差却逐次不同，刚起飞时 -6 度，之后正负约 2.5 度；
-  原来的配准只平移，所以更差。现在每次扫描绕当时飞机的位置旋转对齐，见
-  [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) 第 9 节第 3 步 2026-11-27 一条。）评分按真实位姿核对后，报告里
-  坐标的偏差本身不再算错，但多出来的屋檐仍然会。2026-11-24 有一次 `two_storey`
-  因此失败：门廊屋檐没识别出来，车库东侧山墙顶被当成一条 2 米长的屋檐，主楼东侧
-  屋檐在东南角短了 1.4 米（`log/eval_m2/20261124-103511`）。2026-11-25 的 `clean`
-  也因此失败：东侧屋檐有 8 米比真实位置偏外 0.9 米，被拆成两条，拍偏了一张，漏了
-  2.3 米（`log/eval_m2/20261125-215437`）。M2 原来的流程把房屋拟合成一个矩形，对
-  这种错开不敏感；改走 M3 的流程后，单层房屋也和多层的一样受漂移影响。
-- 户界核对靠 Claude 在近照里认出墙面上的分界，而照片里只露出水槽下方一窄条墙。
-  Gazebo 中曾把两团不同颜色杂物之间的空隙、整排尽头的转角当成分界（已在提示和规则
-  上排除）。真机上分界的样子更多样，仍需要用户确认户界的流程。
-- 相机向下只能看 29°，飞机下方和近处地面是盲区；目前只把建筑范围内（联排沿长轴
-  再延伸 15 米）没看到的空间当作障碍，其余未知空间留给 M4 的避障。
-- 真机上需要用户确认房屋类型和户界的流程。
+Open issues:
+- GPS drift offsets successive scans from each other by 0.2–0.9 m. Occasionally this adds
+  or misses a short eave, or pushes a corner out by 1–1.5 m (for example, an extra slanted
+  eave at the corner of a hip roof). Scan registration (`register.py`) is actually worse on
+  real data, and is not enabled for now. Visual localization in M4 will improve this.
+  (Found and handled on 2026-11-27: it is not GPS drift, it is heading. Fitting the scans
+  saved from Gazebo to the true geometry, the position error is only about 0.1 m, but the
+  heading error differs from scan to scan: -6 degrees just after takeoff, and about plus
+  or minus 2.5 degrees after that. The old registration only translated, so it was worse.
+  Now each scan is aligned by rotating it about the drone's position at that time; see
+  [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9, step 3, the 2026-11-27
+  entry.) Since scoring is checked against the true pose, an offset of the coordinates in
+  the report no longer counts as an error by itself, but extra eaves still do. On
+  2026-11-24 one `two_storey` run failed because of this: the porch eave was not
+  recognised, the top of the garage's east gable wall was taken for a 2 m eave, and the
+  main building's east eave was 1.4 m short at the south-east corner
+  (`log/eval_m2/20261124-103511`). The 2026-11-25 `clean` run also failed because of this:
+  8 m of the east eave was 0.9 m outside its true position and was split into two eaves,
+  one photo was off target, and 2.3 m were missed (`log/eval_m2/20261125-215437`). The
+  original M2 flow fitted the house as a rectangle and was not sensitive to this kind of
+  offset. After the move to the M3 flow, single-storey houses are affected by drift just
+  like multi-storey ones.
+- The unit boundary check relies on Claude recognising the boundary on the wall in the
+  close-up photo, but the photo shows only a narrow strip of wall below the gutter. In
+  Gazebo it once took the gap between two piles of debris of different colours, and the
+  corner at the end of the whole row, for a boundary (both now excluded in the prompt and
+  the rules). On a real drone, boundaries look more varied, so a flow for the user to
+  confirm unit boundaries is still needed.
+- The camera can only look 29° down, so the space below the drone and the nearby ground
+  are blind spots. For now only unseen space within the building extent (for a townhouse
+  row, extended a further 15 m along the long axis) is treated as an obstacle; the rest of
+  the unknown space is left to M4 obstacle avoidance.
+- For the real drone, a flow for the user to confirm the house type and the unit
+  boundaries.
 
-### M4 感知与安全（仿真）
+### M4 Perception and safety (simulation)
 
-避障的设计见 [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md)。
+The obstacle avoidance design is in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md).
 
-- 用深度相机实现避障：到场观察，自己得出场地地图和撤离方式（B 级还有安全高度）；
-  按传感器能力分级选择避障和返航策略（先做固定前视的 A 级，再做能看上下的 B 级）；
-  树的避障和视点阶梯；仿真深度量程改为 10 米
-- 加入视觉定位，降低对 GPS 的依赖
-- 完整的异常处置：电量不足、云端失联、定位丢失、遇到障碍无法绕行
-- 在仿真中加入风和传感器噪声
+- Obstacle avoidance with the depth camera: observe the site on arrival, and derive the
+  site map and the way out by itself (class B also derives a safe height); choose the
+  obstacle avoidance and return home strategy by the class of sensor capability (first the
+  fixed forward-looking class A, then class B, which can look up and down); avoidance of
+  trees, and the viewpoint ladder; the simulated depth range changes to 10 m
+- Add visual localization to reduce the dependence on GPS
+- Complete handling of abnormal events: low battery, lost cloud connection, lost
+  localization, an obstacle that cannot be flown around
+- Add wind and sensor noise to the simulation
 
-**完成标准**：在仿真中注入上述每一种异常，无人机都能安全悬停或返航；树场景中不碰撞、
-不进入障碍物的余量，并且预期能拍到的水槽都拍到（不能靠一律拒绝进入通过，见
-[OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) 第 5 节）。
+**Completion criteria**: each of the abnormal events above is injected in simulation, and
+in every case the drone can hover safely or return home. In the tree scenarios it does
+not collide, does not enter the margin of any obstacle, and photographs every gutter that
+it is expected to be able to photograph (passing by refusing to enter everywhere does not
+count; see [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5).
 
-### M5 通用检查（仿真）
+### M5 General inspection (simulation)
 
-M2、M3 只会检查水槽：大模型只负责读懂指令、判断照片，中间“去哪里拍”完全靠
-几何程序从高度图里找屋檐。屋檐是房屋轮廓上的几何边，深度相机能直接找到；窗户、
-大门、台阶、烟囱上的裂缝这类东西，几何上找不出来，或者根本不知道该找什么。
-M5 把“找什么、在哪里”交给大模型和照片，把“怎么安全地飞过去拍”留给程序：
+M2 and M3 can only inspect gutters. The large model only reads the instruction and judges
+the photos; the "where to photograph" in between relies entirely on a geometry program
+that finds eaves in the height map. An eave is a geometric edge on the house outline, and
+the depth camera can find it directly. Things like windows, doors, steps and cracks in a
+chimney cannot be found geometrically, or it is not even known what to look for. M5 hands
+"what to look for, and where" to the large model and the photos, and leaves "how to fly
+there safely and photograph it" to the program:
 
 ```
-指令 → 理解检查对象 → 扫描房屋（M3 已有）→ 取样拍照 → 大模型在照片上指出目标
-     → 多张照片合成三维位置范围 → 规划近拍视点和航线（安全检查）→ 近拍 → 判断 → 报告
+instruction → understand the inspection target → scan the house (already in M3) → sample photos → large model points out targets in the photos
+     → combine several photos into a 3D position range → plan close-up viewpoints and route (safety check) → close-up → judge → report
 ```
 
-1. **理解检查对象**：Claude 把指令转成检查说明：要找的东西、要回答的问题
-   （例如“窗户玻璃有没有破”）、它大概在房屋的哪一部分（屋顶、某层墙面、地面
-   附近的附属结构）、尺寸大小、需要怎样看（俯视、正对、斜看）、是否能从外面
-   看到。屋内、屋下、需要接触的任务一律拒绝。
-2. **取样拍照**：在 M3 的扫描结果上，按检查对象所在的部分规划一组覆盖拍摄：
-   屋顶从高处拍，墙面按楼层正对着拍，地面附近的结构从斜上方拍。目标是用尽量少
-   的照片看到所有可能的位置。
-3. **在照片上指出目标**：Claude 在每张照片上标出目标的框或点，并给出编号和简短
-   描述。照片上可以叠加网格或刻度（与 M3 判断户界的做法相同），提高读数精度。
-4. **合成三维位置**：把框内的像素沿视线投到深度点云或墙面、屋面上，得到三维
-   位置；多张照片中的同一个目标合并成一个，给出位置范围和置信度。玻璃等深度
-   测不准的表面，用 M3 拟合出的墙面平面代替。
-5. **近拍视点和航线**：按目标所在表面的朝向和尺寸，计算拍摄方向和距离（让目标
-   在照片中足够大），复用 M3 的视点搜索、A* 航线和 `check_plan`。大模型只提议
-   目标，视点和航线由程序计算并经安全检查，原则与前面各阶段一致。
-6. **判断和报告**：每个目标一张近拍照片，回答检查说明里的问题；报告里写明每个
-   目标的位置（哪面墙、第几层）、结论和照片。看不清或无法安全拍到的写明原因。
+1. **Understand the inspection target**: Claude turns the instruction into an inspection
+   brief: the thing to find, the question to answer (for example "is the window glass
+   broken"), roughly which part of the house it is on (the roof, the wall of a given
+   storey, attached structures near the ground), its size, how it needs to be viewed (from
+   above, head-on, at an angle), and whether it can be seen from outside. Tasks inside the
+   house, under the house, or that need contact are always refused.
+2. **Sample photos**: on the M3 scan result, plan a set of coverage photos for the part of
+   the house where the inspection target is: the roof from high up, the walls head-on
+   storey by storey, structures near the ground from obliquely above. The aim is to see
+   every possible location with as few photos as possible.
+3. **Point out targets in the photos**: Claude marks a box or a point for the target on
+   each photo, with a number and a short description. A grid or scale can be overlaid on
+   the photo (the same way M3 judges unit boundaries) to make the readings more precise.
+4. **Combine into a 3D position**: project the pixels inside the box along the line of
+   sight onto the depth point cloud, or onto the wall or roof surface, to get a 3D
+   position. The same target in several photos is merged into one, with a position range
+   and a confidence. For surfaces whose depth is not measured well, such as glass, use the
+   wall plane fitted in M3 instead.
+5. **Close-up viewpoints and route**: from the orientation and size of the surface the
+   target is on, compute the shooting direction and distance (so that the target is large
+   enough in the photo), reusing the M3 viewpoint search, the A* route and `check_plan`.
+   The large model only proposes targets; viewpoints and routes are computed by the
+   program and pass the safety check, the same principle as in the earlier stages.
+6. **Judge and report**: one close-up photo per target, answering the question in the
+   inspection brief. The report gives each target's position (which wall, which storey),
+   the conclusion and the photo. Targets that cannot be seen clearly or cannot be
+   photographed safely are reported with the reason.
 
-水槽检查保留为一种“已知几何”的特例：目标由屋檐算法直接给出，不需要第 3、4 步。
-目标贴近地面（台阶、平台）时需要低空飞行，依赖 M4 的避障。
+Gutter inspection stays as a "known geometry" special case: the targets come directly from
+the eave algorithm, and steps 3 and 4 are not needed. Targets close to the ground (steps,
+deck) need low-altitude flight and depend on the M4 obstacle avoidance.
 
-- [ ] 设计文档（动手之前先讨论，同避障）
-- [ ] 场景生成器加入烟囱、窗户（有的脏或破）、大门、平台、台阶，并记录真值
-  （位置和状态）
-- [ ] 检查说明的生成和拒绝不可行的指令
-- [ ] 覆盖取样拍照
-- [ ] 照片上标出目标，验证 Claude 的定位精度
-- [ ] 多视角合成三维位置
-- [ ] 按目标表面规划近拍视点
-- [ ] 通用报告；水槽检查改成走同一套流程的特例
+- [ ] Design document (discuss before starting work, as with obstacle avoidance)
+- [ ] Add chimneys, windows (some dirty or broken), doors, decks and steps to the scenario
+  generator, and record their ground truth (position and state)
+- [ ] Generate inspection briefs, and refuse infeasible instructions
+- [ ] Coverage sample photos
+- [ ] Mark targets on the photos, and verify Claude's localization accuracy
+- [ ] Combine 3D positions from several views
+- [ ] Plan close-up viewpoints from the target surface
+- [ ] General report; gutter inspection becomes a special case that goes through the same
+  flow
 
-**完成标准**：在仿真中用几类不同的指令（例如“看看烟囱有没有裂缝”“二楼哪些窗户
-破了”“后门的台阶有没有损坏”）各跑若干个场景：目标找全，位置误差在 1 米以内，
-判断与真值一致；全程不违反安全限制；做不到的指令明确拒绝并说明原因。
+**Completion criteria**: in simulation, run several scenarios for each of several kinds of
+instruction (for example "check whether the chimney has cracks", "which windows on the
+second floor are broken", "are the back door steps damaged"): all targets are found, the
+position error is within 1 m, and the judgements match the ground truth; no safety limit is
+violated at any time; instructions that cannot be done are clearly refused, with the
+reason.
 
-### M6 真机准备
+### M6 Real drone preparation
 
-- 考取加拿大基础操作飞行员证书，完成无人机注册
-- 确定并采购硬件，完成组装
-- 台架测试：飞控与机载电脑通信、相机、遥控接管
-- 手动试飞，再试最简单的自主起降
+- Get the Canadian basic operations pilot certificate, and register the drone
+- Choose and buy the hardware, and assemble it
+- Bench tests: communication between the flight controller and the onboard computer,
+  camera, RC takeover
+- Manual test flights, then the simplest autonomous takeoff and landing
 
-**完成标准**：真机能在开阔场地稳定完成自主起飞、悬停、返航，遥控接管可靠。
+**Completion criteria**: the real drone can reliably complete autonomous takeoff, hover and
+return home in an open field, and RC takeover is reliable.
 
-### M7 真机场景（已知房屋）
+### M7 Real drone scenario (known house)
 
-- 预先采集一栋已知房屋的屋檐轨迹
-- 按轨迹自主飞行、拍摄、判断、汇报
-- 全程有安全员随时准备接管
-- 记录仿真与真机之间的差异，回头改进仿真
+- Collect the eave trajectory of a known house in advance
+- Fly autonomously along the trajectory, photograph, judge and report
+- A safety pilot is ready to take over at all times
+- Record the differences between simulation and the real drone, and go back to improve the
+  simulation
 
-**完成标准**：在好天气下，对已知房屋连续多次完成完整任务，无需人工接管。
+**Completion criteria**: in good weather, complete the full task on the known house several
+times in a row with no human takeover.
 
-### M8 扩展
+### M8 Extensions
 
-- 减少对预先采集轨迹的依赖，尝试现场识别和规划
-- 评估把部分模型搬到机载运行
-- 探索房屋以外的第二个场景，验证平台的通用性
+- Reduce the dependence on pre-collected trajectories; try on-site recognition and planning
+- Evaluate moving some of the models onboard
+- Explore a second scenario beyond houses, to verify that the platform is general
 
-## 7. 节奏
+## 7. Pace
 
-业余时间推进，粗略估计 M0 到 M5 的仿真阶段需要三到四个月，这个数字会在 M0
-结束后根据实际进度修正。M6 的考证和硬件采购可以与 M2 到 M5 并行。
+Work proceeds in spare time. A rough estimate is three to four months for the simulation
+stages M0 to M5; this number will be revised after M0 based on actual progress. The
+certificate and hardware purchase of M6 can run in parallel with M2 to M5.
 
-## 8. 待定事项
+## 8. Open decisions
 
-- [x] 开发环境：MacBook Air M2 上的 VMware Fusion 虚拟机
-- [x] Ubuntu 版本：24.04 LTS（ARM64）
-- [x] ROS 2 版本：Jazzy，配合 Gazebo Harmonic 和 PX4 v1.17，见 [DEV_SETUP.md](DEV_SETUP.md)
-- [x] 主要开发语言的分工：先用 Python，C++ 留给性能敏感的感知环节，见 [CONVENTIONS.md](CONVENTIONS.md)
-- [x] 云端大模型：Claude（`claude-opus-5-5`），通过 Anthropic Python SDK 调用
-- [x] 开源许可证：Apache-2.0
-- [ ] 机载电脑和相机的型号（M6 前确定）
+- [x] Development environment: a VMware Fusion virtual machine on a MacBook Air M2
+- [x] Ubuntu version: 24.04 LTS (ARM64)
+- [x] ROS 2 version: Jazzy, with Gazebo Harmonic and PX4 v1.17, see [DEV_SETUP.md](DEV_SETUP.md)
+- [x] Division between the main development languages: Python first, C++ kept for
+  performance-sensitive perception parts, see [CONVENTIONS.md](CONVENTIONS.md)
+- [x] Cloud large model: Claude (`claude-opus-5-5`), called through the Anthropic Python SDK
+- [x] Open-source license: Apache-2.0
+- [ ] Onboard computer and camera models (decided before M6)
 
-## 9. 主要风险
+## 9. Main risks
 
-| 风险 | 应对 |
+| Risk | Response |
 |---|---|
-| Mac 虚拟机跑带相机的仿真太慢 | 控制类开发留在 Mac，视觉仿真到时再评估云端 GPU 或带独立显卡的电脑 |
-| 靠近房屋时 GPS 不可靠 | M4 加入视觉定位，并保持与建筑的距离 |
-| 电线、细树枝等难以探测的障碍 | 飞行高度和距离留足余量，真机阶段限定在已勘察过的房屋；现阶段不飞有架空电线靠近房屋的场地（见 [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md)） |
-| 住宅区内与旁人的距离不满足基础证书要求 | 试飞前核对法规和空域，必要时考取高级证书或更换场地 |
-| 仿真与真机差异大 | M7 中持续记录差异并回头修正仿真 |
-| 隐私信息误提交到公开仓库 | 见下一节 |
+| The Mac virtual machine is too slow to run simulation with cameras | Keep control development on the Mac; for vision simulation, evaluate a cloud GPU or a computer with a discrete graphics card when the time comes |
+| GPS is unreliable near houses | Add visual localization in M4, and keep a distance from buildings |
+| Obstacles that are hard to detect, such as power lines and thin branches | Leave enough margin in flight height and distance; in the real-drone stage, limit flights to houses that have been surveyed; for now, do not fly at sites with overhead power lines near the house (see [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md)) |
+| In a residential area, the distance from bystanders does not meet the basic certificate requirements | Check the regulations and airspace before test flights; if needed, get the advanced certificate or change sites |
+| Large differences between simulation and the real drone | Keep recording the differences in M7 and go back to correct the simulation |
+| Private information committed to the public repository by mistake | See the next section |
 
-## 10. 仓库与隐私约定
+## 10. Repository and privacy rules
 
-这是公开仓库，以下内容一律不提交：
+This is a public repository. The following are never committed:
 
-- API 密钥和任何凭据（放在 `.env`，参考 `.env.example`）
-- 真实的经纬度、航线和围栏文件
-- 真机的飞行日志和参数导出
-- 实拍的照片、视频和传感器录制数据
-- 真实地点的地图和三维重建
+- API keys and any credentials (they go in `.env`; see `.env.example`)
+- Real latitudes and longitudes, routes and geofence files
+- Flight logs and parameter exports from the real drone
+- Real photos, videos and sensor recordings
+- Maps and 3D reconstructions of real places
 
-拿不准的文件放进 `private/` 目录，该目录已被忽略。需要示例数据时，使用仿真
-生成的数据。
+Files you are not sure about go into the `private/` directory, which is ignored. When
+sample data is needed, use data generated by the simulation.
 
-计划中的目录结构：
+Planned directory layout:
 
 ```
 wukong/
-├── docs/          文档
-├── src/           ROS 2 功能包
-├── sim/           仿真世界和模型
-├── config/        配置（真实环境的配置放 config/local/，不提交）
-├── scripts/       环境搭建和启动脚本
-└── private/       本地私有文件，不提交
+├── docs/          documentation
+├── src/           ROS 2 packages
+├── sim/           simulation worlds and models
+├── config/        configuration (configuration for real environments goes in config/local/, not committed)
+├── scripts/       environment setup and launch scripts
+└── private/       local private files, not committed
 ```
 
-引入第三方库前先确认其许可证。GPL 类许可证的库会约束与之链接的代码，需要单独评估。
+Before bringing in a third-party library, check its license first. A library under a
+GPL-type license constrains the code linked with it, and needs a separate evaluation.

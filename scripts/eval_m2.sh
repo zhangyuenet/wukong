@@ -23,7 +23,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
 set -u
 
-INSTRUCTION="${INSTRUCTION:-检查这栋房子所有的水槽，告诉我哪几段需要清理}"
+INSTRUCTION="${INSTRUCTION:-Check all the gutters on this house and tell me which sections need cleaning}"
 OUT="$ROOT/log/eval_m2/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 if [ $# -gt 0 ]; then

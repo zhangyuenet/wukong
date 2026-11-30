@@ -1,5 +1,5 @@
 # A two-storey detached house with an attached garage and a front porch.
-# 两层独立屋，带车库和门廊。正门朝南，面向起飞点。
+# The front door faces south, towards the takeoff point.
 seed: 11
 target: house
 buildings:

@@ -504,9 +504,8 @@ class Mission:
             self._land(s, out, lost_for)
 
         # Keep streaming setpoints in every phase where offboard is (or will be)
-        # active; LAND streams its own until PX4 switches (see _land).
-        # 在需要 offboard 的阶段持续发送设定点，PX4 收不到会触发失效保护；
-        # 降落阶段在 _land 里自己发送，直到 PX4 切换模式。
+        # active: without them PX4's offboard-loss failsafe trips. LAND streams
+        # its own until PX4 switches (see _land).
         if self.phase in (Phase.PRESTREAM, Phase.ARMING) + FLYING_PHASES:
             if not holding:
                 self._move_carrot(s)
