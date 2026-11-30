@@ -22,7 +22,7 @@ import sys
 from typing import Iterator, List, Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PATTERNS = ('src/*/*/*.py', 'sim/*.py', 'scripts/*.py')
+PATTERNS = ('src/*/*/*.py', 'sim/*.py', 'scripts/*.py', 'knowledge/skills/*/scripts/*.py')
 
 
 def checked_files(root: str = ROOT) -> List[str]:

@@ -10,6 +10,10 @@
 # 2. sim/ and scripts/ are not packages, so colcon does not see them: the same
 #    flake8 and pep257 rules (ament's configuration), then sim/'s pytest tests.
 # 3. Every public function has type annotations (scripts/check_annotations.py).
+# 4. knowledge/: the same style rules for the skills' scripts, the structure of
+#    the knowledge base (scripts/check_knowledge.py), then every skill's
+#    evaluation with wukong's own implementation (evaluate.py --check;
+#    docs/KNOWLEDGE.md).
 # Exit code 0 only if everything passes.
 # 1. 三个 ROS 2 包：编译后运行测试（单元测试、flake8、pep257）。
 # 2. sim/ 和 scripts/ 不是功能包，colcon 不会检查：用同样的 ament 规则检查风格，
@@ -42,12 +46,23 @@ for p in "${PACKAGES[@]}"; do
     colcon test-result --test-result-base "build/$p" 2>&1 | tail -1 | sed "s/^/  $p: /"
 done
 
-step "sim/ and scripts/: flake8 and pep257"
-out=$(ament_flake8 sim/ scripts/ 2>&1) || { grep -E '^(sim|scripts)/' <<<"$out"; failed+=("flake8"); }
-out=$(ament_pep257 sim/ scripts/ 2>&1) || { grep -E '^(sim|scripts)/' <<<"$out"; failed+=("pep257"); }
+step "sim/, scripts/ and knowledge/: flake8 and pep257"
+out=$(ament_flake8 sim/ scripts/ knowledge/ 2>&1) \
+    || { grep -E '^(sim|scripts|knowledge)/' <<<"$out"; failed+=("flake8"); }
+out=$(ament_pep257 sim/ scripts/ knowledge/ 2>&1) \
+    || { grep -E '^(sim|scripts|knowledge)/' <<<"$out"; failed+=("pep257"); }
 
 step "sim/: tests"
 python3 -m pytest -q sim/ 2>&1 | tail -3 || failed+=("sim tests")
+
+step "knowledge/: structure, and every skill's evaluation with wukong's implementation"
+python3 scripts/check_knowledge.py || failed+=("knowledge structure")
+for e in knowledge/skills/*/scripts/evaluate.py; do
+    [ -e "$e" ] || continue
+    name=$(basename "$(dirname "$(dirname "$e")")")
+    out=$(python3 "$e" --check 2>&1) || failed+=("skill $name")
+    sed "s|^|  $name: |" <<<"$out"
+done
 
 step "type annotations of public functions"
 python3 scripts/check_annotations.py || failed+=("annotations")
