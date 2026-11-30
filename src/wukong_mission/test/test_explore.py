@@ -201,6 +201,20 @@ def test_the_steepest_slope_is_lower_with_a_shorter_depth_range():
     assert ExploreConfig(depth_range=10.0).max_slope_deg == seen_slope_deg(10.0)
 
 
+def test_with_too_short_a_depth_range_only_level_and_the_column_remain():
+    """Under 3.4 m the camera sees no slope in time: no climb or descent outside the column."""
+    assert seen_slope_deg(3.0) == 0.0 and seen_slope_deg(0.5) == 0.0
+    flat = ExploreConfig(depth_range=3.0).max_slope_deg
+    assert flat == 0.0
+    start, k = (0.0, 0.0, 5.0), {'lead_in': 3.5}
+    assert sloped(start, [(20.0, 0.0, 9.0)], _all_clear, _nowhere, flat, **k) is None
+    assert sloped(start, [(20.0, 0.0, 5.0)], _all_clear, _nowhere, flat, **k) == [
+        (20.0, 0.0, 5.0)]
+    up = [(0.0, 0.0, 9.0), (20.0, 0.0, 9.0)]
+    assert sloped(start, up, _all_clear, lambda p: math.hypot(p[0], p[1]) < 1.0, flat,
+                  **k) == up
+
+
 def _frame(m, body, heading, depth=10.0):
     """
     Add a depth frame in open air over flat ground: a ray a degree, as mapped in flight.
@@ -277,6 +291,17 @@ def test_a_slope_not_seen_yet_starts_after_flying_level_straight_on():
                   **k)[0] == (3.5, 0.0, 11.0)
     assert sloped(start, [(30.0, 0.0, 11.0)], _all_clear, _nowhere, 18.1, **k) == [
         (30.0, 0.0, 11.0)]                                  # level: no slope to start
+
+
+def test_a_climb_before_is_no_level_start_for_another_slope():
+    """Up 1 m in 4 m after flying level, then on at another slope: that one starts level too."""
+    start, k = (0.0, 0.0, 5.0), {'lead_in': 3.5, 'before': (-5.0, 0.0, 5.0)}
+    route = [(4.0, 0.0, 6.0), (24.0, 0.0, 9.5)]
+    assert sloped(start, route, _all_clear, _nowhere, 18.1, **k) == [
+        (4.0, 0.0, 6.0), (7.5, 0.0, 6.0), (24.0, 0.0, 9.5)]
+    # On at the same slope it is the same climb, begun level. 同一坡度继续爬升，是同一个坡。
+    route = [(4.0, 0.0, 6.0), (20.0, 0.0, 10.0)]
+    assert sloped(start, route, _all_clear, _nowhere, 18.1, **k) == route
 
 
 def test_a_descent_with_no_room_in_its_own_way_goes_down_along_the_row():

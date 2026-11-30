@@ -152,6 +152,9 @@ FRAME_VIEW_DEG = 28.0
 # A leg rising or falling no more steeply than this flies as level: it needs
 # no level start (sloped). 坡度不超过这么多的一段按平飞对待，不需要先平飞。
 LEVEL_DEG = 5.0
+# Legs on, in the same direction, whose rise per metre differs by no more than
+# this are one slope (sloped). 同一方向上、每米升降相差不超过这么多的相邻几段算同一个坡。
+SAME_GRADE = 0.02
 
 
 def seen_slope_deg(depth_range: float = DEPTH_RANGE, radius: float = 1.5,
@@ -167,15 +170,18 @@ def seen_slope_deg(depth_range: float = DEPTH_RANGE, radius: float = 1.5,
     with 10 m, 18.1 deg. Simulated in open air at 10 m, after a level start:
     a 6.5 m descent at 18.1 deg went down whole, at 19 deg it stopped after
     3.9 m, at 20 deg after 3.1 m. The camera is 0.26 m above the body, so the
-    descent is the harder. 返回相机边飞边看得到扫过空间的最大升降坡度。竖直圆柱在坡上
+    descent is the harder. Under 3.4 m, none: only level, and up or down in
+    the open column. 返回相机边飞边看得到扫过空间的最大升降坡度。竖直圆柱在坡上
     扫过的空间比航线低（高）半径 × 坡度 + 半高，体素只要有一部分在里面就算。飞机所到之处
     的下方，相机要从同一坡上足够靠后的地方看到，又不能比有效距离减 1 米更远：18.5 米时
     超过 MAX_SLOPE_DEG；10 米时为 18.1 度。在空旷处、10 米、平飞起步后模拟：18.1 度时
     6.5 米的下降一次飞完，19 度在 3.9 米后停下，20 度在 3.1 米后。相机比机身高 0.26 米，
-    所以下降更难。
+    所以下降更难。不到 3.4 米时为 0：只能平飞，以及在竖直通道里升降。
     """
     view = math.radians(FRAME_VIEW_DEG)
     back = (depth_range - 1.0) * math.cos(view)
+    if back <= 0.0:
+        return 0.0                     # nothing seen in time: level only
     below = half_height + VoxelConfig().res / 2 - CAMERA_OFFSET_FRD[2]   # FRD: down is +
     t = (back * math.tan(view) - below) / (back + radius)
     return min(MAX_SLOPE_DEG, math.degrees(math.atan(max(t, 0.0))))
@@ -239,12 +245,26 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
                 known[(a, b)] = seen(a, b)
             if known[(a, b)]:
                 return 0.0
-        u, straight, m = _unit(a, b), 0.0, j - 1
-        while m >= 1 and _same_way(seq[m - 1], seq[m], u):
-            straight += math.dist(seq[m - 1][:2], seq[m][:2])
-            m -= 1
-        if m == 0 and before is not None and _same_way(tuple(before[:3]), seq[0], u):
-            straight += math.dist(before[:2], seq[0][:2])
+        # Back from a: first legs of this same slope, begun before (where it
+        # begins it needs the level start too), then the level run before that.
+        # A climb or descent of another slope is no level start: what it swept
+        # was below (above) a path at another height. 从 a 往回：先是同一坡度、更早开始
+        # 的几段（坡开始的地方同样需要先平飞），再往前是平飞的一段。坡度不同的升降不算平飞：
+        # 它扫过的空间在另一个高度的航线下方（上方）。
+        u, grade = _unit(a, b), (b[2] - a[2]) / run
+        back = [(seq[m - 1], seq[m]) for m in range(j - 1, 0, -1)]
+        if before is not None:
+            back.append((tuple(before[:3]), seq[0]))
+        straight, same_slope = 0.0, True
+        for p, q in back:
+            if not _same_way(p, q, u):
+                break
+            r = math.dist(p[:2], q[:2])
+            if abs(q[2] - p[2]) <= level * r:
+                straight += r
+                same_slope = False
+            elif not (same_slope and abs((q[2] - p[2]) / r - grade) <= SAME_GRADE):
+                break
         return max(0.0, lead_in - straight)
 
     def ok_leg(seq: List[Point3], j: int) -> bool:
@@ -314,6 +334,8 @@ def _slope_options(pts: List[Point3], i: int, k: float, extra: float = 0.0):
     （不只是竖直的）也可以朝别的方向升降再平飞回来：在联排背面从屋脊上方下降 9 米时，冲过头
     再回来超出了地理围栏，先后退则进了房子。extra：另加先平飞的距离。
     """
+    if k <= 0.0:
+        return                         # no slope can be seen: none to give
     a, b = pts[i - 1], pts[i]
     run, rise = math.dist(a[:2], b[:2]), b[2] - a[2]
     need = abs(rise) / k + extra + 0.01

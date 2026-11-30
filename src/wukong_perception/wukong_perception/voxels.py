@@ -186,33 +186,6 @@ class VoxelMap:
         flat, inside = self._index(np.atleast_2d(points))
         return np.where(inside, self._state(flat), UNKNOWN)
 
-    def open_down_to(self, north: float, east: float) -> float:
-        """
-        Return how far down the column over (north, east) is seen free from above; inf if not.
-
-        The bottom of the run of free voxels reaching down from the column's
-        highest free one, unbroken by any voxel hit or not seen. Whatever stands
-        there, if anything, is lower (heightmap.edge_cells: where a roof ends).
-        Not just the lowest free voxel: a depth camera sees through a window or
-        an open door, and in Gazebo rays through the windows crossed the rooms
-        under a roof 0.2 m above the floor; the roof breaks the run.
-        这一列从上方确认为空、一直到多低：从最高的空体素往下、不被任何击中或没看过的体素
-        打断的一段的底面；那里即使有东西也比它低。不取最低的空体素：深度相机能透过窗户和
-        开着的门看进去，Gazebo 中透过窗户的射线在屋顶下方离地 0.2 米处穿过房间；屋顶把这
-        一段打断了。
-        """
-        i = int(math.floor((north - self.origin[0]) / self.res))
-        j = int(math.floor((east - self.origin[1]) / self.res))
-        if not (0 <= i < self.shape[0] and 0 <= j < self.shape[1]):
-            return math.inf
-        base = (i * self.shape[1] + j) * self.shape[2]
-        free = self._state(base + np.arange(self.shape[2])) == FREE
-        top = np.nonzero(free)[0]
-        if not len(top):
-            return math.inf
-        broken = np.nonzero(~free[:top[-1]])[0]
-        return float(self.origin[2] + (broken[-1] + 1 if len(broken) else 0) * self.res)
-
     def open_down_from(self, north: float, east: float, height: float) -> float:
         """
         Return how far down from height the column over (north, east) is seen free; inf if not.

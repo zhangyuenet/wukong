@@ -123,6 +123,13 @@ class Box:
                 and self.east_min <= east <= self.east_max
                 and altitude <= self.top)
 
+    def depth(self, north: float, east: float, altitude: float, limit: float) -> float:
+        """Return how far inside the point is, sideways or below the top; 0 outside, <= limit."""
+        if not self.contains(north, east, altitude):
+            return 0.0
+        return min(limit, north - self.north_min, self.north_max - north,
+                   east - self.east_min, self.east_max - east, self.top - altitude)
+
 
 @dataclass(frozen=True)
 class RotatedBox:
@@ -153,6 +160,17 @@ class RotatedBox:
         across = -dn * math.sin(b) + de * math.cos(b)
         return abs(along) <= self.length / 2 and abs(across) <= self.width / 2
 
+    def depth(self, north: float, east: float, altitude: float, limit: float) -> float:
+        """Return how far inside the point is, sideways or below the top; 0 outside, <= limit."""
+        if not self.contains(north, east, altitude):
+            return 0.0
+        b = math.radians(self.bearing_deg)
+        dn, de = north - self.center[0], east - self.center[1]
+        along = dn * math.cos(b) + de * math.sin(b)
+        across = -dn * math.sin(b) + de * math.cos(b)
+        return min(limit, self.length / 2 - abs(along), self.width / 2 - abs(across),
+                   self.top - altitude)
+
 
 @dataclass(frozen=True)
 class Cylinder:
@@ -169,6 +187,13 @@ class Cylinder:
     def contains(self, north: float, east: float, altitude: float) -> bool:
         return (altitude <= self.top
                 and math.hypot(north - self.center[0], east - self.center[1]) <= self.radius)
+
+    def depth(self, north: float, east: float, altitude: float, limit: float) -> float:
+        """Return how far inside the point is, sideways or below the top; 0 outside, <= limit."""
+        if not self.contains(north, east, altitude):
+            return 0.0
+        r = math.hypot(north - self.center[0], east - self.center[1])
+        return min(limit, self.radius - r, self.top - altitude)
 
 
 class HeightField:
@@ -204,6 +229,29 @@ class HeightField:
     def contains(self, north: float, east: float, altitude: float) -> bool:
         h = self.cells.get(self.cell(north, east))
         return h is not None and altitude <= h
+
+    def depth(self, north: float, east: float, altitude: float, limit: float) -> float:
+        """
+        Return how far inside the point is, sideways or below the top; 0 outside, <= limit.
+
+        Sideways: to the nearest cell lower than the point, or not in the field.
+        横向：到最近一个比该点低、或不在栅格中的格子。
+        """
+        if not self.contains(north, east, altitude):
+            return 0.0
+        best = min(limit, self.cells[self.cell(north, east)] - altitude)
+        i0, j0 = self.cell(north, east)
+        reach = int(math.ceil(best / self.res)) + 1
+        for di in range(-reach, reach + 1):
+            for dj in range(-reach, reach + 1):
+                h = self.cells.get((i0 + di, j0 + dj))
+                if h is not None and altitude <= h:
+                    continue
+                n0 = self.origin[0] + (i0 + di) * self.res
+                e0 = self.origin[1] + (j0 + dj) * self.res
+                best = min(best, math.hypot(max(n0 - north, 0.0, north - n0 - self.res),
+                                            max(e0 - east, 0.0, east - e0 - self.res)))
+        return best
 
     def inflated(self, margin: float) -> 'HeightField':
         """Grow by margin sideways (a disk) and upwards. Cached per margin."""
@@ -258,12 +306,26 @@ class PlanCheck:
 # 有些东西要飞到跟前才看得到。这时必须先出来：每一段都不比起点更靠近（误差不超过余量的
 # 一档），出来之前只能移动。
 MARGIN_BANDS = 8
+# In the zone itself (a height field's reaches up to a cell past what was seen)
+# a plan may only back out: no point of any leg deeper in than where the plan
+# starts, by more than this (positions are rounded to the centimetre), and no
+# plan at all from deeper in than the margin. 在禁飞区本体内（高度栅格的本体比看到的
+# 多出至多一个格子）只能退出：任何一段上的任何一点都不比计划起点更深（误差不超过这么多，
+# 位置取整到厘米）；比余量还深则不接受任何计划。
+DEPTH_TOLERANCE = 0.02
 
 
 def _segment_hits(a, b, box: Box, step: float) -> bool:
     """Whether the straight segment a -> b, each (north, east, alt), enters box."""
     n = max(1, int(math.ceil(math.dist(a, b) / step)))
     return any(box.contains(*(a[k] + (b[k] - a[k]) * i / n for k in range(3)))
+               for i in range(n + 1))
+
+
+def _segment_deeper(a, b, zone: NoFly, depth: float, limit: float, step: float) -> bool:
+    """Whether any point of the segment a -> b is more than depth inside zone."""
+    n = max(1, int(math.ceil(math.dist(a, b) / step)))
+    return any(zone.depth(*(a[k] + (b[k] - a[k]) * i / n for k in range(3)), limit) > depth
                for i in range(n + 1))
 
 
@@ -292,17 +354,14 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
         err('the last skill must be land or return_home')
     boxes = [b.inflated(limits.margin) for b in limits.no_fly]
     bands: Dict[int, list] = {}
+    deepest: Dict[int, float] = {}
 
-    def nearer(z: int, p) -> Optional[NoFly]:
-        """Return zone z grown to just under p's distance from it; None if p is clear."""
-        if not boxes[z].contains(*p):
-            return None
+    def band(z: int, p) -> int:
+        """Return which band of zone z's margin p is in: 0 in the zone itself."""
         if z not in bands:
             bands[z] = [limits.no_fly[z].inflated(limits.margin * k / MARGIN_BANDS)
                         for k in range(MARGIN_BANDS)]
-        inside = [k for k, b in enumerate(bands[z]) if b.contains(*p)]
-        k = inside[0] if inside else MARGIN_BANDS
-        return bands[z][k - 1] if k > 0 else None     # in the zone itself: any way out
+        return next((k for k, b in enumerate(bands[z]) if b.contains(*p)), MARGIN_BANDS)
 
     home = (float(start[0]), float(start[1]))
     pos = (home[0], home[1], 0.0) if initial is None else tuple(map(float, initial))
@@ -341,15 +400,31 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
             if away > limits.max_distance:
                 err(f'{where}: {away:.1f} m from home, the limit is {limits.max_distance} m')
             for z, box in enumerate(boxes):
-                inner = nearer(z, pos)
-                if inner is None and box.contains(*pos):
-                    continue                    # starts in the zone itself: any way out
-                if inner is None and _segment_hits(pos, nxt, box, limits.sample_step):
-                    err(f'{where}: path from {_fmt(pos)} to {_fmt(nxt)} comes within '
-                        f'{limits.margin} m of no-fly box {box.name or "?"}')
-                elif inner is not None and _segment_hits(pos, nxt, inner, limits.sample_step):
-                    err(f'{where}: path from {_fmt(pos)} to {_fmt(nxt)} goes nearer no-fly '
-                        f'box {box.name or "?"} than it starts, within its margin')
+                path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
+                name = box.name or '?'
+                if not box.contains(*pos):
+                    if _segment_hits(pos, nxt, box, limits.sample_step):
+                        err(f'{path} comes within {limits.margin} m of no-fly box {name}')
+                    continue
+                k = band(z, pos)
+                if k > 0:
+                    if _segment_hits(pos, nxt, bands[z][k - 1], limits.sample_step):
+                        err(f'{path} goes nearer no-fly box {name} than it starts, '
+                            f'within its margin')
+                    continue
+                # In the zone itself: only out. Only a plan's start can be in it
+                # (from outside, no leg may enter it). 在本体内只能退出；只有计划的
+                # 起点可能在本体内（从外面进入的一段都不通过）。
+                body = bands[z][0]
+                if z not in deepest:
+                    d = body.depth(*pos, limits.margin)
+                    deepest[z] = d + DEPTH_TOLERANCE
+                    if d >= limits.margin:
+                        err(f'{where}: starts {limits.margin} m or more inside no-fly box '
+                            f'{name}: no way out of it can be checked')
+                if _segment_deeper(pos, nxt, body, deepest[z], limits.margin,
+                                   limits.sample_step):
+                    err(f'{path} goes deeper into no-fly box {name} than the plan starts')
         pos = nxt
     # The final descent (land or return_home) goes straight down.
     for box in boxes:

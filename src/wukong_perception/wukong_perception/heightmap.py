@@ -254,27 +254,31 @@ def _gradient(top: np.ndarray, i: int, j: int, r: int) -> Optional[Tuple[float, 
 
 
 def edge_cells(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: float = 1.8,
-               clear_below: Optional[Callable[[float, float], float]] = None
+               clear_below: Optional[Callable[[float, float, float], float]] = None
                ) -> List[EdgeCell]:
     """
     Find cells of the building where the roof ends in a drop of more than `drop` m.
 
-    The drop shows as lower cells just outside. clear_below(north, east), if
-    given, is the lowest height at which a depth ray crossed that point
-    unhindered (FreeSpace.ceiling_at): a cell with no points counts as lower
-    when a ray crossed it more than `drop` below the roof. With a 10 m depth
-    range the ground next to the walls is seldom in view, but the rays that
-    hit the walls pass there. This only finds where the roof ends; it says
-    nothing about what is above the ray, so it never clears a route
+    The drop shows as lower cells just outside. clear_below(north, east,
+    height), if given, says how far down from height (altitude frame) the
+    column there is seen free, unbroken (VoxelMap.open_down_from): a cell
+    with no points counts as lower when it is seen free from the roof's
+    height down to more than `drop` below it. With a 10 m depth range the
+    ground next to the walls is seldom in view, but the rays that hit the
+    walls pass there. From the roof's height: rays through a window cross the
+    rooms under a roof never seen, low down, and the roof goes on above them.
+    This only finds where the roof ends; it never clears a route
     (docs/OBSTACLE_AVOIDANCE.md, L2). 屋面在外侧下降超过 drop 米处即为边缘。
-    clear_below 给出射线无阻穿过某点的最低高度：没有点的格子，若有射线在比屋面低
-    drop 米以上处穿过，也算作“更低”。10 米量程下墙根附近的地面很少能看到，但打到墙上的
-    射线会从那里穿过。这只用来判断屋面在哪里结束，不说明射线上方有什么，不能用来放行航线。
+    clear_below 给出一列从某个高度往下连续确认为空到多低：没有点的格子，若从屋面的高度
+    往下确认为空、一直到比屋面低 drop 米以上，也算作“更低”。10 米量程下墙根附近的地面
+    很少能看到，但打到墙上的射线会从那里穿过。从屋面的高度算起：透过窗户的射线在没看到的
+    屋顶下方低处穿过房间，屋面在它们上方继续。这只用来判断屋面在哪里结束，不能用来放行航线。
     """
     top = hm.top
     out = []
     rows, cols = top.shape
     look = max(3, int(round(1.2 / hm.res)))      # look this far outwards for the drop
+    ground = hm.ground_level
     for i, j in np.argwhere(mask):
         h = top[i, j]
         if not np.isfinite(h) or h < min_height:
@@ -292,8 +296,8 @@ def edge_cells(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: f
                     if clear_below is not None:
                         n = hm.origin[0] + (a + 0.5) * hm.res
                         e = hm.origin[1] + (b + 0.5) * hm.res
-                        if clear_below(n, e) - hm.ground_level < h - drop:
-                            lower = True           # a ray passed well below the roof
+                        if clear_below(n, e, h + ground) - ground < h - drop:
+                            lower = True           # seen free from the roof down
                             break
                     continue                       # no data here: look further out
                 if t >= h - 0.3:

@@ -40,7 +40,20 @@ CAMERA_OFFSET_FRD = (0.132, 0.0, -0.26)
 # 上方。在扫描改为只穿过已确认为空的空间逐步探索之前，取 18.5 米。环境变量
 # WUKONG_DEPTH_RANGE 可以试别的值（如 10）：离线六个场景在 10 米下都通过；Gazebo 中
 # （2026-11-29）联排和三栋独立屋也通过，two_storey 没有：扫描对齐把一次扫描转错了方向。
-DEPTH_RANGE = float(os.environ.get('WUKONG_DEPTH_RANGE', '18.5'))
+
+
+def depth_range_from(text: str) -> float:
+    """Return the depth range given as text (WUKONG_DEPTH_RANGE): a positive number of metres."""
+    try:
+        r = float(text)
+    except ValueError:
+        r = math.nan
+    if not (math.isfinite(r) and r > 0.0):
+        raise ValueError(f'WUKONG_DEPTH_RANGE must be a positive number of metres, not {text!r}')
+    return r
+
+
+DEPTH_RANGE = depth_range_from(os.environ.get('WUKONG_DEPTH_RANGE', '18.5'))
 
 # Depth frames taken in flight, for the voxel map: a new one each time the
 # vehicle has moved this far or turned this much since the last frame kept

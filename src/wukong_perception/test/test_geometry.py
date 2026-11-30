@@ -7,8 +7,8 @@ import math
 import numpy as np
 import pytest
 
-from wukong_perception.geometry import (compass, depth_to_points, Eave, Intrinsics,
-                                        segment_eave, segments_for)
+from wukong_perception.geometry import (compass, depth_range_from, depth_to_points, Eave,
+                                        Intrinsics, segment_eave, segments_for)
 
 K = Intrinsics(432.5, 432.5, 320.0, 240.0)
 
@@ -127,3 +127,11 @@ def test_a_frame_in_flight_is_kept_every_metre_or_turn():
     assert new_viewpoint(last, (0.6, 0.6, 5.6, math.radians(179)))         # 1.0 m, climbing
     assert not new_viewpoint(last, (0.0, 0.0, 5.0, math.radians(-170)))    # 11 deg across south
     assert new_viewpoint(last, (0.0, 0.0, 5.0, math.radians(-165)))        # 16 deg
+
+
+def test_the_depth_range_must_be_a_positive_number_of_metres():
+    assert depth_range_from('10') == 10.0
+    assert depth_range_from(' 18.5 ') == 18.5
+    for bad in ('0', '-1', 'nan', 'inf', 'ten', ''):
+        with pytest.raises(ValueError, match='WUKONG_DEPTH_RANGE'):
+            depth_range_from(bad)

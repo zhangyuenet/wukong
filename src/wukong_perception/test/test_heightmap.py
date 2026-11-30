@@ -140,8 +140,29 @@ def test_rays_below_the_roof_edge_stand_in_for_unseen_ground():
     hm = HeightMap.from_points(pts, res=0.2)
     target = buildings(hm, (0.0, 0.0))[0]
     assert eave_lines(hm, edge_cells(hm, target.cells)) == []
-    low = eave_lines(hm, edge_cells(hm, target.cells, clear_below=lambda n, e: 1.0))
+    low = eave_lines(hm, edge_cells(hm, target.cells, clear_below=lambda n, e, h: 1.0))
     assert sorted(e.name for e in low) == ['north gutter', 'south gutter']
     # Rays only above the roof say nothing about where it ends. 只从屋面上方经过的射线不算。
-    high = eave_lines(hm, edge_cells(hm, target.cells, clear_below=lambda n, e: 9.0))
+    high = eave_lines(hm, edge_cells(hm, target.cells, clear_below=lambda n, e, h: 9.0))
     assert high == []
+
+
+def test_a_ray_through_a_window_under_a_roof_not_seen_is_no_end_of_it():
+    """
+    Half the roof never seen, a ray through the windows under it: the roof does not end there.
+
+    Seen free from the highest free voxel down, that column looked open below
+    the roof, and the seen half got a false eave facing the unseen one.
+    只看到半个屋顶，另一半下面只有一条透过窗户的射线：屋面并不在那里结束。从最高的空体素
+    往下算时，这一列看起来在屋面以下是空的，看到的一半朝没看到的一半多出一条假屋檐。
+    """
+    from wukong_perception.voxels import FREE, VoxelMap
+    corners = [(0.0, -12.0, 0.0), (0.0, 12.0, 0.0), (30.0, -12.0, 0.0), (30.0, 12.0, 0.0)]
+    house = _drop_ground(synthetic_house(step=0.1))
+    hm = HeightMap.from_points(np.vstack([house[house[:, 0] < 16.0], corners]), res=0.2)
+    target = buildings(hm, (0.0, 0.0))[0]
+    m = VoxelMap((0.0, 0.0))
+    m.add_rays((16.6, -8.0, 1.0), np.array([[16.6, 8.0, 1.0]]), np.array([False]))
+    assert m.states(np.array([[16.6, 0.0, 1.0]]))[0] == FREE   # 1 m up, under the roof
+    found = eave_lines(hm, edge_cells(hm, target.cells, clear_below=m.open_down_from))
+    assert not [e for e in found if 'north' in e.name]

@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Unit tests for the pre-flight plan check."""
 
+import math
+
+import pytest
+
 from wukong_flight.skills import (Box, check_plan, GoTo, Hover, Land, Limits, ReturnHome,
                                   Scan, Takeoff, TakePhoto)
 
@@ -131,3 +135,48 @@ def test_a_plan_that_starts_within_the_margin_must_get_out_first():
     errors = check_plan([Scan('x'), GoTo(7.0, 0.0, 5.0), ReturnHome()], LIMITS,
                         initial=here).errors
     assert any('move out of it first' in e for e in errors)
+
+
+def test_a_plan_that_starts_in_a_zone_itself_may_only_back_out():
+    """Starting 0.1 m inside the wall: straight out passes, 2 m further in first does not."""
+    here = (11.1, 0.0, 5.0)
+    assert check_plan([GoTo(7.0, 0.0, 5.0), ReturnHome()], LIMITS, initial=here).ok
+    errors = check_plan([GoTo(13.1, 0.0, 5.0), GoTo(7.0, 0.0, 5.0), ReturnHome()], LIMITS,
+                        initial=here).errors
+    assert any('deeper into no-fly box house than the plan starts' in e for e in errors)
+    # Nor a little further in on each leg. 每段只深一点也不行。
+    errors = check_plan([GoTo(11.15, 0.0, 5.0), GoTo(11.2, 0.0, 5.0), GoTo(7.0, 0.0, 5.0),
+                         ReturnHome()], LIMITS, initial=here).errors
+    assert any('deeper into no-fly box house' in e for e in errors)
+    # Deep inside, no way out can be checked. 在很深处，任何退出路线都无法检查。
+    errors = check_plan([GoTo(7.0, 0.0, 2.0), ReturnHome()], LIMITS,
+                        initial=(15.0, 0.0, 2.0)).errors
+    assert any('inside no-fly box house' in e for e in errors)
+
+
+def test_next_to_a_height_field_wall_is_in_the_zone_itself():
+    """A height field's zone reaches a cell past what was seen: 0.1 m off the wall is in it."""
+    from wukong_flight.skills import HeightField
+    cells = {(i, j): 6.0 for i in range(20, 36) for j in range(-10, 10)}   # north 10..18
+    lim = Limits(no_fly=(HeightField((0.0, 0.0), 0.5, cells, 'house'),))
+    here = (9.9, 0.0, 4.0)
+    assert lim.no_fly[0].inflated(0.0).contains(*here)
+    assert check_plan([GoTo(7.0, 0.0, 4.0), ReturnHome()], lim, initial=here).ok
+    errors = check_plan([GoTo(12.0, 0.0, 4.0), GoTo(7.0, 0.0, 4.0), ReturnHome()], lim,
+                        initial=here).errors
+    assert any('deeper into no-fly box house' in e for e in errors)
+
+
+def test_how_deep_a_point_is_in_each_kind_of_zone():
+    from wukong_flight.skills import Cylinder, HeightField, RotatedBox
+    assert HOUSE.depth(11.3, 0.0, 2.0, 2.0) == pytest.approx(0.3)
+    assert HOUSE.depth(15.0, 0.0, 4.8, 2.0) == pytest.approx(0.5)      # 0.5 m under the top
+    assert HOUSE.depth(15.0, 0.0, 1.0, 2.0) == 2.0                      # at most the limit
+    assert HOUSE.depth(10.0, 0.0, 1.0, 2.0) == 0.0                      # outside
+    box = RotatedBox((10, 10), 10, 4, 45, 6, 'h')
+    assert box.depth(10 + 3, 10 + 3, 2, 5.0) == pytest.approx(5 - math.hypot(3, 3))
+    assert Cylinder((0, 0), 5, 6).depth(3, 0, 1, 5.0) == pytest.approx(2.0)
+    hf = HeightField((0.0, 0.0), 0.5, {(i, 0): 6.0 for i in range(10)})   # north 0..5, 0.5 wide
+    assert hf.depth(2.0, 0.1, 5.0, 2.0) == pytest.approx(0.1)          # 0.1 m from its west side
+    assert hf.depth(4.8, 0.25, 5.0, 2.0) == pytest.approx(0.2)         # 0.2 m from its north end
+    assert hf.depth(2.0, 0.25, 5.9, 2.0) == pytest.approx(0.1)         # 0.1 m under the top

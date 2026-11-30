@@ -1681,16 +1681,19 @@ class HouseTask(GutterTask):
             return None, None, self.decide_note
         # Where the ground beside a wall was not seen (often, with a 10 m depth
         # range), the voxel map shows the roof ends there: the space outside the
-        # eave is seen free from above down to below it, the rays that hit the
-        # wall crossing under it. Only seen free from above: rays through the
-        # windows cross the rooms under the roof too (FreeSpace, the lowest ray
-        # crossing, bent a Gazebo row_end eave by 1 m that way). 墙根旁的地面没看到时
-        # （10 米量程下常见），体素地图说明屋面在那里结束：屋檐外侧从上方一直到屋檐下方都
-        # 确认为空，打到墙上的射线从屋檐下方穿过。只算从上方连续为空的：透过窗户的射线也会
-        # 从屋顶下方的房间穿过（FreeSpace 取最低的空射线，Gazebo 中曾因此把 row_end 的一段
-        # 屋檐拉歪 1 米）。
+        # eave is seen free from the roof's height down to below it, the rays that
+        # hit the wall crossing under it. Only from the roof's height: rays through
+        # the windows cross the rooms under the roof too (FreeSpace, the lowest ray
+        # crossing, bent a Gazebo row_end eave by 1 m that way), and under a roof
+        # never seen they are the highest free voxels. In Gazebo at 10 m the space
+        # outside every eave was seen free from above the roof down (2026-11-29).
+        # 墙根旁的地面没看到时（10 米量程下常见），体素地图说明屋面在那里结束：屋檐外侧从
+        # 屋面的高度一直到屋檐下方都确认为空，打到墙上的射线从屋檐下方穿过。只从屋面的高度
+        # 算起：透过窗户的射线也会从屋顶下方的房间穿过（FreeSpace 取最低的空射线，Gazebo 中
+        # 曾因此把 row_end 的一段屋檐拉歪 1 米），没看到的屋顶下面，最高的空体素就是它们。
+        # Gazebo 10 米时，每条屋檐外侧从屋面以上到屋檐以下都确认为空（2026-11-29）。
         eaves = eave_lines(hm, edge_cells(hm, target.cells,
-                                          clear_below=self._update_voxels().open_down_to))
+                                          clear_below=self._update_voxels().open_down_from))
         if self.is_row:
             # Outside the survey window the row was only glimpsed past the target
             # unit: fragments seen from there are not reliable eaves.
