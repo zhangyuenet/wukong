@@ -54,7 +54,9 @@ class _RecordingClassifier:
         try:
             c = self.inner.classify_house(*args, **kwargs)
         except Exception as e:  # noqa: B902 - kept, then raised again as it was
-            self.events.append({'house_error': f'{type(e).__name__}: {e}'})
+            # The message as the task words it (str(e)), and the type apart.
+            # 消息按任务的写法保存（str(e)），类型另存。
+            self.events.append({'house_error': str(e), 'error_type': type(e).__name__})
             raise
         self.events.append({'house': dataclasses.asdict(c)})
         return c
@@ -190,7 +192,7 @@ class ReplayClassifier:
             raise ReplayError('the task asked what kind of house more often than the flight did')
         e = self.answers.pop(0)
         if 'house_error' in e:
-            raise RuntimeError(e['house_error'])
+            raise RuntimeError(e['house_error'])     # str() gives the message as recorded
         d = dict(e['house'])
         if d.get('unit') is not None:
             d['unit'] = tuple(tuple(p) for p in d['unit'])

@@ -53,18 +53,36 @@ def test_takes_a_decision_left_over_come_with_the_next_one():
 
 
 def test_house_answers_are_given_again_in_order_and_failures_too():
-    unit = [[11.0, -3.0], [11.0, 3.0]]
-    events = [{'decide': 'discovery'},
-              {'house': {'kind': 'townhouse_row', 'storeys': 2, 'garage': 'none',
-                         'unit': unit, 'end_unit': False, 'confidence': 'high',
-                         'notes': 'as recorded', 'source': 'model'}},
-              {'house_error': 'RuntimeError: network down'}]
+    from wukong_mission.replay import _RecordingClassifier
+    answer = Classification('townhouse_row', 2, 'none', ((11.0, -3.0), (11.0, 3.0)), False,
+                            'high', 'as recorded', 'model')
+
+    class _Live:
+        """Answers once, then fails as a network would."""
+
+        def __init__(self):
+            self.calls = 0
+
+        def classify_house(self, *args):
+            self.calls += 1
+            if self.calls > 1:
+                raise ConnectionError('network down')
+            return answer
+    events = []
+    live = _RecordingClassifier(_Live(), events)
+    assert live.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp') == answer
+    with pytest.raises(ConnectionError) as recorded:
+        live.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp')
+    events = json.loads(json.dumps(events))          # as saved and loaded
     c = ReplayClassifier(events)
-    first = c.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp')
-    assert first == Classification('townhouse_row', 2, 'none', ((11.0, -3.0), (11.0, 3.0)),
-                                   False, 'high', 'as recorded', 'model')
-    with pytest.raises(RuntimeError, match='network down'):
+    assert c.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp') == answer
+    with pytest.raises(RuntimeError) as replayed:
         c.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp')
+    # The task words a failure with str(e): it must read the same. Codex's
+    # review of PR #1: it read "RuntimeError: network down" in the replay.
+    # 任务用 str(e) 描述失败，重放时必须相同；Codex 审查时发现重放成了带类型名的写法。
+    assert str(replayed.value) == str(recorded.value) == 'network down'
+    assert events[1]['error_type'] == 'ConnectionError'
 
 
 def test_settings_the_code_no_longer_has_are_left_out_and_named():
