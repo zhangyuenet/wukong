@@ -1,0 +1,11 @@
+{
+  "kind": "townhouse_row",
+  "storeys": 2,
+  "garage": "not_visible",
+  "units": null,
+  "unit_from_m": -1.5,
+  "unit_to_m": 4.5,
+  "end_unit": false,
+  "confidence": "medium",
+  "notes": "The red line falls on a green-walled home that shares walls with a beige home and a blue home to the left and a dark-walled home to the right; its edges sit at a downspout near -1.5 m and a colour change near 4.5 m on the ruler."
+}

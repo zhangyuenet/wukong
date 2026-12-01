@@ -37,7 +37,7 @@ from wukong_flight.px4_link import Px4Link
 from wukong_flight.skills import describe
 
 from . import llm
-from .classify import Classification, ClaudeClassifier, TruthClassifier
+from .classify import Classification, ClaudeClassifier, RecordedClassifier, TruthClassifier
 from .house_task import HouseTask
 from .judge import ClaudeJudge, FakeJudge, Verdict
 from .planner import (ClaudePlanner, GutterPlanner, OfflineGutterPlanner, Plan, PlanningError,
@@ -117,6 +117,9 @@ def _parse_args(argv):
     p.add_argument('--out', default=None, help='output directory for photos and report')
     p.add_argument('--judge-timeout', type=float, default=120.0,
                    help='seconds to wait for photo judgements after landing')
+    p.add_argument('--house-answer', default=None, metavar='JSON',
+                   help='sim: answer what kind of house it is with this recorded answer '
+                        '(e.g. sim/answers/row_end_judged_middle.json) instead of asking')
     p.add_argument('--fly-unseen', action='store_true',
                    help='plan as M3 did, space not seen counting as free outside the house '
                         '(not safe; for comparison). By default the survey and photos fly '
@@ -177,7 +180,10 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
         if args.fly_unseen:
             task.survey = dataclasses.replace(task.survey, seen_free_only=False)
             say('[run_task] planning as M3 did: space not seen counts as free outside the house')
-        if not args.offline:       # judge the kind of house from a photo 根据照片判断房屋类型
+        if args.house_answer:      # sim only: a recorded answer 仅用于仿真：录下的回答
+            task.classifier = RecordedClassifier(args.house_answer)
+            say(f'[run_task] house type from the recorded answer {args.house_answer}')
+        elif not args.offline:     # judge the kind of house from a photo 根据照片判断房屋类型
             task.classifier = ClaudeClassifier(args.model)
         else:                      # sim only: the scenario's truth stands in for Claude
             task.classifier = TruthClassifier.beside(args.map_path)

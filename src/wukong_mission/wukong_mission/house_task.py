@@ -37,7 +37,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 import numpy as np
 from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, Land, Limits,
                                   ReturnHome, Scan, Skill, Takeoff, TakePhoto)
-from wukong_perception.geometry import DEPTH_RANGE, Eave, merge
+from wukong_perception.geometry import compass, DEPTH_RANGE, Eave, merge
 from wukong_perception.heightmap import (building_rectangle, buildings, eave_lines, edge_cells,
                                          FreeSpace, ground_height, HeightMap, Rectangle)
 from wukong_perception.register import align_scans, Alignment
@@ -134,6 +134,21 @@ class SurveyConfig:
     row_window: float = 12.0
     seen_fill: float = 0.6              # m; holes this small in seen ground count as seen
     row_extension: float = 15.0         # m; a row may go on this far past what is seen
+    # Where a row ends, as depth sees it: rays crossed the strip just past the
+    # seen outline (end_strip, m past it), across the row, lower than any home
+    # stands (end_clear, m above the ground) over end_seen_share of it. A row
+    # that went on would have stopped them. A home read from the photo whose end
+    # is within end_unit_gap of such an end is the end unit (no home is that
+    # narrow), whatever the photo was judged: in Gazebo, an end unit's side
+    # wall, in shadow, was once taken for another home. 深度看到的整排尽头：
+    # 射线从看到的轮廓外侧那一条地带横穿而过，高度低于任何住宅（离地 end_clear 米），
+    # 覆盖其中 end_seen_share 的部分；整排若继续，射线会被挡住。照片读出的那一户离这样的
+    # 尽头不到 end_unit_gap 米时就是端户（没有这么窄的住宅），不论照片怎么判断：Gazebo
+    # 中曾把端户背光的侧墙当成另一户。
+    end_strip: Tuple[float, float] = (0.5, 2.0)
+    end_clear: float = 2.5
+    end_seen_share: float = 0.6
+    end_unit_gap: float = 3.0
     visit_radius: float = 3.0           # m around where the drone has been: known free
     max_stations: int = 40
     # Photograph this far past a party wall read from the overview photo, so
@@ -227,6 +242,14 @@ def _distance_to(hm: HeightMap, cells: np.ndarray, p: Sequence[float]) -> float:
 def _long_axis(r: Rectangle) -> Rectangle:
     """Return the same rectangle with u along its longer side (a row's long axis)."""
     if r.width > r.length:
+        return Rectangle(r.center, r.width, r.length, (r.bearing_deg + 90) % 360)
+    return r
+
+
+def _along(r: Rectangle, a: Tuple[float, float], b: Tuple[float, float]) -> Rectangle:
+    """Return the same rectangle with u along the side nearer the direction from a to b."""
+    (ua, va), (ub, vb) = r.to_uv(a), r.to_uv(b)
+    if abs(vb - va) > abs(ub - ua):
         return Rectangle(r.center, r.width, r.length, (r.bearing_deg + 90) % 360)
     return r
 
@@ -1227,6 +1250,7 @@ class HouseTask(GutterTask):
         self.full_rect = building_rectangle(hm, target)
         self.rect = self.full_rect
         if self.is_row:
+            self._end_unit_from_depth(hm)
             self.rect = self._row_window(self.full_rect)
         self.building_top = target.top + hm.ground_level
 
@@ -1311,6 +1335,9 @@ class HouseTask(GutterTask):
             return None
         if c.unit is None:
             return 'could not tell where the home to inspect begins and ends in the row'
+        hm = self._heightmap()
+        if hm is not None:
+            self._end_unit_from_depth(hm)
         # The home read off the ruler must be the one the drone looked at.
         # 从刻度尺上读出的那一户必须是无人机正对的那一户。
         r = _long_axis(self.full_rect)
@@ -1390,6 +1417,69 @@ class HouseTask(GutterTask):
         if r.length / 2 - hi < 1.0:
             hi = r.length / 2
         return lo, hi
+
+    def _row_ends_seen(self, hm: HeightMap, r: Rectangle) -> Tuple[bool, bool]:
+        """
+        Return whether depth shows the row ending at each end of r along u (-u, +u).
+
+        r: the row's outline as seen, u along the row.
+        Seen ending: over end_seen_share of the strip just past that end, across
+        the row, nothing was seen standing end_clear above the ground, and either
+        the ground was seen or rays crossed lower than that. (A ray under
+        something seen standing, as through a gateway, does not count.)
+        深度是否看到整排在轮廓两端（-u、+u）结束：轮廓外那条地带横穿整排的部分里，至少
+        end_seen_share 的格子没看到高于离地 end_clear 米的东西，并且看到了地面或有射线
+        低于这个高度穿过（从看到的东西下面穿过的射线不算，比如过街门洞）。
+        """
+        s = self.survey
+        self._update_free_space()
+        g = hm.ground_level
+        rows, cols = hm.top.shape
+        across = np.arange(-r.width / 2 + 0.5, r.width / 2 - 0.5 + 1e-6, 0.5)
+        past = np.arange(s.end_strip[0], s.end_strip[1] + 1e-6, 0.5)
+        seen = []
+        for side in (-1, 1):
+            low = []
+            for d in past:
+                for v in across:
+                    n, e = r.to_ne(side * (r.length / 2 + d), v)
+                    i, j = hm.cell(n, e)
+                    if 0 <= i < rows and 0 <= j < cols and np.isfinite(hm.top[i, j]):
+                        top = float(hm.top[i, j])
+                    else:
+                        top = self.free.ceiling_at(n, e)
+                    low.append(top - g < s.end_clear)
+            seen.append(bool(low) and float(np.mean(low)) >= s.end_seen_share)
+        return seen[0], seen[1]
+
+    def _end_unit_from_depth(self, hm: HeightMap) -> None:
+        """
+        Take the target for an end unit if depth shows the row ending just past it.
+
+        The photo's judgement of middle or end gives way to what depth measured;
+        the report says so. 照片判断的中间户/端户让位于深度测量的结果，报告中写明。
+        """
+        c = self.house
+        if c is None or c.unit is None or c.end_unit or self.full_rect is None:
+            return
+        # Along the row as the photo was read: the unit's ends lie on the ruler, along
+        # the front. The part seen at first may be deeper than it is wide, its longer
+        # side across the row (row_end at 10 m in Gazebo: 6.6 m deep, 5.8 m wide).
+        # 沿照片读数的方向：户界在沿房屋正面的刻度尺上。刚看到的部分可能进深比宽度大，
+        # 长边横穿联排（Gazebo 中 10 米的 row_end：进深 6.6 米，宽 5.8 米）。
+        r = _along(self.full_rect, *c.unit)
+        lo, hi = sorted(r.to_uv(p)[0] for p in c.unit)
+        ends = self._row_ends_seen(hm, r)
+        for seen, gap, bearing in ((ends[0], lo + r.length / 2, r.bearing_deg + 180),
+                                   (ends[1], r.length / 2 - hi, r.bearing_deg)):
+            if seen and gap <= self.survey.end_unit_gap:
+                why = (f'depth shows the row ending {max(gap, 0.0):.1f} m past it, at its '
+                       f'{compass(bearing)} end')
+                self.house = dataclasses.replace(
+                    c, end_unit=True,
+                    notes=f'{c.notes} Judged a middle unit from the photo, but {why}.')
+                self.log(f'[house] an end unit after all: {why}')
+                return
 
     def _unit_rect(self) -> Optional[Rectangle]:
         r = self.full_rect

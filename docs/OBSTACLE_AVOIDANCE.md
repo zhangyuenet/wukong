@@ -1505,8 +1505,42 @@ review, and items 12–16 were added)
      for another reason: the photo was judged a middle unit ("a dark-walled home to the
      right"), so the row was taken to go on past its east end, the stations there fell in
      the unseen extension, and the east gutter came out 3.3 m of 11 m (the unit reading,
-     section 8). At 18.5 m (`log/eval_m2/20261201-000439`, KEEP) all six pass. At 10 m
+     the next entry). At 18.5 m (`log/eval_m2/20261201-000439`, KEEP) all six pass. At 10 m
      row_end has now passed 4 and row_middle 5 of their last 6 runs.
+   - 2026-12-01, the end unit from depth (`HouseTask._row_ends_seen`,
+     `_end_unit_from_depth`; episode
+     `knowledge/episodes/2026-12-01-end-unit-seen-from-depth.md`): in (4)'s round the
+     end unit's side wall, in shadow, was taken for another home, and the unit's east end
+     was read 1.4 m short. Of the 52 row judgements kept from Gazebo it is the only wrong
+     one (1 of 26 on row_end, 0 of 26 on row_middle). But the drone, finding the house
+     from east of its end, had looked past that end before the photo: offline, rays had
+     crossed the strip 0.5-2 m past it 1.5-3 m above the ground. Now depth checks a
+     "middle unit": the row ends at one end of the outline seen if over 60% of that strip,
+     across the row, rays crossed lower than 2.5 m above the ground or the ground was seen
+     (a ray under something seen standing, as through a gateway, does not count); a unit
+     read to end within 3 m of such an end is the end unit (`SurveyConfig.end_strip`,
+     `end_clear`, `end_seen_share`, `end_unit_gap`). Checked at the photo and at every
+     survey step, only from middle to end; the report's notes say so. The ends are taken
+     along the ruler (the line through the unit's ends), not along the outline's longer
+     side: in Gazebo the part seen at the photo was 6.6 m deep and 5.8 m wide, so the
+     longer side ran across the row (offline it came out the other way round). Unit tests
+     for both shapes, for a unit 6.5 m from the end and for nothing seen past it (both
+     stay middle units), for an end seen later, and for the gateway. `run_task
+     --house-answer` (`HOUSE_ANSWER=... ./scripts/eval_m2.sh`) gives a recorded answer
+     instead of asking, to fly again with a judgement met before; the one above is
+     `sim/answers/row_end_judged_middle.json`. Offline with that answer (a middle unit,
+     its east end 1.5 m short): before, the east gutter was not surveyed; now it is an end
+     unit from the photo on, at 10 m and 18.5 m, and passes. In row_middle at most 20% of
+     the strips past the ends were seen low, its unit's ends 4-14 m from them. All twelve
+     runs: the same results and distances. Gazebo at 10 m with the recorded answer: the
+     first version, along the longer side (`log/eval_m2/20261201-092324`, KEEP), turned it
+     into an end unit only at a later survey step ("depth shows the row ending 1.4 m past
+     it, at its east end"); the east gutter came out 11.4 m, 11/11 right, no problems.
+     Along the ruler (`-095316`, KEEP): an end unit at the photo, before any station
+     ("ending 1.3 m past it"); east gutter 11.5 m, 11/11, no problems. With Claude judging (`log/eval_m2/20261201-093232`, KEEP): row_end
+     10/10 (judged an end unit), row_middle 8/8 (stays a middle unit). Each row has now
+     passed 4 of its last 6 runs at 10 m; both row_end failures are fixed, row_middle's
+     far low ring is still open, and one row_middle run was the flake.
    - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
      up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
      only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be

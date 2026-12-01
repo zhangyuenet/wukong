@@ -59,3 +59,18 @@ def test_offline_truth_of_an_m2_scenario_is_a_single_storey_house(tmp_path):
     answer = c.classify_house('', (0.0, 0.0, 6.0, 0.0, 0.0, 0.0), ((0, 0), (1, 0)), 1.0, '')
     assert (answer.kind, answer.storeys, answer.confidence) == ('detached', 1, 'high')
     assert TruthClassifier.beside(str(tmp_path / 'nowhere' / 'map.yaml')) is None
+
+
+def test_a_recorded_answer_is_given_again_on_this_flight_s_ruler(tmp_path):
+    from wukong_mission.classify import RecordedClassifier
+    ans = HouseKind(kind='townhouse_row', storeys=2, garage='not_visible', unit_from_m=-1.5,
+                    unit_to_m=4.5, end_unit=False, confidence='medium', notes='as recorded')
+    (tmp_path / 'answer.json').write_text(ans.model_dump_json())
+    photo = tmp_path / 'p.jpg'
+    Image.new('RGB', (1920, 1080), (128, 128, 128)).save(photo)
+    c = RecordedClassifier(str(tmp_path / 'answer.json')).classify_house(
+        str(photo), (0.0, 0.0, 6.0, 0.0, 0.0, 0.0), ((11.0, -6.0), (11.0, 6.0)), 2.5,
+        str(tmp_path))
+    assert (tmp_path / 'house_overview_ruler.jpg').exists()      # the photo is still marked
+    assert c.unit == ((11.0, -7.5), (11.0, -1.5)) and c.end_unit is False
+    assert c.notes == 'as recorded' and c.source == 'model'

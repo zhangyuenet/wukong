@@ -340,8 +340,11 @@ How a task runs:
    3 metres from either end), and once settled takes a photo, draws on it a scale with one
    mark per metre and a centre line, and has Claude judge whether it is a detached house or
    a townhouse row; for a row Claude must also read off the boundaries of the unit the centre
-   line falls on. For an end unit, the outer end is simply the end of the whole row. If the
-   judgement fails, the unit boundaries cannot be read, or the unit read off is not the one
+   line falls on. For an end unit, the outer end is simply the end of the whole row. Depth
+   checks "middle unit": if rays have crossed low (under 2.5 m) just past one end of the row
+   as seen, the row ends there, and a unit read to end within 3 m of it is the end unit,
+   whatever the photo was judged; the report says so (in Gazebo an end unit's side wall, in
+   shadow, was once taken for another home). If the judgement fails, the unit boundaries cannot be read, or the unit read off is not the one
    on the centre line, nothing is inspected: the drone returns home directly and the report
    states why; otherwise it would inspect the neighbours' gutters. When Claude is not
    confident, the drone still inspects according to its judgement, and the report's
@@ -427,6 +430,11 @@ Depth readings beyond 10 metres are discarded (`geometry.DEPTH_RANGE`, the defau
 yet every time: OBSTACLE_AVOIDANCE.md section 8, item 1). `--depth-range 18.5` runs the range used
 before, as does the environment variable `WUKONG_DEPTH_RANGE`; the Gazebo counterpart is
 `DEPTH_RANGE=18.5 ./scripts/eval_m2.sh`.
+To fly again with a house-type judgement met before, give the recorded answer instead of
+asking Claude: `run_task --house-answer sim/answers/row_end_judged_middle.json`, or
+`HOUSE_ANSWER=sim/answers/row_end_judged_middle.json ./scripts/eval_m2.sh row_end` (that
+file is the one row_end photo judged a middle unit, `log/eval_m2/20261130-230746`). The
+ruler readings are placed with the ruler of the new flight.
 
 ## 10. Troubleshooting
 

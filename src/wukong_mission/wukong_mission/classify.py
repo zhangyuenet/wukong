@@ -155,6 +155,24 @@ class ClaudeClassifier(_ClassifyHouse):
                          effort=self.effort, max_tokens=4000)
 
 
+class RecordedClassifier(_ClassifyHouse):
+    """
+    Sim only: gives an answer a model once gave (a HouseKind, as JSON) instead of asking.
+
+    To fly again with the same judgement, such as a wrong one met in Gazebo. The
+    ruler readings are placed on the ground with this flight's ruler.
+    仅用于仿真：不问模型，直接给出模型曾经的回答（HouseKind 的 JSON），用来带着同样的判断
+    再飞一次，比如 Gazebo 中遇到的一次误判。刻度读数按这次飞行画的刻度尺换算到地面。
+    """
+
+    def __init__(self, path: str) -> None:
+        with open(path) as f:
+            self.answer = HouseKind.model_validate_json(f.read())
+
+    def classify(self, annotated: str) -> HouseKind:
+        return self.answer
+
+
 def from_answer(ans: HouseKind, front: Tuple[Point, Point],
                 source: str = 'model') -> Classification:
     """Turn ruler readings into the unit's ends on the ground (north, east)."""

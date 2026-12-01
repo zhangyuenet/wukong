@@ -200,6 +200,94 @@ def test_an_answer_with_low_confidence_is_still_used():
     assert t._classify() is None and t.is_row     # the home read still has to be the one seen
 
 
+# Rays 2 m above the ground just past the east end of _row_past_its_end's row,
+# from in front of it, with no return: looking past the end along the row.
+# 在 _row_past_its_end 那排房屋东端外侧离地 2 米处穿过的射线：从正面沿着房屋看过它的尽头。
+PAST_THE_EAST_END = ((6.0, 1.25, 2.0),
+                     np.array([(22.0, e, 2.0) for e in (0.75, 1.25, 1.75, 2.25)]),
+                     np.zeros(4, bool))
+
+
+def _row_past_its_end(unit, rays=(), size=(10.0, 14.0)):
+    """
+    Return a task that has photographed a row, its height map and the row.
+
+    Seen of the row: size (north, east) m, from north 10 and east 0 northwards and westwards.
+    """
+    from wukong_perception.heightmap import building_rectangle, buildings
+    n, e = np.meshgrid(np.arange(-2.0, 9.0, 0.2), np.arange(-20.0, 10.0, 0.2))
+    ground = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])   # in front only
+    far = [(30.0, -20.0, 0.0), (30.0, 10.0, 0.0)]       # the grid reaches past the roof
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', log=lambda m: None)
+    seen = _block((10.0 + size[0] / 2, -size[1] / 2), size, 6.0)
+    t.depth = _Scans(np.vstack([seen, ground, far]), rays=rays)
+    hm = t._heightmap()
+    row = buildings(hm, (0.0, 0.0), min_height=2.5)[0]
+    t.full_rect = t.rect = building_rectangle(hm, row)
+    t.overview = ('/tmp/none.jpg', (6.0, -4.0, 6.0, 0.0, 0.0, 0.0))
+    t.look = (10.0, (unit[0][1] + unit[1][1]) / 2)
+    t.classifier = _Classifier(_row_answer(unit=unit))     # a middle unit
+    return t, hm, row
+
+
+def test_a_home_read_short_of_a_row_end_seen_from_depth_is_the_end_unit():
+    # Regression: in Gazebo the photo of row_end's end unit was judged a middle
+    # unit (its side wall, in shadow, taken for another home), its end read 2 m
+    # short. The row was taken to go on past its end, and the east gutter was
+    # never surveyed, though the drone had looked past that end before the photo.
+    # 回归测试：Gazebo 中 row_end 的端户照片被判成中间户（背光的侧墙被当成另一户），户界
+    # 读短了 2 米。于是以为整排在东端外还有，东檐没有扫描到，而拍照前无人机已经看过那一端的外面。
+    t, _, _ = _row_past_its_end(((11.0, -6.5), (11.0, -2.0)), [PAST_THE_EAST_END])
+    assert t._classify() is None
+    assert t.house.end_unit
+    assert 'but depth shows the row ending 2.' in t.house.notes and 'its east end' in t.house.notes
+
+    def east(r):
+        return max(r.to_ne(s * r.length / 2, 0.0)[1] for s in (-1, 1))
+    assert east(t._unit_rect()) == pytest.approx(east(t.full_rect))   # out to the row's end
+
+
+def test_a_row_end_is_looked_for_along_the_ruler_though_less_is_seen_along_it():
+    # In Gazebo, at the photo, the part of row_end seen was 6.6 m deep and 5.8 m
+    # wide: its longer side ran across the row, and its "ends" were front and back.
+    # 在 Gazebo 中拍照时，row_end 看到的部分进深 6.6 米、宽 5.8 米：长边横穿联排，
+    # 它的“两端”成了前后两面。
+    t, _, _ = _row_past_its_end(((11.0, -4.5), (11.0, -2.0)), [PAST_THE_EAST_END],
+                                size=(7.0, 6.0))
+    assert t.full_rect.length != pytest.approx(t.full_rect.width, abs=0.5)
+    assert t._classify() is None
+    assert t.house.end_unit and 'its east end' in t.house.notes
+
+
+@pytest.mark.parametrize('unit, rays', [
+    (((11.0, -6.5), (11.0, -2.0)), []),                     # nothing seen past the end
+    (((11.0, -11.0), (11.0, -6.5)), [PAST_THE_EAST_END]),   # 6.5 m short: a home between
+])
+def test_a_middle_unit_stays_one_without_a_row_end_beside_it(unit, rays):
+    t, _, _ = _row_past_its_end(unit, rays)
+    assert t._classify() is None and t.house.end_unit is False
+    assert t.house.notes == 'test'
+
+
+def test_a_row_end_seen_later_in_the_survey_makes_it_an_end_unit():
+    t, hm, row = _row_past_its_end(((11.0, -6.5), (11.0, -2.0)))
+    assert t._classify() is None and not t.house.end_unit
+    t.depth.rays.append(PAST_THE_EAST_END)
+    t._update_building(hm, row)
+    assert t.house.end_unit
+
+
+def test_a_ray_under_something_seen_standing_does_not_show_a_row_end():
+    t, hm, _ = _row_past_its_end(((11.0, -6.5), (11.0, -2.0)), [PAST_THE_EAST_END])
+    r = t.full_rect                                       # 14 m along the row, 10 m across
+    assert sorted(t._row_ends_seen(hm, r)) == [False, True]
+    for n in np.arange(10.0, 20.0, 0.2):                 # as under a gateway's roof
+        for e in np.arange(0.4, 2.6, 0.2):
+            hm.top[hm.cell(n, e)] = 4.0
+    assert t._row_ends_seen(hm, r) == (False, False)
+
+
 def test_party_walls_are_carried_square_to_each_eave():
     # Regression: walls carried to the back along an outline 4 deg off landed
     # 1.8 m out in Gazebo. 回归测试：沿偏了 4 度的外接矩形把户界搬到背面，偏了 1.8 米。

@@ -9,6 +9,8 @@
 #   OFFLINE=1 ./scripts/eval_m2.sh basic    # no Claude: checks flight and perception only
 #   FLY_UNSEEN=1 ./scripts/eval_m2.sh       # plan as M3 did (by default only through space seen free)
 #   DEPTH_RANGE=18.5 ./scripts/eval_m2.sh   # depth readings beyond 18.5 m dropped (default 10)
+#   HOUSE_ANSWER=sim/answers/row_end_judged_middle.json ./scripts/eval_m2.sh row_end
+#                                           # the house type as once answered, not asked again
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:
@@ -35,6 +37,7 @@ fi
 flags=()
 [ -n "${OFFLINE:-}" ] && flags=(--offline)
 [ -n "${FLY_UNSEEN:-}" ] && flags+=(--fly-unseen)
+[ -n "${HOUSE_ANSWER:-}" ] && flags+=(--house-answer "$(realpath "$HOUSE_ANSWER")")
 [ -n "${DEPTH_RANGE:-}" ] && export WUKONG_DEPTH_RANGE="$DEPTH_RANGE"
 
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
