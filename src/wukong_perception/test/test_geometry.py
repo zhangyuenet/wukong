@@ -3,6 +3,9 @@
 """Geometry tests with synthetic depth images and point clouds."""
 
 import math
+import os
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -22,6 +25,25 @@ def test_depth_to_points_flat_wall_ahead():
     assert centre[2] == pytest.approx(5.26, abs=0.15)    # camera 0.26 m above the body
     # The top rows of the image are higher up. 图像上方对应更高的点。
     assert pts[:, 2].max() > 8 and pts[:, 2].min() < 2
+
+
+@pytest.mark.parametrize('setting, depth_range, kept', [
+    (None, 10.0, 0),              # the default since 2026-11-30 drops a reading at 12 m
+    ('18.5', 18.5, 100),          # the range before keeps it
+])
+def test_the_depth_range_is_10_m_unless_set(setting, depth_range, kept):
+    # A fresh interpreter: DEPTH_RANGE is read once, as the module loads.
+    # 新开一个解释器：DEPTH_RANGE 只在加载模块时读取一次。
+    env = {k: v for k, v in os.environ.items() if k != 'WUKONG_DEPTH_RANGE'}
+    if setting is not None:
+        env['WUKONG_DEPTH_RANGE'] = setting
+    probe = ('import numpy as np; from wukong_perception import geometry as g; '
+             'd = np.full((40, 40), 12.0, np.float32); '
+             'k = g.Intrinsics(30.0, 30.0, 20.0, 20.0); '
+             'print(g.DEPTH_RANGE, len(g.depth_to_points(d, k, (0, 0, 3, 0), stride=4)))')
+    out = subprocess.run([sys.executable, '-c', probe], env=env, capture_output=True,
+                         text=True, check=True).stdout.split()
+    assert float(out[0]) == depth_range and int(out[1]) == kept
 
 
 def test_depth_to_points_drops_missing_and_far():

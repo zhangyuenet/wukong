@@ -44,7 +44,7 @@ houses and townhouse rows. M4 obstacle avoidance is in progress. The default
 simulation uses a **10 m depth cutoff**, about what a real stereo camera gives
 on leaves, and limits survey and photo travel to space observed free. Every
 scenario has passed in Gazebo at that cutoff, but townhouse rows are not yet
-reliable there: each passed 3 of the last 4 runs. At the earlier 18.5 m cutoff all
+reliable there: each passed 4 of the last 5 runs. At the earlier 18.5 m cutoff all
 six scenarios pass. Individual failures are documented in the roadmap.
 Reading the correct unit boundary from a photo is a separate open problem.
 
@@ -91,7 +91,7 @@ ros2 run wukong_mission run_task --offline --scenario basic "检查这栋房子�
 截至 **2026-11-30**，仿真已能在独立屋和联排房屋场景中执行巡检闭环，M4 避障仍在
 开发。仿真默认使用 **10 米深度截断值**（接近真实双目相机对树叶的有效距离），测绘和
 拍摄航段只进入已观测为空的空间。每个场景都在这个距离下的 Gazebo 中通过过，但联排
-还不稳定，最近 4 次各通过 3 次；在之前的 18.5 米下六个场景全部通过。单次失败记录见
+还不稳定，最近 5 次各通过 4 次；在之前的 18.5 米下六个场景全部通过。单次失败记录见
 路线图。如何从照片准确判断目标户的户界，
 是另一项仍在解决的问题。
 

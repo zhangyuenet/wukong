@@ -616,6 +616,47 @@ def test_decide_rejects_skills_that_fail_the_check_and_goes_on():
     assert max(sp.x for sp in v.setpoints) < 1.0       # never went north
 
 
+def test_a_leg_both_plans_share_and_the_latest_map_blocks_is_not_flown():
+    """
+    Rejected, and the rest of the old plan fails on the new limits too: hover, then land.
+
+    row_end at 10 m in Gazebo: a decision's way home was rejected for a leg
+    now within the margin of a corner seen since, and the old plan flew the
+    same leg.
+    """
+    from wukong_flight.skills import Box, Limits
+    wall = Box(5, 7, -5, 5, 10, 'corner seen since')
+    m = Mission([Takeoff(5), Decide('d'), GoTo(12, 0, 5), ReturnHome()],
+                MissionConfig(handover_wait=2.0), Limits())
+    v = FakeVehicle()
+    phases = []
+    for _ in range(20000):
+        out = m.step(v.s)
+        if out.decide:
+            m.decide_done([GoTo(12, 0, 5), ReturnHome()], Limits(no_fly=(wall,)))
+        v.apply(out)
+        phases.append(m.phase)
+        if m.finished:
+            break
+    assert not m.decisions[0][1]
+    assert Phase.HOLD in phases and m.phase == Phase.DONE
+    assert 'the rest of the plan fails it on the latest map' in m.failure
+    assert max(sp.x for sp in v.setpoints) < 1.0       # never went north
+    held = phases.count(Phase.HOLD) * DT
+    assert held == pytest.approx(2.0, abs=0.2)          # waited for the pilot first
+
+
+def test_a_rejected_decision_goes_on_with_a_rest_that_passes_on_the_new_limits():
+    from wukong_flight.skills import Box, Limits
+    wall = Box(5, 7, -5, 5, 10, 'wall')
+    m, v = _run_with_decision(
+        [Takeoff(5), Decide('d'), GoTo(0, 3, 5), ReturnHome()],
+        lambda m: ([GoTo(12, 0, 5), ReturnHome()], Limits(no_fly=(wall,))))
+    assert not m.decisions[0][1] and m.phase == Phase.DONE and not m.failure
+    assert m.limits.no_fly == (wall,)                   # the latest map from now on
+    assert any(sp.y == pytest.approx(3.0) for sp in v.setpoints)
+
+
 def test_decide_can_replace_limits_with_measured_ones():
     from wukong_flight.skills import Box, Cylinder, Limits
     rough = Cylinder((15, 0), 9, 8, 'rough house')      # too big to get close

@@ -840,7 +840,7 @@ review, and items 12–16 were added)
      (`mission_check.py --depth-range 18.5`, `DEPTH_RANGE=18.5 ./scripts/eval_m2.sh`)
      runs the old range. The first round at the default failed both townhouse rows
      (section 9, step 3, the 2026-11-30 (2) entry): **rows at 10 m are not yet reliable**,
-     each passed 3 of the last 4 Gazebo runs.
+     each passed 4 of the last 5 Gazebo runs.
 2. **PX4 return details**: the v1.17.0 defaults have been checked (L4): `RTL_TYPE` 0,
    `RTL_RETURN_ALT` 60 m, `RTL_CONE_ANG` 45°, `RTL_MIN_DIST` 10 m, `GF_ACTION` 2,
    `GF_PREDICT` 0. Still to check: the value and behaviour of `COM_OBL_RC_ACT`; how return
@@ -1459,6 +1459,28 @@ review, and items 12–16 were added)
      photos missed it (4/7).
      In the Gazebo runs at 10 m since the slope changes of 2026-11-29, row_end and
      row_middle each passed 3 of 4.
+   - 2026-11-30 (3), the review of 65faaed:
+     (1) In (a) the old plan, kept when the decision was rejected, flew the very leg the
+     check had just rejected: it had been checked on an older map. Now `Mission`, when a
+     decision with new limits is rejected, checks what is left of the old plan on those
+     limits too. If it passes, the mission goes on with it, on the new limits. If not,
+     neither plan is a way out: the drone hovers where it is (`Phase.HOLD`) for the safety
+     pilot, as L5 asks when the way back is blocked, and after `handover_wait` (60 s) with
+     nobody taking over it lands there, the last resort. `mission_check.py` applies the
+     same rule. Unit tests: a leg both plans share and the latest map blocks is never
+     flown; an old plan that still passes goes on.
+     (2) `mission_check.py --depth-range=18.5` ran at the default range: the range was
+     taken from `sys.argv` before the perception modules load, and only the spaced form
+     counted. It is now parsed there with argparse, as `main()` parses it, and each
+     scenario's line gives the range used. A test checks both forms and the default.
+     (3) A test that the default range is 10 m and `WUKONG_DEPTH_RANGE=18.5` overrides it:
+     a reading at 12 m is dropped by default and kept at 18.5 m.
+     Offline, both ranges and both spellings: the same six results and distances.
+     Gazebo at the default afterwards: row_end 13/13 (`log/eval_m2/20261130-220926`, KEEP);
+     row_middle broke off there on the known `lost vehicle state` flake (DEV_SETUP.md),
+     and passed 8/8 when flown again (`-222140`, KEEP), its far low ring flown this time.
+     Not counting the flake, row_end and row_middle have each passed 4 of their last 5
+     runs at 10 m.
    - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
      up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
      only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be

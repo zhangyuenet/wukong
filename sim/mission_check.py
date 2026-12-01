@@ -28,10 +28,20 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-# The depth range is read as the perception modules load: set it first.
-# 有效深度距离在加载感知模块时读取，先设置。
-if '--depth-range' in sys.argv[:-1]:
-    os.environ['WUKONG_DEPTH_RANGE'] = sys.argv[sys.argv.index('--depth-range') + 1]
+
+
+def depth_range_arg(argv: Sequence[str]) -> Optional[str]:
+    """Return --depth-range from argv, in either form (`--depth-range 18.5`, `=18.5`), or None."""
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument('--depth-range')
+    return pre.parse_known_args(list(argv))[0].depth_range
+
+
+# The depth range is read as the perception modules load: set it first, parsed
+# as main() parses it (only `--depth-range 18.5` used to count; `=18.5` ran at
+# the default). 有效深度距离在加载感知模块时读取，先按 main() 的规则解析并设置。
+if depth_range_arg(sys.argv[1:]) is not None:
+    os.environ['WUKONG_DEPTH_RANGE'] = depth_range_arg(sys.argv[1:])
 import evaluate  # noqa: E402
 import numpy as np  # noqa: E402
 from perception_check import compare, K  # noqa: E402
@@ -45,7 +55,7 @@ from wukong_mission.gutter_task import GutterRequest  # noqa: E402
 from wukong_mission.house_task import HouseTask, OVERVIEW  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
 from wukong_mission.world import load_world  # noqa: E402
-from wukong_perception.geometry import depth_rays, depth_to_points  # noqa: E402
+from wukong_perception.geometry import DEPTH_RANGE, depth_rays, depth_to_points  # noqa: E402
 
 
 class RayCastDepth:
@@ -230,6 +240,16 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                     limits = lim
                 else:
                     problems += [f'decide {s.label} rejected: {e}' for e in check.errors[:3]]
+                    # Same rule as Mission: with new limits, the rest of the old
+                    # plan must pass on them too, or the vehicle holds for the
+                    # pilot and lands. 与 Mission 相同：旧计划剩下的部分也要按新约束通过。
+                    old = plan[i + 1:]
+                    if new_limits is not None and old:
+                        if not check_plan(old, lim, start, initial=pos).ok:
+                            problems.append(f'decide {s.label}: the rest of the plan fails on '
+                                            'the latest map too: holding for the pilot')
+                            break
+                        limits = lim
         elif isinstance(s, ReturnHome):
             break
         i += 1
@@ -290,7 +310,7 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
         # Only to measure what the slope rule costs. 只用于测量坡度规则的代价。
         task.explore = dataclasses.replace(task.explore, steep_seen_free=True)
     plan = task.plan()
-    print(f'== {name}')
+    print(f'== {name} (depth range {DEPTH_RANGE:g} m)')
     t0 = time.time()
     solid = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'), skip_debris=True)
     flight = fly(task, plan, start, world.limits, solid)

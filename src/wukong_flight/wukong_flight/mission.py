@@ -29,6 +29,7 @@ class Phase(enum.Enum):
     ARMING = 'arming'           # asked for offboard + arm, waiting for both
     RUNNING = 'running'         # executing plan[index]
     BRAKE = 'brake'             # stopping where we are before landing
+    HOLD = 'hold'               # hovering for the safety pilot: no plan passes the check
     LAND = 'land'               # ask PX4 to land until it does, then only watch
     DONE = 'done'               # landed and disarmed
     ABORTED = 'aborted'         # stopped commanding; PX4 or a pilot is in charge
@@ -129,6 +130,10 @@ class MissionConfig:
     leg_timeout: float = 30.0              # s per leg, on top of distance / max_speed
     brake_speed: float = 0.3               # m/s, slow enough to start landing
     brake_timeout: float = 5.0             # s, land anyway after this long
+    # When neither a decision's plan nor what was left of the old one passes
+    # the check on the latest map: hover this long for the safety pilot, then
+    # land where it is, the last resort (OBSTACLE_AVOIDANCE.md L5).
+    handover_wait: float = 60.0            # s
     # A busy computer can delay PX4's messages for a moment: hold the last
     # setpoint that long before treating it as lost contact.
     # 机载电脑偶尔会晚一点处理 PX4 的消息：这段时间内保持最后的设定点，之后才算失联。
@@ -181,7 +186,7 @@ def _wrap(angle: float) -> float:
     return (angle + math.pi) % (2 * math.pi) - math.pi
 
 
-FLYING_PHASES = (Phase.RUNNING, Phase.BRAKE)
+FLYING_PHASES = (Phase.RUNNING, Phase.BRAKE, Phase.HOLD)
 
 
 class Mission:
@@ -341,6 +346,18 @@ class Mission:
         self._target = self._carrot = here
         self._enter(Phase.BRAKE, s, out, why)
 
+    def _hold(self, s: VehicleState, out: Output, why: str) -> None:
+        """
+        Hover at the current target and wait for the safety pilot (OBSTACLE_AVOIDANCE.md L5).
+
+        A pilot taking over switches out of offboard, and the mission stops
+        commanding (the flying-phase checks). After handover_wait it lands here.
+        悬停在当前目标点，等安全飞手接管；飞手切出 offboard 后任务停止发指令。
+        """
+        assert self._target is not None
+        self.failure = self.failure or why
+        self._enter(Phase.HOLD, s, out, why)
+
     def _start_skill(self, s: VehicleState, out: Output) -> None:
         """Begin plan[index]: set the target, or hand over to landing."""
         assert self._target is not None
@@ -444,7 +461,7 @@ class Mission:
                                     'be followed: the plan and the map no longer line up')
             elif self._land_requested:
                 self._brake(s, out, 'land requested')
-            elif s.t - self._skill_start > self._leg_limit:
+            elif self.phase == Phase.RUNNING and s.t - self._skill_start > self._leg_limit:
                 self._brake(s, out, f'skill {self.index + 1} timed out')
         elif self._land_requested and self.phase in (
                 Phase.WAIT_READY, Phase.PRESTREAM, Phase.ARMING):
@@ -493,6 +510,11 @@ class Mission:
 
         elif self.phase == Phase.RUNNING:
             self._run_skill(s, out)
+
+        elif self.phase == Phase.HOLD:
+            if self._elapsed(s) > cfg.handover_wait:
+                self._brake(s, out, f'nobody took over in {cfg.handover_wait:.0f} s: '
+                                    'landing here')
 
         elif self.phase == Phase.BRAKE:
             if s.speed < cfg.brake_speed:
@@ -612,8 +634,23 @@ class Mission:
         check = check_plan(rest, new_limits, self.start, initial=here)
         if not check.ok:
             self.decisions.append((label, False, check.errors))
+            why = '; '.join(check.errors[:3])
+            # The old plan was checked on an older map. With new limits, what is
+            # left of it must pass on them too, or it is no way out either: on
+            # row_end at 10 m both had the same leg, now within the margin of a
+            # corner seen since, and the old one flew it. 旧计划是按旧地图检查的；
+            # 有新约束时，剩下的旧计划也要按新约束通过，否则同样不能飞。
+            old = self.plan[self.index + 1:]
+            if limits is not None and old:
+                again = check_plan(old, new_limits, self.start, initial=here)
+                if not again.ok:
+                    self._hold(s, out, f'decide "{label}": rejected by the check, and the rest '
+                                       f'of the plan fails it on the latest map too: '
+                                       f'{"; ".join(again.errors[:2])}; first: {why}')
+                    return
+                self.limits = new_limits
             out.events.append(f'decide "{label}": rejected by the check, going on with the '
-                              f'plan: {"; ".join(check.errors[:3])}')
+                              f'plan: {why}')
             return
         self.plan = self.plan[:self.index + 1] + rest
         self.limits = new_limits
@@ -666,7 +703,8 @@ class Mission:
                     out.decide = skill.label
             elif self._answered:
                 self._apply_decision(skill.label, s, out)
-                self._next_skill(s, out)
+                if self.phase == Phase.RUNNING:      # not holding for the pilot
+                    self._next_skill(s, out)
             elif s.t - self._asked_t > cfg.decide_timeout:
                 self.decisions.append((skill.label, False, ['timed out']))
                 out.events.append(f'decide "{skill.label}" timed out, going on with the plan')
