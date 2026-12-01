@@ -18,7 +18,8 @@ Three things are checked, separately:
              -> the report must say "needs attention";
        - no debris within TOLERANCE of the segment -> it must say it is fine;
        - debris only within TOLERANCE of an end -> either answer is accepted.
-     "unclear", unjudged and uninspected segments count as wrong. Segments
+     "unclear", unjudged and uninspected segments count as wrong, but for
+     one set aside where the scene allows no photo (below). Segments
      the drone itself set aside as a neighbour's make no claim and are not
      scored, but they do not count as photographed either.
   2. Nothing missed: no stretch of a target gutter (its visible part) longer
@@ -304,8 +305,18 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
             rows.append((x['gutter'], x['segment'], '(not ours)', said, True, ''))
             continue
         if said == 'skipped':
-            for g, lo, hi in claimed(x, gutters):
+            parts = claimed(x, gutters)
+            for g, lo, hi in parts:
                 explained[g['name']].append((lo, hi))
+            # Set aside where the scene allows no photo: the right answer, not a
+            # judgement to score. (Skipped where it does: wrong, as before.)
+            # 场景本就拍不到的段被放弃：这是对的，不按判断评分。（能拍到的段被放弃仍算错。）
+            if parts and all(_overlap(lo, hi, [(a, b) for a, b, _ in _excused(g)])
+                             >= 0.5 * (hi - lo) for g, lo, hi in parts):
+                main = max(parts, key=lambda q: q[2] - q[1])[0]
+                rows.append((main['name'], x['segment'], 'skip (the scene)', said, True,
+                             p.get('findings', '')))
+                continue
         if said != 'skipped':
             for g, lo, hi in parts:
                 shown[g['name']].append((lo, hi))

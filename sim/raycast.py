@@ -170,6 +170,15 @@ def load_boxes(world_sdf: str, prefix: str = TREE_PREFIX) -> Boxes:
     return boxes_from(rows)
 
 
+def box_triangles(boxes: Boxes) -> np.ndarray:
+    """Return the boxes as triangles (T, 3, 3), for code that needs the whole world as a mesh."""
+    c, h, r = boxes
+    if len(c) == 0:
+        return np.zeros((0, 3, 3))
+    v = np.einsum('bkj,bvj->bvk', r, _BOX_V[None] * 2 * h[:, None, :]) + c[:, None, :]
+    return v[:, _BOX_TRIS].reshape(-1, 3, 3)
+
+
 def hit_boxes(o: np.ndarray, d: np.ndarray, boxes: Boxes, chunk: int = 64) -> np.ndarray:
     """Distance along each ray (origin o (3,), directions d (R,3)) to the first box hit; inf."""
     c, h, r = boxes

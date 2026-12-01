@@ -28,13 +28,6 @@ def _tree(kind='spruce', **kw):
     return trees.build([cfg], {'house': HOUSE}, random.Random(3))
 
 
-def _as_triangles(boxes):
-    """Return the same boxes as triangles, for the slow path."""
-    c, h, r = boxes
-    v = np.einsum('bkj,bvj->bvk', r, raycast._BOX_V[None] * 2 * h[:, None, :]) + c[:, None, :]
-    return v[:, raycast._BOX_TRIS].reshape(-1, 3, 3)
-
-
 def test_the_same_scenario_makes_the_same_trees():
     assert _tree() == _tree()
 
@@ -74,7 +67,7 @@ def test_boxes_are_hit_where_their_triangles_are():
     boxes = raycast.boxes_from(truth[0]['boxes'])
     pose = (2.0, -3.0, 6.0, math.radians(20.0))
     fast = raycast.render_depth(np.zeros((0, 3, 3)), pose, stride=8, boxes=boxes)
-    slow = raycast.render_depth(_as_triangles(boxes), pose, stride=8)
+    slow = raycast.render_depth(raycast.box_triangles(boxes), pose, stride=8)
     assert np.isfinite(fast).sum() > 100
     assert np.array_equal(np.isinf(fast), np.isinf(slow))
     assert np.allclose(fast[np.isfinite(fast)], slow[np.isfinite(slow)], atol=1e-4)
@@ -87,7 +80,7 @@ def test_the_distance_to_boxes_is_the_distance_to_their_surface():
     pts = np.column_stack([rng.uniform(-12, -3, 200), rng.uniform(7, 16, 200),
                            rng.uniform(0, 9, 200)])                 # ENU
     d = raycast.box_distance(pts, boxes)
-    ref = raycast.mesh_distance(pts, _as_triangles(boxes))
+    ref = raycast.mesh_distance(pts, raycast.box_triangles(boxes))
     outside = d > 0
     assert outside.sum() > 150
     assert np.allclose(d[outside], ref[outside], atol=1e-6)
@@ -104,7 +97,7 @@ def test_the_envelope_holds_every_part():
 def _wall_scene(with_tree):
     """Return a wall 10 m long at north 12 (facing south); with_tree, a spruce before it."""
     wall = raycast.boxes_from([[0.0, 12.25, 2.75, 0, 0, 0, 10.0, 0.5, 5.5]])
-    tris = _as_triangles(wall)
+    tris = raycast.box_triangles(wall)
     if not with_tree:
         return tris, raycast.boxes_from([]), []
     _, truth = trees.build([{'kind': 'spruce', 'at': [9.0, 0.0], 'height': 12.0,
@@ -126,3 +119,18 @@ def test_a_segment_is_expected_photographed_unless_a_tree_stands_before_it():
     # 沿墙再远一些，过了树的余量，又能拍到。
     far = ((11.9, 3.5), (11.9, 5.0))
     assert trees.expectation(*far, 5.5, 180.0, tris, boxes, LIMITS, envelopes=env)[0]
+
+
+def test_the_perception_check_surveys_the_trees_too():
+    # Codex's review of PR #4: it rendered the triangles only, so a tree scene
+    # was surveyed bare. Codex 审查发现它只渲染三角形，树木场景被当成没有树来测。
+    world = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'generated', 'tree_front',
+                         'wukong_tree_front.sdf')
+    if not os.path.isfile(world):
+        pytest.skip('sim/generated/tree_front is missing: python3 sim/scenario.py '
+                    'sim/scenarios/tree_front.yaml')
+    import perception_check
+    pole = (0.5, -6.5)
+    cloud = perception_check.survey_clouds(world, [(0.5, -1.0, 4.0, -math.pi / 2)])[0]
+    near = np.hypot(cloud[:, 0] - pole[0], cloud[:, 1] - pole[1]) < 0.3     # north, east
+    assert near.sum() > 20                       # the street light, 5.5 m to the west

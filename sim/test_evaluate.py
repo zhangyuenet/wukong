@@ -119,8 +119,13 @@ def test_a_segment_the_scene_cannot_show_may_go_unphotographed_if_the_report_say
     truth = _with_trees()
     photos = [_seg(1, -3.0, 0.0),
               _seg(2, 0.0, 3.0, said='skipped', findings='not inspected: behind branches')]
-    _, problems, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos}, truth)
-    assert problems == []
+    rows, problems, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos}, truth)
+    assert problems == [] and [r[4] for r in rows] == [True, True]    # the skip is right
+    # Codex's review of PR #4: the skip was scored as a wrong judgement.
+    # Skipping a segment the scene does allow is still wrong. 放弃场景能拍到的段仍算错。
+    rows, _, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos},
+                                   _with_trees(expect_skip=False))
+    assert [r[4] for r in rows] == [True, False]
     _, problems, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos[:1]}, truth)
     assert len(problems) == 1 and problems[0].startswith('UNEXPLAINED: unit 3 south gutter: '
                                                          '3.0..6.0 m')

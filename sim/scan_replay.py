@@ -55,9 +55,10 @@ def load_run(run: str) -> Tuple[List[np.ndarray], np.ndarray, List[str], dict, s
 
 
 def _mesh(scenario: str) -> np.ndarray:
-    """Return the scenario's triangles in (north, east, up), with the ground plane."""
-    tris = raycast.load_triangles(
-        os.path.join(HERE, 'generated', scenario, f'wukong_{scenario}.sdf'))[:, :, [1, 0, 2]]
+    """Return the scenario's triangles in (north, east, up), trees included, with the ground."""
+    world = os.path.join(HERE, 'generated', scenario, f'wukong_{scenario}.sdf')
+    tris = np.concatenate([raycast.load_triangles(world),
+                           raycast.box_triangles(raycast.load_boxes(world))])[:, :, [1, 0, 2]]
     g = np.array([[[-300, -300, 0], [300, -300, 0], [300, 300, 0]],
                   [[-300, -300, 0], [300, 300, 0], [-300, 300, 0]]], float)
     return np.concatenate([tris, g])
