@@ -23,6 +23,11 @@ positions trusted, the errors themselves are found, not only how they differ.
 An earlier version only shifted each scan, taking the heading errors for
 small next to the position errors; it was worse than not lining up at all.
 早先的版本只平移、认为航向误差远小于位置误差，结果比不对齐还差。
+
+Points far from their plane are weighted down (a Geman-McClure kernel, see
+KERNEL). Without it, every point within the gate (up to 0.5 m from a plane)
+pulled as hard as one on it; a scan with few walls in it, seen with a 10 m
+depth range, could then be turned 5-8 deg the wrong way.
 """
 
 from dataclasses import dataclass
@@ -109,6 +114,19 @@ def _residuals(q: np.ndarray, model: PlaneModel, gate: float):
 PRIOR = np.array([0.005, 0.05, 0.05, 0.005])
 LIMITS = np.array([math.radians(10.0), 0.6, 0.6, 1.0])
 
+# Scale of the robust kernel on the point-to-plane distance, m: a point this far
+# from its plane counts a quarter, twice as far 1/25. Before (every point in the
+# gate counted fully), with a 10 m depth range, scans that saw a porch, the
+# ground and little wall were turned up to 7 deg the wrong way and made a false
+# eave (two_storey in Gazebo). Replaying the scans of 13 runs at 10 m (6 sampling
+# seeds) and 77 at 18.5 m (2 seeds), against each scan fitted to the true world
+# (knowledge/episodes/2026-11-30-scan-alignment-robust-kernel.md): at 10 m the
+# worst heading error of scans with walls fell from 7.2 to 1.0 deg (rms 0.44 ->
+# 0.25); at 18.5 m it was unchanged (worst 1.9 -> 2.0, rms 0.25 -> 0.23). 0.1
+# lost the far walls at 18.5 m (worst 9.5 deg); 0.25 was worse at 10 m; scaling
+# it with each point's distance was no better than 0.15.
+KERNEL = 0.15
+
 
 def align_one(src: np.ndarray, centre: Sequence[float], model: PlaneModel,
               x: Optional[np.ndarray] = None, iterations: int = 10
@@ -117,7 +135,9 @@ def align_one(src: np.ndarray, centre: Sequence[float], model: PlaneModel,
     Find the heading correction and shift (point to plane) that put src on model's planes.
 
     x is (heading rad, north, east, up), turned about centre (north, east).
-    Returns (x, fraction of points matched).
+    Returns (x, fraction of points matched). Each point is weighted by how
+    near it is to its plane (KERNEL); the fraction counts every point within
+    the gate.
     求把 src 放到模型平面上的航向修正（绕 centre 旋转）和平移。
     """
     c = np.asarray(centre[:2], float)
@@ -131,8 +151,10 @@ def align_one(src: np.ndarray, centre: Sequence[float], model: PlaneModel,
             return x, 0.0
         rel = q[i, :2] - c
         j = np.column_stack([n[:, 0] * -rel[:, 1] + n[:, 1] * rel[:, 0], n])
-        a = j.T @ j / len(i) + np.diag(PRIOR)
-        b = j.T @ r / len(i) + PRIOR * x
+        w = (KERNEL ** 2 / (KERNEL ** 2 + r ** 2)) ** 2
+        jw = j * w[:, None]
+        a = jw.T @ j / w.sum() + np.diag(PRIOR)
+        b = jw.T @ r / w.sum() + PRIOR * x
         step = -np.linalg.solve(a, b)
         x = np.clip(x + step, -LIMITS, LIMITS)
         frac = len(i) / len(src)

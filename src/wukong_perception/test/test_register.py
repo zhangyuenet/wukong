@@ -5,7 +5,7 @@
 import math
 
 import numpy as np
-from wukong_perception.register import align_scans, PlaneModel
+from wukong_perception.register import align_one, align_scans, PlaneModel
 
 # A box house: north 12..22, east -6.5..6.5, walls 5.5 m high, a flat roof.
 # 盒子形的房屋：北 12..22、东 -6.5..6.5，墙高 5.5 米，平屋顶。
@@ -87,6 +87,30 @@ def test_each_scans_heading_error_is_found():
                      & (cloud[:, 2] < TOP - 0.3)]
         return np.percentile(np.abs(wall[:, 0] - N1), 95)
     assert off(clouds[0]) > 0.5 and off(out[0]) < 0.1
+
+
+def test_points_off_the_planes_do_not_turn_a_scan():
+    # A camera 9 m in front of the south wall (a 10 m depth range) sees a hedge
+    # 0.25-0.3 m in front of the wall's east end, which no other scan saw. Within
+    # the gate, its points used to pull as hard as the wall's: the heading came
+    # out 0.65-0.8 deg off. The scene is moved off the voxel grid: points exactly
+    # on a voxel's face hop between two voxels and the fit swings.
+    shift = np.array([0.27, 0.13, 0.31])
+    pts, nrm = _surfaces()
+    pts = pts + shift
+    at = (N0 - 9.0 + shift[0], 3.0 + shift[1], 4.8)
+    models = [PlaneModel(pts, res) for res in (1.0, 0.6)]
+    for gap, error in ((0.3, -2.0), (0.25, 2.0)):
+        u, v = np.meshgrid(np.arange(0.0, 3.0, 0.1), np.arange(0.0, 1.5, 0.1))
+        hedge = np.column_stack([np.full(u.size, N0 - gap), E1 - 0.5 - u.ravel(),
+                                 0.3 + v.ravel()]) + shift
+        seen = np.vstack([pts, hedge])
+        normals = np.vstack([nrm, np.tile([-1.0, 0.0, 0.0], (len(hedge), 1))])
+        src = _scan(seen, normals, at, 0.0, error, reach=10.0)
+        x = np.zeros(4)
+        for model in models:
+            x, _ = align_one(src, at[:2], model, x)
+        assert abs(math.degrees(x[0]) + error) < 0.2, (gap, math.degrees(x[0]))
 
 
 def test_scans_left_out_or_matching_nothing_stay_as_they_are():

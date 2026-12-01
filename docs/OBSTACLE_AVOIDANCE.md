@@ -831,10 +831,12 @@ review, and items 12–16 were added)
      stretch that is too steep has more ways to gain horizontal distance. Offline at 10 m
      all six scenarios pass, the row_middle north eave 12.5 m, 5.4 m high (true 5.4 m);
      Gazebo at 10 m row_middle 8/8, row_end 12/12. Detached houses in Gazebo at 10 m
-     (2026-11-29): basic, clean, rotated pass, two_storey does not, because **scan
-     alignment at 10 m is not yet stable enough**: one scan with few wall points was turned
-     about 10° the wrong way, adding a false eave (section 9, step 3, the second 2026-11-29
-     entry; the fixes tried were not adopted). `DEPTH_RANGE` still stays at 18.5 m:
+     (2026-11-29): basic, clean, rotated pass, two_storey did not: scan alignment turned a
+     scan with few wall points about 8° the wrong way, adding a false eave. Fixed on
+     2026-11-30 together with a second cause of false eaves at 10 m (section 9, step 3,
+     the 2026-11-30 entry): in Gazebo at 10 m all six scenarios now pass (five in
+     `20261130-175102`, two_storey twice in `-184737` and `-185856`). `DEPTH_RANGE` still
+     stays at 18.5 m:
      changing it to 10 m is for the user to decide; `WUKONG_DEPTH_RANGE=10`
      (`mission_check.py --depth-range 10`, `DEPTH_RANGE=10 ./scripts/eval_m2.sh`) is used
      to try it.
@@ -1403,6 +1405,40 @@ review, and items 12–16 were added)
      was "low" or judged wrong). basic, after first flying to the high ring, reported
      `lost vehicle state` (the flake recorded in DEV_SETUP.md) and was interrupted; flown
      again, it passed.
+   - 2026-11-30, two_storey at 10 m, two changes (episodes
+     `knowledge/episodes/2026-11-30-scan-alignment-robust-kernel.md` and
+     `2026-11-30-eave-with-nothing-behind.md`):
+     (1) Scan alignment (`register.align_one`): each point is weighted by its distance
+     from its plane (Geman-McClure, `KERNEL` 0.15 m). Before, every point within the gate
+     (0.5 m) counted fully. For a scan with few walls, the least-squares heading went
+     where the points 0.3-0.5 m off their planes put it, not where the most points lie on
+     walls: for the scan turned +8.2° on 11-29, the count of points on walls peaked at
+     +2° and the refinement stopped at +5°. Replaying the scans of 13 runs at 10 m (6
+     sampling seeds) and 77 at 18.5 m (2 seeds), against each scan fitted to the true
+     world: at 10 m the worst heading error of scans that see walls fell from 7.2° to
+     1.0° (rms 0.44° to 0.25°, turns more than 3° wrong from 2 to 0); at 18.5 m unchanged
+     (worst 1.9° to 2.0°, rms 0.25° to 0.23°). Tried and not adopted: searching the
+     heading again in every pass and refining within 1° of it; a prior on the heading
+     (towards 0 or the neighbouring scans); freezing the heading of scans with few walls;
+     kernels of 0.1 m (lost the far walls at 18.5 m) and 0.25 m, and one widening with
+     distance. Gazebo at 10 m (Claude judging, `log/eval_m2/20261130-175102`, KEEP):
+     basic 8/8, clean 10/10, rotated 10/10, row_end 11/11, row_middle 8/8 pass;
+     two_storey 26/29 fails, for another reason:
+     (2) An eave seen with nothing behind it (`heightmap.eave_lines`): the high ring saw
+     nothing of the main roof, and the low ring saw the south eave from below as a strip
+     0.3 m deep, with only the wall under it and the window recesses behind. The back of
+     the strip dropped to them and came out as a second, 7.8 m eave facing into the house,
+     0.1-0.2 m behind the real one; it stayed with the scans at their true poses. Now, of
+     two eaves back to back (parallel, facing apart, within 0.5 m in height, less than 1 m
+     apart, overlapping by half), the one facing into the building (towards the mean of
+     its edge cells) is dropped when the other faces away. On the 90 earlier runs the
+     rule never fires. Offline (`mission_check.py`): six pass at 18.5 m and at 10 m, the
+     same distances as before. Gazebo at 10 m: two_storey 26/26 and 28/28
+     (`log/eval_m2/20261130-184737`, `-185856`, KEEP); in the first, replaying shows the
+     rule removed a 3.2 m inward-facing eave. Gazebo at 18.5 m with both changes
+     (`log/eval_m2/20261130-191016`, KEEP): basic 8/8, clean 10/10, rotated 10/10,
+     two_storey 26/26, row_end 11/11, row_middle 6/6 pass. Offline with both changes:
+     the same six pass at both ranges, the same distances.
    - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
      up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
      only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be

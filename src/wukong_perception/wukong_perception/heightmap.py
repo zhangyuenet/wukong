@@ -422,6 +422,8 @@ def eave_lines(hm: HeightMap, cells: List[EdgeCell], min_length: float = 2.0,
     # 屋面上升的检查只用于短线（假屋檐都短，山墙顶尖约 2 米），长屋檐不检查。
     lines = [e for e in lines if e.length >= min_length
              and (e.length >= 3.0 or _roof_rises(hm, e, min_rise=0.08))]
+    if cells:
+        lines = _back_to_back(lines, np.mean([hm.center(c.cell) for c in cells], axis=0))
     lines.sort(key=lambda e: (-e.height, e.side_bearing_deg))
     _name_levels(lines, hm.ground_level)
     return lines
@@ -446,6 +448,42 @@ def _roof_rises(hm: HeightMap, e: Eave, inward: float = 1.0, min_rise: float = 0
     if len(rises) < 3:
         return True                 # not enough seen to judge: keep it
     return float(np.median(rises)) >= min_rise
+
+
+def _back_to_back(lines: List[Eave], centre: Sequence[float], gap: float = 1.0,
+                  height_tol: float = 0.5, angle_deg: float = 20.0) -> List[Eave]:
+    """
+    Drop an eave that lies back to back with another and faces into the building.
+
+    A roof is deeper than a metre. Two eaves at one height, parallel, facing
+    apart and less than `gap` apart are the two sides of one eave seen with
+    nothing behind it: with a 10 m depth range, the roof above a two-storey
+    house's eave was out of view from both rings, and only the eave and the
+    wall under it were seen. The real eave faces away from the building;
+    centre is a point inside it (the mean of its edge cells). When both or
+    neither face away, both are kept.
+    """
+    cos_tol = math.cos(math.radians(angle_deg))
+    drop = set()
+    for a in range(len(lines)):
+        for b in range(a + 1, len(lines)):
+            e, f = lines[a], lines[b]
+            oe, of = np.array(e.outward), np.array(f.outward)
+            if oe @ of > -cos_tol or abs(e.height - f.height) > height_tol:
+                continue
+            p0 = np.array(e.start)
+            if abs((np.array(f.point(0.5)) - p0) @ oe) > gap:
+                continue
+            along = np.array([-oe[1], oe[0]])
+            se = sorted(((np.array(e.start) - p0) @ along, (np.array(e.end) - p0) @ along))
+            sf = sorted(((np.array(f.start) - p0) @ along, (np.array(f.end) - p0) @ along))
+            if min(se[1], sf[1]) - max(se[0], sf[0]) < 0.5 * min(e.length, f.length):
+                continue
+            inward = [o @ (np.asarray(centre) - np.array(x.point(0.5))) > 0
+                      for x, o in ((e, oe), (f, of))]
+            if inward[0] != inward[1]:
+                drop.add(a if inward[0] else b)
+    return [e for k, e in enumerate(lines) if k not in drop]
 
 
 def _level(s: np.ndarray, h: np.ndarray, max_slope: float = 0.2, max_rise: float = 0.9) -> bool:

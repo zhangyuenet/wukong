@@ -176,3 +176,34 @@ def test_a_ray_through_a_window_under_a_roof_not_seen_is_no_end_of_it():
     assert m.states(np.array([[16.6, 0.0, 1.0]]))[0] == FREE   # 1 m up, under the roof
     found = eave_lines(hm, edge_cells(hm, target.cells, clear_below=m.open_down_from))
     assert not [e for e in found if 'north' in e.name]
+
+
+def _block(n0, n1, e0, e1, z0, z1, step=0.1):
+    n, e, z = np.meshgrid(np.arange(n0, n1, step), np.arange(e0, e1, step),
+                          np.arange(z0, z1 + 1e-9, step))
+    return np.column_stack([n.ravel(), e.ravel(), z.ravel()])
+
+
+def test_an_eave_seen_with_nothing_behind_it_has_no_back():
+    """
+    A roof never in view: only the eaves and the walls under them. No eave faces inwards.
+
+    The back of each eave strip drops to the lower wall points behind it, and
+    used to come out as a second eave facing into the house, a few tenths of
+    a metre behind the real one (two_storey at a 10 m depth range in Gazebo).
+    """
+    p = np.vstack([_block(10.0, 10.4, -5.0, 5.0, 2.8, 2.8),     # south eave, 0.4 m deep
+                   _block(17.6, 18.0, -5.0, 5.0, 2.8, 2.8),     # north eave
+                   _block(10.45, 10.6, -5.0, 5.0, 0.0, 1.5),    # the lower part of the walls
+                   _block(17.4, 17.55, -5.0, 5.0, 0.0, 1.5),
+                   _block(10.4, 17.6, -5.1, -4.9, 0.0, 2.8),    # gable walls
+                   _block(10.4, 17.6, 4.9, 5.1, 0.0, 2.8),
+                   _block(0.0, 28.0, -12.0, 12.0, 0.0, 0.0, step=0.3)])
+    house = (p[:, 0] > 10.0) & (p[:, 0] < 18.0) & (np.abs(p[:, 1]) < 5.0) & (p[:, 2] == 0.0)
+    blds, eaves = _eaves(p[~house])
+    south = [e for e in eaves if e.side_bearing_deg == pytest.approx(180.0, abs=20)
+             and abs(e.point(0.5)[1]) < 1.0]
+    north = [e for e in eaves if e.side_bearing_deg % 360 == pytest.approx(0.0, abs=20)
+             and abs(e.point(0.5)[1]) < 1.0]
+    assert [round(e.start[0]) for e in south] == [10]
+    assert [round(e.start[0]) for e in north] == [18]

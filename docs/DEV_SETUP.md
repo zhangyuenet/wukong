@@ -425,9 +425,8 @@ flight distance of the two runs gives the cost of the slope rule
 `--depth-range 10` discards depth readings beyond 10 metres (the default is 18.5 metres,
 `geometry.DEPTH_RANGE`, which can also be set with the environment variable
 `WUKONG_DEPTH_RANGE`); the Gazebo counterpart is `DEPTH_RANGE=10 ./scripts/eval_m2.sh`.
-At 10 metres all six scenarios pass offline. In Gazebo five pass; `two_storey` does not
-yet, because scan alignment sometimes turns a scan with few wall points the wrong way
-(OBSTACLE_AVOIDANCE.md section 8, item 1).
+At 10 metres all six scenarios pass, offline and in Gazebo (since 2026-11-30;
+OBSTACLE_AVOIDANCE.md section 8, item 1).
 
 ## 10. Troubleshooting
 

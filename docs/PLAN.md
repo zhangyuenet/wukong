@@ -352,9 +352,10 @@ Open issues:
   The old registration (`register.py`) only translated, so it made things worse and was
   off. Now each scan is aligned by rotating it about the drone's position at that time
   (`register.align_scans`; [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9, step
-  3, the 2026-11-27 entry). At a 10 m depth range this alignment still turns a scan with
-  few wall points the wrong way now and then (see the M4 status). Since scoring is checked against the true pose, an offset of the coordinates in
-  the report no longer counts as an error by itself, but extra eaves still do. On
+  3, the 2026-11-27 entry). At a 10 m depth range this alignment still turned a scan
+  with few wall points the wrong way now and then; fixed on 2026-11-30 (see the M4
+  status). Since scoring is checked against the true pose, an offset of the coordinates
+  in the report no longer counts as an error by itself, but extra eaves still do. On
   2026-11-24 one `two_storey` run failed because of this: the porch eave was not
   recognised, the top of the garage's east gable wall was taken for a 2 m eave, and the
   main building's east eave was 1.4 m short at the south-east corner
@@ -409,10 +410,11 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
     it, and not extending a row past an end unit's own end.
 - Gazebo at 18.5 m, still the default depth range: all six scenarios pass
   (`log/eval_m2/20261129-194712`).
-- Gazebo at 10 m (`WUKONG_DEPTH_RANGE=10`): five scenarios pass. `two_storey` fails: scan
-  alignment turned a scan with few wall points the wrong way, and a false eave came out.
-  This is the next task. Whether the default then changes to 10 m is the owner's
-  decision.
+- Gazebo at 10 m (`WUKONG_DEPTH_RANGE=10`): all six scenarios pass since 2026-11-30
+  (`log/eval_m2/20261130-175102`, `-184737`, `-185856`). `two_storey` needed two fixes:
+  scan alignment that no longer lets points off their planes turn a scan with few
+  walls, and dropping an eave that is only the back of another. Whether the default
+  changes to 10 m is the owner's decision.
 - Not started: tree scenes and their acceptance checks, real-time braking (L3),
   evacuation and the abnormal events, class B, visual localization, wind and sensor
   noise.
