@@ -35,8 +35,8 @@ import os
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
-from wukong_flight.skills import (Decide, GoTo, HeightField, Limits, ReturnHome, Scan, Skill,
-                                  Takeoff, TakePhoto)
+from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, Land, Limits,
+                                  ReturnHome, Scan, Skill, Takeoff, TakePhoto)
 from wukong_perception.geometry import DEPTH_RANGE, Eave, merge
 from wukong_perception.heightmap import (building_rectangle, buildings, eave_lines, edge_cells,
                                          FreeSpace, ground_height, HeightMap, Rectangle)
@@ -188,6 +188,20 @@ def _length(start: Sequence[float], route: Sequence[Sequence[float]]) -> float:
     """Return how far route is from start, through each of its points, in metres."""
     pts = [tuple(start[:3])] + [tuple(p) for p in route]
     return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+
+
+def _leg_errors(limits: Limits, home: Tuple[float, float], a: Sequence[float],
+                b: Sequence[float]) -> List[str]:
+    """
+    Return why the leg a -> b fails the plan check on its own, as Mission checks it.
+
+    Looser than Planner.segment_free: from within a margin a leg may go out,
+    not deeper (check_plan). Only the leg's own errors, not those of the
+    landing the check needs at the end. 与飞行检查一致：在余量内只能往外飞；只看这一段
+    本身的错误，不看检查要求的结尾降落。
+    """
+    errors = check_plan([GoTo(*b[:3]), Land()], limits, home, initial=tuple(a[:3])).errors
+    return [e for e in errors if e.startswith('skill 1 ')]
 
 
 def _in_margin(planner: Planner, p: Sequence[float]) -> bool:
@@ -1073,12 +1087,10 @@ class HouseTask(GutterTask):
         一圈（10 米量程下来回越过联排两次，回家的路线从起飞点旁边又越过屋顶，其中一段当初
         贴着余量飞，后来屋脊测高了 0.1 米，就进了余量）。
         """
-        route = route_home(planner, end, self.start)
         if not self.survey.seen_free_only:
-            return route or []
-        if route is not None and not self.explore.steep_seen_free:
-            route = self._sloped(end, route, planner)
-        if route is not None and self._seen_free(end, route):
+            return route_home(planner, end, self.start) or []
+        route = self._planned_home(end, planner)
+        if route is not None:
             return route
         back = back_along(self.trail + list(self._flying if flying is None else flying), end,
                           planner.segment_free)
@@ -1088,6 +1100,16 @@ class HouseTask(GutterTask):
                 back = back[:k + 1] + ([above] if math.dist(p, above) > 0.1 else [])
                 break
         return self._corners_cut(end, back, planner)
+
+    def _planned_home(self, end: Tuple[float, float, float], planner: Planner
+                      ) -> Optional[List[Tuple[float, float, float]]]:
+        """Return the planned way home from end if class A may fly it, else None."""
+        route = route_home(planner, end, self.start)
+        if route is not None and not self.explore.steep_seen_free:
+            route = self._sloped(end, route, planner)
+        if route is not None and self._seen_free(end, route):
+            return route
+        return None
 
     def _corners_cut(self, end: Tuple[float, float, float],
                      way: Sequence[Tuple[float, float, float]], planner: Planner
@@ -1100,12 +1122,21 @@ class HouseTask(GutterTask):
         between looks, otherwise makes the way home long, and too many skills for
         one plan (row_end with a 10 m depth range). From each point it goes to
         the farthest one it may, found by doubling then halving the step.
+
+        From each point, first level to above the takeoff point, if it may: the
+        open column is the way down. A leg of the trail itself is flown again
+        only if it passes on the latest map; if not, the planned way home from
+        there, if class A may fly it. On row_end at 10 m the trail went back up
+        a slope flown from the high ring, now within the margin of a corner seen
+        since; the plan check rejected the step and the survey ended, though the
+        way level to the column was seen free and clear.
         拉直回家路线：直飞的一段像其他航段一样要确认为空、不比 A 级更陡、在规划器的地图上
         空闲。测绘时每隔几米看一眼地往前挪，飞过的路线会很长，回家的技能也会超出一次计划的
         上限（10 米量程下的 row_end）。从每个点出发直飞到能飞到的最远点，先加倍步长再折半。
         """
         pts = [tuple(end)] + [tuple(p) for p in way]
         voxels, x = self._update_voxels(), self.explore
+        flight = self._flight_limits(planner.limits)       # what Mission checks against
 
         def ok(a: Tuple[float, float, float], b: Tuple[float, float, float]) -> bool:
             if (too_steep(a, b, x.max_slope_deg)
@@ -1116,6 +1147,9 @@ class HouseTask(GutterTask):
 
         out, i = [], 0
         while i < len(pts) - 1:
+            above = (self.start[0], self.start[1], pts[i][2])
+            if math.dist(pts[i], above) > 0.1 and ok(pts[i], above):
+                return out + [above]
             good, step = i + 1, 2
             bad = None
             while i + step < len(pts):
@@ -1133,6 +1167,16 @@ class HouseTask(GutterTask):
                     good = mid
                 else:
                     bad = mid
+            errors = (_leg_errors(flight, self.start, pts[i], pts[i + 1])
+                      if good == i + 1 else [])
+            if errors:
+                # Flown before, within the margin of something seen since.
+                # 以前飞过，但现在进了后来看到的东西的余量。
+                planned = self._planned_home(pts[i], planner)
+                if planned is not None:
+                    return out + planned
+                self.log(f'[house] the way home fails the check, and no other way is seen '
+                         f'free: {errors[0]}')
             out.append(pts[good])
             i = good
         return out

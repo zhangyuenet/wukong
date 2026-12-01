@@ -580,12 +580,34 @@ def test_class_a_backs_out_of_the_margin_of_something_seen_only_on_arrival():
 def test_class_a_cuts_the_corners_of_the_way_home_where_it_may_fly_straight():
     """Seen free, not too steep and clear: straight home; a house in the way keeps the corner."""
     t = _class_a(_look_around((0.0, 0.0, 7.5)))
-    way = [(4.0, 6.0, 7.0), (0.0, 0.0, 7.0)]              # all within a 10 m depth range
+    way = [(8.0, 4.0, 7.0), (0.0, 4.0, 7.0), (0.0, 0.0, 7.0)]   # within a 10 m depth range
     clear = Planner(world().limits, home=(0.0, 0.0))
     assert t._corners_cut((8.0, 0.0, 7.0), way, clear) == [(0.0, 0.0, 7.0)]
     house = Box(3.0, 5.0, -1.0, 1.0, 8.0, 'house')
     walled = Planner(dataclasses.replace(world().limits, no_fly=(house,)), home=(0.0, 0.0))
     assert t._corners_cut((8.0, 0.0, 7.0), way, walled) == way
+
+
+def test_class_a_goes_home_another_way_than_a_leg_flown_before_now_too_near_something():
+    """
+    The trail back climbs a slope now within the margin of a corner seen since: level home.
+
+    row_end at 10 m in Gazebo: the way home went back up the slope flown from
+    the high ring, the plan check rejected the step, and the mission held.
+    """
+    t = _class_a(_look_around((0.0, 0.0, 6.0)))         # seen free within 10 m of home
+    # Out high, down a slope to (6, 2, 6), then on beyond what the look-around saw,
+    # so the planned way home is not seen free and the trail is followed back.
+    # 先高飞出去，沿坡下到 (6, 2, 6)，再飞到环视没看到的地方：规划的回家路线未确认为空，沿来路返回。
+    t.trail = [(0.0, 0.0, 9.5), (-1.0, -7.0, 9.5), (6.0, 2.0, 6.0), (12.0, 6.0, 6.0)]
+    corner = Box(1.5, 3.5, -4.0, -2.5, 8.0, 'corner seen since')
+    planner = Planner(dataclasses.replace(world().limits, no_fly=(corner,)), home=(0.0, 0.0))
+    end = (12.0, 6.0, 6.0)
+    assert not planner.segment_free((6.0, 2.0, 6.0), (-1.0, -7.0, 9.5))   # the slope flown
+    way = t._way_home(end, planner, [])
+    assert way == [(6.0, 2.0, 6.0), (0.0, 0.0, 6.0)]    # then level to the open column
+    legs = list(zip([end] + way[:-1], way))
+    assert all(planner.segment_free(a, b) for a, b in legs)
 
 
 def test_a_way_cut_short_ends_where_its_last_leg_passes_the_check_on_its_own():

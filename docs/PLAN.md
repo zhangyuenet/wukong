@@ -414,11 +414,15 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   planes turn a scan with few walls, and dropping an eave that is only the back of
   another. With 18.5 m (`WUKONG_DEPTH_RANGE=18.5`) all six still pass
   (`log/eval_m2/20261130-191016`).
-- Townhouse rows at 10 m are not yet reliable: in the first round at the default
-  (`log/eval_m2/20261130-202300`) both failed; each passed 4 of the last 5 runs. row_end:
-  the way home along the trail met a corner seen later, and the step was rejected.
-  row_middle: the far low ring was skipped again for its slopes. These are the next
-  task.
+- Townhouse rows at 10 m are not yet reliable: of their last 6 Gazebo runs, row_end
+  passed 4 and row_middle 5. The failures:
+  - row_end (`log/eval_m2/20261130-202300`): the way home along the trail met a corner
+    seen later, and the step was rejected. Fixed on 2026-11-30: the way home is checked
+    on the latest map, and levels to the open column where it may.
+  - row_middle (same round): the far low ring was skipped for its slopes. Still open.
+  - row_end (`log/eval_m2/20261130-230746`): the photo was judged a middle unit, so the
+    east end was taken for a party wall and its gutter mostly missed. The unit reading
+    is still open (M3 open issues).
 - Not started: tree scenes and their acceptance checks, real-time braking (L3),
   evacuation and the abnormal events, class B, visual localization, wind and sensor
   noise.

@@ -1481,6 +1481,32 @@ review, and items 12–16 were added)
      and passed 8/8 when flown again (`-222140`, KEEP), its far low ring flown this time.
      Not counting the flake, row_end and row_middle have each passed 4 of their last 5
      runs at 10 m.
+   - 2026-11-30 (4), the way home on the latest map (`HouseTask._corners_cut`; episode
+     `knowledge/episodes/2026-11-30-way-home-on-the-latest-map.md`): class A goes home
+     back along its trail when the planned way is not all seen free. Legs cut short were
+     checked on the latest map, but a leg of the trail itself was flown again unchecked,
+     as flown once; on row_end (a) above it had come within the margin of a corner seen
+     since. Now (1) from each point of the way back, it first tries to fly level to above
+     the takeoff point, where the open column is the way down: seen free, clear on the
+     planner's map, and level, so never too steep. On row_end that leg, from the low ring
+     at (N 8.9, E 2.5, alt 4.5), passes 3.7 m from the true corner (whether it was seen
+     free in that run cannot be told from what was saved).
+     (2) A trail leg is kept only if it passes the plan check on its own, on the limits
+     Mission checks against (`_flight_limits`, without the unseen cells of the building:
+     a trail may pass over them); a leg starting within a margin may go out, as in the
+     check. If it fails, the planned way home from there is taken if class A may fly it;
+     if not, the leg stays and the check decides (the mission then holds for the pilot,
+     entry (3)). A unit test: a trail back up a slope now too near a corner seen since
+     goes level to the column instead. Offline: all twelve runs (six scenarios, two
+     ranges) pass; distances are the same except row_middle at 10 m, 452 -> 435 m (the
+     way home levels to the column sooner). Gazebo (Claude judging), no plan rejected and
+     no hold in any run: at the default 10 m (`log/eval_m2/20261130-230746`, KEEP) basic
+     8/8, clean 10/10, rotated 10/10, two_storey 26/26, row_middle 8/8 pass; row_end fails
+     for another reason: the photo was judged a middle unit ("a dark-walled home to the
+     right"), so the row was taken to go on past its east end, the stations there fell in
+     the unseen extension, and the east gutter came out 3.3 m of 11 m (the unit reading,
+     section 8). At 18.5 m (`log/eval_m2/20261201-000439`, KEEP) all six pass. At 10 m
+     row_end has now passed 4 and row_middle 5 of their last 6 runs.
    - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
      up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
      only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be
