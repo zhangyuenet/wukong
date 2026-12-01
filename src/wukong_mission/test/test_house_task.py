@@ -301,11 +301,14 @@ def test_discovery_moves_on_the_way_it_faced_on_the_ground():
         steps.append((go.north, go.east, go.altitude))
         t.depth.rays.append(_frame(pose[:3], math.pi / 2))                     # the look ahead
     assert steps and all(s[0] == 1.0 and s[2] == 6.0 for s in steps)
-    # The last step is shorter, so that the scans reach search_radius ahead.
-    # 最后一步短一些，让扫描正好覆盖到前方的搜索半径。
-    assert [s[1] - 2.0 for s in steps] == pytest.approx([3.0, 6.0, 9.0, 11.5])
-    assert t.world.search_radius - DEPTH_RANGE == pytest.approx(11.5)
-    assert note == 'no building within 18.5 m all round, nor 30.0 m ahead on the takeoff heading'
+    # Steps of 3 m; the last is shorter, so that the scans reach search_radius
+    # ahead (20 m on with a 10 m depth range). 最后一步短一些，让扫描正好覆盖到前方的搜索半径。
+    far = t.world.search_radius - DEPTH_RANGE
+    expect = [3.0 * k for k in range(1, int(far // 3.0) + 1)]
+    expect += [far] if far - expect[-1] > 1e-6 else []
+    assert [s[1] - 2.0 for s in steps] == pytest.approx(expect)
+    assert note == (f'no building within {DEPTH_RANGE:g} m all round, '
+                    'nor 30.0 m ahead on the takeoff heading')
 
 
 @pytest.mark.parametrize('frames', [
@@ -577,12 +580,12 @@ def test_class_a_backs_out_of_the_margin_of_something_seen_only_on_arrival():
 def test_class_a_cuts_the_corners_of_the_way_home_where_it_may_fly_straight():
     """Seen free, not too steep and clear: straight home; a house in the way keeps the corner."""
     t = _class_a(_look_around((0.0, 0.0, 7.5)))
-    way = [(6.0, 8.0, 7.0), (0.0, 0.0, 7.0)]
+    way = [(4.0, 6.0, 7.0), (0.0, 0.0, 7.0)]              # all within a 10 m depth range
     clear = Planner(world().limits, home=(0.0, 0.0))
-    assert t._corners_cut((12.0, 0.0, 7.0), way, clear) == [(0.0, 0.0, 7.0)]
-    house = Box(5.0, 7.0, -1.0, 1.0, 8.0, 'house')
+    assert t._corners_cut((8.0, 0.0, 7.0), way, clear) == [(0.0, 0.0, 7.0)]
+    house = Box(3.0, 5.0, -1.0, 1.0, 8.0, 'house')
     walled = Planner(dataclasses.replace(world().limits, no_fly=(house,)), home=(0.0, 0.0))
-    assert t._corners_cut((12.0, 0.0, 7.0), way, walled) == way
+    assert t._corners_cut((8.0, 0.0, 7.0), way, walled) == way
 
 
 def test_a_way_cut_short_ends_where_its_last_leg_passes_the_check_on_its_own():

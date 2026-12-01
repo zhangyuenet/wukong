@@ -338,7 +338,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('--no-register', action='store_true',
                     help='do not line the survey scans up before measuring the eaves')
     ap.add_argument('--depth-range', type=float,
-                    help='effective depth range in m (default 18.5; M4 is to work with 10)')
+                    help='effective depth range in m (default 10; 18.5 before 2026-11-30)')
     ap.add_argument('--fly-unseen', action='store_true',
                     help='plan as M3 did, space not seen counting as free outside the house '
                          '(by default only through space seen free, M4 class A)')

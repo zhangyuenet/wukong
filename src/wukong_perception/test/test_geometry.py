@@ -14,10 +14,10 @@ K = Intrinsics(432.5, 432.5, 320.0, 240.0)
 
 
 def test_depth_to_points_flat_wall_ahead():
-    # Facing east (heading 90 deg) from (0, 0, 5): a wall 10 m ahead fills the view.
-    depth = np.full((480, 640), 10.0, np.float32)
+    # Facing east (heading 90 deg) from (0, 0, 5): a wall 8 m ahead fills the view.
+    depth = np.full((480, 640), 8.0, np.float32)
     pts = depth_to_points(depth, K, (0.0, 0.0, 5.0, math.pi / 2), stride=8)
-    assert np.allclose(pts[:, 1], 10.0 + 0.132)          # east = range + camera offset
+    assert np.allclose(pts[:, 1], 8.0 + 0.132)           # east = range + camera offset
     centre = pts[np.argmin(np.abs(pts[:, 0]) + np.abs(pts[:, 2] - 5.26))]
     assert centre[2] == pytest.approx(5.26, abs=0.15)    # camera 0.26 m above the body
     # The top rows of the image are higher up. 图像上方对应更高的点。

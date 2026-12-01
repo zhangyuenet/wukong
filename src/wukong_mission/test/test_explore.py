@@ -35,7 +35,7 @@ def _seen_north(wall_north=None, depth=18.5):
 
 def test_a_route_seen_free_all_the_way_is_flown_whole():
     m = _seen_north()
-    route = [(5.0, 0.0, 5.0), (10.0, 0.0, 5.0)]
+    route = [(4.0, 0.0, 5.0), (7.0, 0.0, 5.0)]          # within a 10 m depth range
     assert reach(m, CAM, route) == (route, True)
 
 

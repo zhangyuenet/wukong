@@ -404,7 +404,7 @@ python3 sim/mission_check.py two_storey row_end                    # the whole t
 python3 sim/mission_check.py --heading-drift 4 two_storey           # with heading estimate error
 python3 sim/mission_check.py --fly-unseen row_end   # plan the M3 way, for comparison only
 python3 sim/mission_check.py --steep-seen-free row_middle   # measure the cost of the slope rule
-python3 sim/mission_check.py --depth-range 10 basic two_storey   # 10 m effective depth range
+python3 sim/mission_check.py --depth-range 18.5 basic two_storey   # the range before 11-30
 ```
 
 `mission_check.py` uses ray casting in place of the depth camera and, as in flight, adds a
@@ -422,11 +422,11 @@ been confirmed empty in the voxel map, climbs and descents are not limited by th
 (vertical ones included), even though the camera cannot see there in flight; comparing the
 flight distance of the two runs gives the cost of the slope rule
 (`ExploreConfig.steep_seen_free`, with no corresponding switch in Gazebo).
-`--depth-range 10` discards depth readings beyond 10 metres (the default is 18.5 metres,
-`geometry.DEPTH_RANGE`, which can also be set with the environment variable
-`WUKONG_DEPTH_RANGE`); the Gazebo counterpart is `DEPTH_RANGE=10 ./scripts/eval_m2.sh`.
-At 10 metres all six scenarios pass, offline and in Gazebo (since 2026-11-30;
-OBSTACLE_AVOIDANCE.md section 8, item 1).
+Depth readings beyond 10 metres are discarded (`geometry.DEPTH_RANGE`, the default since
+2026-11-30; every scenario has passed with it offline and in Gazebo, townhouse rows not
+yet every time: OBSTACLE_AVOIDANCE.md section 8, item 1). `--depth-range 18.5` runs the range used
+before, as does the environment variable `WUKONG_DEPTH_RANGE`; the Gazebo counterpart is
+`DEPTH_RANGE=18.5 ./scripts/eval_m2.sh`.
 
 ## 10. Troubleshooting
 

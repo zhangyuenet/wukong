@@ -8,7 +8,7 @@
 #   ./scripts/eval_m2.sh basic rotated      # just these
 #   OFFLINE=1 ./scripts/eval_m2.sh basic    # no Claude: checks flight and perception only
 #   FLY_UNSEEN=1 ./scripts/eval_m2.sh       # plan as M3 did (by default only through space seen free)
-#   DEPTH_RANGE=10 ./scripts/eval_m2.sh     # depth readings beyond 10 m dropped (default 18.5)
+#   DEPTH_RANGE=18.5 ./scripts/eval_m2.sh   # depth readings beyond 18.5 m dropped (default 10)
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:

@@ -25,11 +25,11 @@ CAMERA_OFFSET_FRD = (0.132, 0.0, -0.26)
 
 # Effective depth range R (docs/OBSTACLE_AVOIDANCE.md section 3): readings
 # beyond it are dropped, as if nothing had returned. A real OAK-D Lite is not
-# reliable on leaves much beyond 10 m, and M4 is to work with 10 m. The default
-# is still 18.5 m (just inside Gazebo's 19.1 m clip); changing it is the owner's
-# decision. WUKONG_DEPTH_RANGE tries another, e.g. 10 (sim/mission_check.py
-# --depth-range, eval_m2.sh with DEPTH_RANGE=10): all six scenarios pass with 10 m,
-# offline and in Gazebo (2026-11-30, OBSTACLE_AVOIDANCE.md section 9).
+# reliable on leaves much beyond 10 m, so M4 works with 10 m: the default since
+# 2026-11-30, when every scenario had passed with it, offline and in Gazebo
+# (townhouse rows not yet every time; OBSTACLE_AVOIDANCE.md section 9). Before,
+# 18.5 m (just inside Gazebo's 19.1 m clip). WUKONG_DEPTH_RANGE sets another,
+# e.g. 18.5 (sim/mission_check.py --depth-range, eval_m2.sh with DEPTH_RANGE=18.5).
 
 
 def depth_range_from(text: str) -> float:
@@ -43,7 +43,7 @@ def depth_range_from(text: str) -> float:
     return r
 
 
-DEPTH_RANGE = depth_range_from(os.environ.get('WUKONG_DEPTH_RANGE', '18.5'))
+DEPTH_RANGE = depth_range_from(os.environ.get('WUKONG_DEPTH_RANGE', '10'))
 
 # Depth frames taken in flight, for the voxel map: a new one each time the
 # vehicle has moved this far or turned this much since the last frame kept

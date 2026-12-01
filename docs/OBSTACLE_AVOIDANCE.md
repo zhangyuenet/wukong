@@ -108,7 +108,7 @@ define the capabilities, then choose the strategy by capability.
 | Mounting orientation | Yaw angle, pitch angle | Straight ahead, level |
 | Tilt range | Whether it can tilt, and how far | Fixed |
 | Field of view | Horizontal × vertical | 73° × 58° (29° up and 29° down) |
-| Effective range R | Distance at which valid depth is obtained on leaves and walls | 18.5 m for now (`geometry.DEPTH_RANGE`, just inside Gazebo's 19.1 m clip); M4 moves to 10 m once all six scenarios pass with it (section 8, item 1; try it with `WUKONG_DEPTH_RANGE=10`). This is the simulation's clip value; the real drone's value is measured for obstacle size and lighting (section 6), not copied from the manufacturer's spec |
+| Effective range R | Distance at which valid depth is obtained on leaves and walls | 10 m (`geometry.DEPTH_RANGE`, the default since 2026-11-30, when all six scenarios passed with it; 18.5 m before, just inside Gazebo's 19.1 m clip, still available with `WUKONG_DEPTH_RANGE=18.5`). This is the simulation's clip value; the real drone's value is measured for obstacle size and lighting (section 6), not copied from the manufacturer's spec |
 | Latency t_d | From depth image exposure until the brake command takes effect: capture, transfer, computation, PX4 execution | Measured in simulation (section 8) |
 
 **Each move is judged by the coverage at that moment**. Before each move, ask the question
@@ -835,11 +835,12 @@ review, and items 12–16 were added)
      scan with few wall points about 8° the wrong way, adding a false eave. Fixed on
      2026-11-30 together with a second cause of false eaves at 10 m (section 9, step 3,
      the 2026-11-30 entry): in Gazebo at 10 m all six scenarios now pass (five in
-     `20261130-175102`, two_storey twice in `-184737` and `-185856`). `DEPTH_RANGE` still
-     stays at 18.5 m:
-     changing it to 10 m is for the user to decide; `WUKONG_DEPTH_RANGE=10`
-     (`mission_check.py --depth-range 10`, `DEPTH_RANGE=10 ./scripts/eval_m2.sh`) is used
-     to try it.
+     `20261130-175102`, two_storey twice in `-184737` and `-185856`). The owner then made
+     10 m the default (`geometry.DEPTH_RANGE`, 2026-11-30); `WUKONG_DEPTH_RANGE=18.5`
+     (`mission_check.py --depth-range 18.5`, `DEPTH_RANGE=18.5 ./scripts/eval_m2.sh`)
+     runs the old range. The first round at the default failed both townhouse rows
+     (section 9, step 3, the 2026-11-30 (2) entry): **rows at 10 m are not yet reliable**,
+     each passed 3 of the last 4 Gazebo runs.
 2. **PX4 return details**: the v1.17.0 defaults have been checked (L4): `RTL_TYPE` 0,
    `RTL_RETURN_ALT` 60 m, `RTL_CONE_ANG` 45°, `RTL_MIN_DIST` 10 m, `GF_ACTION` 2,
    `GF_PREDICT` 0. Still to check: the value and behaviour of `COM_OBL_RC_ACT`; how return
@@ -1439,6 +1440,25 @@ review, and items 12–16 were added)
      (`log/eval_m2/20261130-191016`, KEEP): basic 8/8, clean 10/10, rotated 10/10,
      two_storey 26/26, row_end 11/11, row_middle 6/6 pass. Offline with both changes:
      the same six pass at both ranges, the same distances.
+   - 2026-11-30 (2), 10 m made the default (the owner's decision; `WUKONG_DEPTH_RANGE=18.5`
+     for the old range). Offline with no flag: the same six results and distances as
+     with `--depth-range 10`. Gazebo, first round at the default (Claude judging,
+     `log/eval_m2/20261130-202300`, KEEP): basic 8/8, clean 10/10, rotated 10/10,
+     two_storey 26/26 pass; both rows fail, neither from the two changes above (they act
+     only after the survey):
+     (a) row_end: during the low ring, a survey step was rejected by the plan check, and
+     the mission went on with the old plan, home. The new way home followed the trail
+     back up the slope flown earlier from the high ring, (N 0.4, E -10.1, alt 9.5) down to
+     (N 8.9, E 2.5, alt 4.5). That leg passed 3.1 m from the true house, but the corner of
+     the end unit seen since then put the "surroundings (seen)" within the 2 m margin. A
+     leg flown safely is not cleared again on the latest map; the way home has to be
+     checked and routed again when the map changes.
+     (b) row_middle: low ring stations 9-11 on the far side were skipped ("steeper than
+     the camera sees ahead, with no room for a slope"), as on 11-28 before the slope
+     changes; the north eave was measured from the high ring only, 6.1 m high, and its
+     photos missed it (4/7).
+     In the Gazebo runs at 10 m since the slope changes of 2026-11-29, row_end and
+     row_middle each passed 3 of 4.
    - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
      up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
      only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be

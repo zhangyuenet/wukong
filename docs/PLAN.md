@@ -408,13 +408,17 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   - aligning scans by heading (the "scan drift" of M3);
   - surveying townhouse rows at a 10 m range: looking across the roof before crossing
     it, and not extending a row past an end unit's own end.
-- Gazebo at 18.5 m, still the default depth range: all six scenarios pass
-  (`log/eval_m2/20261129-194712`).
-- Gazebo at 10 m (`WUKONG_DEPTH_RANGE=10`): all six scenarios pass since 2026-11-30
-  (`log/eval_m2/20261130-175102`, `-184737`, `-185856`). `two_storey` needed two fixes:
-  scan alignment that no longer lets points off their planes turn a scan with few
-  walls, and dropping an eave that is only the back of another. Whether the default
-  changes to 10 m is the owner's decision.
+- The depth range is 10 m by default since 2026-11-30 (18.5 m before). In Gazebo every
+  scenario has passed with it (`log/eval_m2/20261130-175102`, `-184737`, `-185856`).
+  `two_storey` needed two fixes: scan alignment that no longer lets points off their
+  planes turn a scan with few walls, and dropping an eave that is only the back of
+  another. With 18.5 m (`WUKONG_DEPTH_RANGE=18.5`) all six still pass
+  (`log/eval_m2/20261130-191016`).
+- Townhouse rows at 10 m are not yet reliable: in the first round at the default
+  (`log/eval_m2/20261130-202300`) both failed; each passed 3 of the last 4 runs. row_end:
+  the way home along the trail met a corner seen later, and the step was rejected.
+  row_middle: the far low ring was skipped again for its slopes. These are the next
+  task.
 - Not started: tree scenes and their acceptance checks, real-time braking (L3),
   evacuation and the abnormal events, class B, visual localization, wind and sensor
   noise.

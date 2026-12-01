@@ -71,22 +71,21 @@ Use `two_storey` for a detached house with garage and porch roofs,
 
 ### Project status
 
-Snapshot at commit `782d011`,
-2026-11-28. The detailed history is in the [roadmap](PLAN.md) and
+Snapshot of 2026-11-30, with 10 m as the default depth cutoff. The detailed history is in the [roadmap](PLAN.md) and
 [obstacle-avoidance notes](OBSTACLE_AVOIDANCE.md).
 
 | Stage | What the evidence shows |
 |---|---|
 | M0–M2 | PX4, Gazebo and ROS 2 integration, a plain-language inspection loop, and multi-segment gutter reports demonstrated in simulation. |
-| M3 and current 18.5 m baseline | Six scenes passed across the retained Gazebo batches `20261128-155419` and `20261128-163629`. One simulator startup and one garage-corner viewpoint failed on individual attempts. Earlier runs exposed townhouse boundary errors. |
-| M4 at 10 m | The offline raycast checker passed `basic`, `clean`, `rotated` and `two_storey`. Both townhouse scenes still failed. These checks use an idealized vehicle, synthetic depth and scenario truth in place of the cloud house classifier. |
+| M3 at the earlier 18.5 m cutoff | Six scenes passed in the retained Gazebo batch `20261130-191016`, as in `20261128-155419` and `20261128-163629`. Individual attempts have failed on a simulator startup, a garage-corner viewpoint and townhouse boundary errors. |
+| M4 at 10 m, the default | Every scene has passed in Gazebo: five in `20261130-175102`, `two_storey` twice in `20261130-184737` and `20261130-185856`. Townhouse rows are not yet reliable: in `20261130-202300` both failed; each passed 3 of the last 4 runs. The offline raycast checker passes all six; it uses an idealized vehicle, synthetic depth and scenario truth in place of the cloud house classifier. |
 | Remaining work | Validate real-time stopping and degraded-mode behavior, localization and longer inspection routes, plus real sensor performance. General exterior inspection and physical flight trials are later milestones. |
 
-**Townhouse geometry and unit selection.** Shorter depth range can hide the
-ridge on both sides, causing the same row to be reconstructed as two
-buildings and only the near half to be selected. Separately, a window or
-siding pattern can mislead the photo-based unit-boundary estimate. A pass in
-one scene or a retry does not resolve either problem.
+**Townhouse geometry and unit selection.** A short depth range can hide the
+ridge on both sides. The survey now joins pieces separated only by unseen
+cells into one building and looks across the roof before crossing it.
+Separately, a window or siding pattern can mislead the photo-based
+unit-boundary estimate; a pass in one scene or a retry does not resolve it.
 
 **Pose and available space.** Depth frames are placed using the pose at
 exposure time. Heading and altitude errors still affect how scans line up
@@ -112,14 +111,16 @@ From the repository root with `scripts/env.sh` sourced:
 for scene in basic two_storey row_middle row_end; do
     python3 sim/scenario.py "sim/scenarios/$scene.yaml"
 done
-python3 sim/mission_check.py --depth-range 10 basic two_storey
-python3 sim/mission_check.py --depth-range 10 row_middle row_end
+python3 sim/mission_check.py basic two_storey
+python3 sim/mission_check.py row_middle row_end
 ```
 
 The first command runs the repository checks without a simulator. The loop
-generates the local world, map and ground truth for each scene. The last two exercise short-range geometry without Gazebo or a Claude key. Expect the
-townhouse cases to fail at this snapshot. For a Gazebo experiment at the same
-cutoff, use `DEPTH_RANGE=10 ./scripts/eval_m2.sh basic` with a Claude key.
+generates the local world, map and ground truth for each scene. The last two
+fly the missions offline at the default 10 m cutoff, without Gazebo or a
+Claude key; all four scenes should pass. Add `--depth-range 18.5` for the
+earlier cutoff. For a Gazebo run, use `./scripts/eval_m2.sh basic` with a
+Claude key (`DEPTH_RANGE=18.5` for the earlier cutoff).
 
 For a failed mission, start with `run_task.log` and `score.txt` in the
 evaluation directory. In its `mission/` subdirectory, compare `eaves.json`
@@ -197,19 +198,19 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 
 ### 项目进度
 
-以下为 2026-11-28 提交 `782d011` 的进度。详细记录见[路线图](PLAN.md)与
+以下为 2026-11-30 的进度，默认深度截断值为 10 米。详细记录见[路线图](PLAN.md)与
 [避障设计](OBSTACLE_AVOIDANCE.md)。
 
 | 阶段 | 现有验证结果 |
 |---|---|
 | M0–M2 | 仿真中已验证 PX4、Gazebo 和 ROS 2 连通，用户可以从一句话开始巡检并获得逐段报告。 |
-| M3 与当前 18.5 米基线 | 保留的两批 Gazebo 结果 `20261128-155419` 和 `20261128-163629` 合计六个场景通过。单次运行出现过仿真启动失败、车库转角视点失败，更早的运行也出现过联排户界误判。 |
-| M4 的 10 米实验 | `basic`、`clean`、`rotated`、`two_storey` 通过离线射线检查，两个联排场景仍失败。离线检查使用理想化飞机、合成深度，并用场景真值代替云端房屋分类器。 |
+| M3 与之前的 18.5 米截断 | 保留的 Gazebo 结果 `20261130-191016` 六个场景通过，与 `20261128-155419`、`20261128-163629` 一致。单次运行出现过仿真启动失败、车库转角视点失败和联排户界误判。 |
+| M4 的 10 米（默认） | 每个场景都在 Gazebo 中通过过：五个在 `20261130-175102`，`two_storey` 在 `20261130-184737` 和 `20261130-185856` 各通过一次。联排还不稳定：`20261130-202300` 中两个联排都失败，最近 4 次各通过 3 次。离线射线检查六个场景全部通过；它使用理想化飞机、合成深度，并用场景真值代替云端房屋分类器。 |
 | 后续工作 | 验证实时刹停、故障降级、定位、较长巡检航线和真实传感器表现。通用外立面巡检与真机飞行属于后续阶段。 |
 
-**联排几何与户界。** 短量程下，从两侧都可能看不到屋脊，同一排建筑会被拆成两部分，
-结果只选择近侧。照片里的窗户或墙面材料变化还可能干扰户界判断。这两个问题的成因不同，
-单次通过或重试成功都不足以说明问题已经解决。
+**联排几何与户界。** 短量程下，从两侧都可能看不到屋脊。现在测绘把只隔着未观测格子的
+几块合并为一栋建筑，并在越过屋顶之前先从屋面上方看一眼。另外，照片里的窗户或墙面材料
+变化还可能干扰户界判断；单次通过或重试成功都不足以说明这个问题已经解决。
 
 **位姿与可飞空间。** 深度帧按成像时刻的位姿投影，但航向和高度误差仍会影响扫描对齐
 与照片中的水槽位置。固定前视传感器有上下盲区，已观测空间和坡度限制会使航线绕行。
@@ -232,13 +233,14 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 for scene in basic two_storey row_middle row_end; do
     python3 sim/scenario.py "sim/scenarios/$scene.yaml"
 done
-python3 sim/mission_check.py --depth-range 10 basic two_storey
-python3 sim/mission_check.py --depth-range 10 row_middle row_end
+python3 sim/mission_check.py basic two_storey
+python3 sim/mission_check.py row_middle row_end
 ```
 
-第一条运行无需仿真的仓库检查。循环为每个场景生成本地仿真世界、地图和真值。后两条无需 Gazebo 或 Claude 密钥，用于检查短量程下的
-几何流程。这个版本的联排用例预期失败。若有 Claude 密钥，可用
-`DEPTH_RANGE=10 ./scripts/eval_m2.sh basic` 在 Gazebo 中实验相同截断距离。
+第一条运行无需仿真的仓库检查。循环为每个场景生成本地仿真世界、地图和真值。后两条无需
+Gazebo 或 Claude 密钥，在默认的 10 米截断下离线飞完任务，四个场景都应通过；加
+`--depth-range 18.5` 可用之前的截断值。若有 Claude 密钥，可用
+`./scripts/eval_m2.sh basic` 在 Gazebo 中运行（`DEPTH_RANGE=18.5` 为之前的截断值）。
 
 任务失败时，先看评测目录的 `run_task.log` 和 `score.txt`。在该目录的
 `mission/` 子目录中，将 `eaves.json` 和场景真值比较可排查屋檐识别。若运行保存了
