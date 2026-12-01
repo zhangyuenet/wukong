@@ -515,6 +515,15 @@ def build(cfg: dict, name: str, out_dir: str) -> Tuple[str, dict, dict]:
         g['target'] = g['owner'] == target_owner
     truth = {'name': name, 'version': 2, 'target': target_name, 'buildings': infos,
              'gutters': gutters}
+    if cfg.get('trees'):
+        # Trees after the buildings, on a random stream of their own: adding a
+        # tree leaves the houses (and their debris) as they were. 树在建筑之后、用
+        # 单独的随机数生成：加树不改变房屋（和杂物）。
+        import trees
+        outlines = {info['name']: [f['corners'] for f in info['footprints']] for info in infos}
+        tree_models, truth['obstacles'] = trees.build(
+            cfg['trees'], outlines, random.Random(cfg.get('seed', 1) + 1000))
+        models.append(tree_models)
     rough = {'name': f'scenario {name}', 'search_radius': float(cfg.get('search_radius', 30.0)),
              'max_building_height': float(cfg.get('max_building_height', 12.0)),
              'limits': {'min_altitude': 1.5, 'max_altitude': 18.0, 'max_distance': 45.0,

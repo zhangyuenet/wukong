@@ -232,6 +232,33 @@ def world_sdf(world_name: str, model: str) -> str:
     return s.replace('    <light name="sunUTC"', model + '    <light name="sunUTC"', 1)
 
 
+def expect_segments(truth: dict, world_path: str, limits: dict) -> None:
+    """
+    Mark each target segment with what the scene allows: "photo", or "skip" and why.
+
+    By trees.expectation, against the world just written: missing a "photo"
+    segment is over-cautious, and a "skip" one must be reported with a reason
+    (sim/evaluate.py). 按刚写出的世界判断每段目标水槽能否拍到：漏拍“photo”段算过于保守，
+    “skip”段必须在报告中说明原因。
+    """
+    sys.path.insert(0, HERE)
+    import raycast
+    import trees
+    tris = raycast.load_triangles(world_path)
+    boxes = raycast.load_boxes(world_path)
+    envelopes = [trees.envelope(t) for t in truth['obstacles']]
+    for g in truth['gutters']:
+        if not g.get('target', True):
+            continue
+        for seg in g['segments']:
+            ok, why = trees.expectation(tuple(seg['from']), tuple(seg['to']), g['height'],
+                                        g['side_bearing_deg'], tris, boxes, limits,
+                                        envelopes=envelopes)
+            seg['expect'] = 'photo' if ok else 'skip'
+            if not ok:
+                seg['expect_why'] = why
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('scenario', help='scenario YAML file')
@@ -263,8 +290,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     with open(os.path.join(out, 'spawn_pose'), 'w', encoding='utf-8') as f:
         f.write(f'0,0,0,0,0,{math.radians(90.0 - facing):.4f}\n')
     world_name = f'wukong_{name}'
-    with open(os.path.join(out, f'{world_name}.sdf'), 'w', encoding='utf-8') as f:
+    world_path = os.path.join(out, f'{world_name}.sdf')
+    with open(world_path, 'w', encoding='utf-8') as f:
         f.write(world_sdf(world_name, model))
+    if truth.get('obstacles'):
+        expect_segments(truth, world_path, rough['limits'])
     with open(os.path.join(out, 'truth.json'), 'w', encoding='utf-8') as f:
         json.dump(truth, f, indent=2)
     with open(os.path.join(out, 'map.yaml'), 'w', encoding='utf-8') as f:

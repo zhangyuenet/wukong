@@ -321,6 +321,8 @@ to be given, and the command is the same as in M2:
 SCENARIO=two_storey ./scripts/sim.sh      # two-storey detached house with garage and porch
 SCENARIO=row_middle ./scripts/sim.sh      # five-unit townhouse row, the target is the middle unit
 SCENARIO=row_end ./scripts/sim.sh         # four-unit townhouse row, the target is the end unit (gutters on three sides)
+SCENARIO=tree_corner ./scripts/sim.sh     # two_storey with a spruce and a narrow conifer at a corner, a neighbour 3.5 m away
+SCENARIO=tree_front ./scripts/sim.sh      # two_storey with a bare deciduous tree and a street light in front
 
 ros2 run wukong_mission run_task "Check all the gutters on the house next to me and tell me which sections need cleaning"
 ./scripts/eval_m2.sh two_storey row_end row_middle    # batch scoring
@@ -334,7 +336,14 @@ than 0.5 metres of someone else's gutter was photographed and judged. `eval_m2.s
 to check which gutter section actually lies in the judged region of each photo, so position
 drift shows up as a missed stretch or as reaching past the target. When running
 `evaluate.py` on its own, give the pose file with `--poses`; without it, scoring uses the
-extents the report declares. When a scenario skipped a survey station, `eval_m2.sh` prints
+extents the report declares. In the tree scenes (`trees:` in the scenario,
+`sim/trees.py`), each target segment is marked when the scene is generated as one that
+can be photographed or one that cannot (and why): no viewpoint 2 m from the buildings
+and 3 m from the trees, or every such viewpoint has it hidden. One that cannot need not
+be photographed, but the report must say it was not inspected (`UNEXPLAINED`
+otherwise); and with true poses, coming within 3 m of a branch (`TOO CLOSE`) or under a
+crown (`UNDER A CROWN`) is a failure. `mission_check.py` checks every leg the same way.
+Trees are drawn by `sim/raycast.py` as boxes (`load_boxes`), the houses as triangles. When a scenario skipped a survey station, `eval_m2.sh` prints
 the log's lines about it (each skip, and what stopped every slope tried), notes it in the
 summary, and keeps the run: its `KEEP` file names the scenario and the command that replays
 its decisions. Such skips are rare (2 of 160 scenario runs by 2026-12-01), and the one on

@@ -102,16 +102,27 @@ def compare(eaves: Sequence[Eave], truth_gutters: Sequence[dict]
     return rows, extra
 
 
+def survey_clouds(world: str, poses: Sequence[Sequence[float]]) -> List[np.ndarray]:
+    """
+    Return the points a scan from each pose sees of the world, trees included.
+
+    The trees are boxes of their own (raycast.load_boxes): left out, a tree
+    scene would be surveyed as if bare. 树是单独的方块：漏掉时，树木场景会被当成没有树来测。
+    """
+    tris = raycast.load_triangles(world)
+    boxes = raycast.load_boxes(world)
+    return [depth_to_points(raycast.render_depth(tris, p, stride=4, boxes=boxes), K, p, stride=4)
+            for p in poses]
+
+
 def check(name: str, png_dir: Optional[str] = None) -> bool:
     gen = os.path.join(HERE, 'generated', name)
     truth = json.load(open(os.path.join(gen, 'truth.json')))
     world = os.path.join(gen, f'wukong_{name}.sdf')
-    tris = raycast.load_triangles(world)
     center, r, top = target_box(truth)
     poses = survey_poses(center, r + 5.5, (4.5, top + 2.5))
     t0 = time.time()
-    clouds = [depth_to_points(raycast.render_depth(tris, p, stride=4), K, p, stride=4)
-              for p in poses]
+    clouds = survey_clouds(world, poses)
     pts = np.vstack(clouds)
     t1 = time.time()
     hm = HeightMap.from_points(pts, res=0.2)

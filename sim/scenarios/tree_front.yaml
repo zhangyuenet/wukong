@@ -1,0 +1,56 @@
+# M4 tree scene (docs/OBSTACLE_AVOIDANCE.md, section 5): the two_storey house with a
+# bare deciduous tree on the front lawn, its trunk 9 m from the front wall, and a
+# street light 12 m from it.
+# - The tree's crown reaches from 3 m up to about 11 m, 5 m around the trunk, in
+#   front of the garage: bare branches fork down to twigs about 3 cm thick.
+# - The street light is a post 8.5 m tall with a lamp on an arm.
+# The house is two_storey's, unchanged; the takeoff point too.
+# M4 树木场景：two_storey 的房屋，前院一棵落叶树（树干离正面墙 9 米，冬季只有枝条），
+# 一根离墙 12 米的路灯杆。
+seed: 11
+target: house
+buildings:
+  - name: house
+    center: [17.0, 0.0]          # north, east of the takeoff point
+    bearing: 90                  # main ridge runs east-west; "right" (-y) faces south
+    blocks:
+      - name: main               # two storeys, hip roof: gutters on all four sides
+        size: [12.0, 9.0]
+        wall_height: 5.8
+        roof: hip
+        pitch: 28
+        gutters:
+          right: [clean, leaves, clean, clean]   # south, front
+          left:  [clean, clean, blocked, clean]  # north, back
+          end:   [clean, clean, clean]           # east
+          start: [clean, clean, clean]           # west
+      - name: garage             # one storey, attached on the east end
+        offset: [8.75, -1.0]
+        size: [5.5, 7.0]
+        wall_height: 2.8
+        roof: gable
+        pitch: 25
+        details: false
+        gutters:
+          right: [clean, blocked]
+          left:  [clean, clean]
+      - name: porch              # open porch on posts in front of the door
+        offset: [0.0, -5.6]
+        size: [4.0, 2.2]
+        wall_height: 2.6
+        roof: shed
+        pitch: 15
+        posts: true
+        low_side: right
+        gutters:
+          right: [leaves]
+trees:
+  - kind: deciduous
+    at: [3.5, 9.5]                   # 9 m in front of the garage's front wall
+    height: 11.0
+    crown_base: 3.0
+    crown_radius: 5.0
+  - kind: pole
+    at: [0.5, -6.5]                  # 12 m in front of the front wall
+    height: 8.5
+    arm_bearing: 180                 # the lamp hangs over the street

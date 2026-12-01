@@ -48,7 +48,9 @@ reliable there: each passed 4 of its last 6 runs. Those failures have been fixed
 since (the way home, an end unit judged a middle unit from the photo, a close-up
 judged on the neighbour's debris), but for one simulator flake; `row_middle` also
 skipped its far low ring for the slopes once in 8 runs, still open. At the
-earlier 18.5 m cutoff all six scenarios pass. Individual failures are
+earlier 18.5 m cutoff all six scenarios pass. Two tree scenes, added on 2026-12-01,
+do not pass yet: they measure where the current flight logic fails with trees
+against the house. Individual failures are
 documented in the roadmap. Reading the correct unit boundary from a photo is a
 separate open problem.
 
@@ -98,7 +100,8 @@ ros2 run wukong_mission run_task --offline --scenario basic "检查这栋房子�
 还不稳定，最近 6 次中各通过 4 次。这些失败除一次仿真偶发故障外都已修复（回家路线；
 照片把端户判成中间户；近照按邻居家的杂物做了判断）；`row_middle` 另有 8 次中 1 次因
 坡度跳过远侧低圈，仍未解决。在之前的 18.5 米下六个
-场景全部通过。单次失败记录见
+场景全部通过。2026-12-01 新增的两个树木场景还不能通过：它们用来测出现有飞行逻辑在
+树木贴近房屋时哪里失败。单次失败记录见
 路线图。如何从照片准确判断目标户的户界，
 是另一项仍在解决的问题。
 

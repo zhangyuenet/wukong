@@ -436,9 +436,18 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
     judge found the boundary and still reported the debris beyond it. Fixed on
     2026-12-01: past a boundary seen, the neighbour's stretch is cut out of the picture,
     not just darkened.
-- Not started: tree scenes and their acceptance checks, real-time braking (L3),
-  evacuation and the abnormal events, class B, visual localization, wind and sensor
-  noise.
+- Tree scenes and their acceptance checks (2026-12-01): `tree_corner` (a spruce twice the
+  ridge's height in front of a 3.5 m gap to the neighbour, a narrow conifer against the
+  wall) and `tree_front` (a bare deciduous tree 9 m in front, a street light 12 m in
+  front), each stating which segments can be photographed at all; the evaluator checks
+  3 m from every branch, never under a crown, and that a segment that cannot be
+  photographed is reported as such. Neither passes yet: in Gazebo
+  (`log/eval_m2/20261201-142710`) tree_corner was judged a townhouse end unit and took no
+  photo, tree_front flew home early after a step near the pole was rejected, and came
+  2.7 m from a branch and 2.6 m from the pole. Details in OBSTACLE_AVOIDANCE.md section 9,
+  step 2.
+- Not started: real-time braking (L3), evacuation and the abnormal events, class B,
+  visual localization, wind and sensor noise.
 
 ### M5 General inspection (simulation)
 
