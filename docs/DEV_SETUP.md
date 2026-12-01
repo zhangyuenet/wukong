@@ -275,6 +275,21 @@ were not used because no pose at exposure time could be found, and how many scan
 use the pose at the time of the request (such scans are used only for the house shape, not
 as evidence that space is empty).
 
+Every run also records the inputs of its decisions, to make them again offline:
+`decisions.json` (for each decision its label, the pose, how many scans had come in and the
+note it gave; the house-type answer; the map and the settings) and `depth_record.npz` (the
+depth pixels behind every scan and every frame in flight, and which frames the voxel map
+took at each decision; 3.8 MB for a row_middle flight in Gazebo). `python3 sim/decision_replay.py
+log/eval_m2/<timestamp>/<scenario>` makes the same decisions again with the code as it is
+now, and lists each one as `same` or with both notes; `-v` also prints the task's log, and
+`--until N` stops after decision N. With the code the run was made with, every decision
+comes out the same (offline, and all 32 of a row_middle flight in Gazebo); after a change, the first decision that differs is where
+the change acts. A decision met only in Gazebo can so be looked into offline, as often as
+needed. `mission_check.py --record DIR` records an offline flight the same way
+(`sim/test_decision_replay.py` replays one). When a survey station or a photo is skipped
+because no slope fits, the line before it in the log (`[house] no slope from ... to ...`)
+lists each way of climbing or descending that was tried and what stopped it.
+
 Which clock the depth image timestamps use is stated with `run_task --depth-clock`, not
 guessed from the timestamps: Gazebo uses the simulation clock, which in SITL is PX4's clock
 (`px4`, the default); a real camera's driver uses the companion computer's clock

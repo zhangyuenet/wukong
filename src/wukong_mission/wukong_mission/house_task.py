@@ -246,6 +246,11 @@ def _long_axis(r: Rectangle) -> Rectangle:
     return r
 
 
+def _at(p: Sequence[float]) -> str:
+    """Return a point for the log: N 1.2 E -3.4 alt 5.6."""
+    return f'N {p[0]:.1f} E {p[1]:.1f} alt {p[2]:.1f}'
+
+
 def _along(r: Rectangle, a: Tuple[float, float], b: Tuple[float, float]) -> Rectangle:
     """Return the same rectangle with u along the side nearer the direction from a to b."""
     (ua, va), (ub, vb) = r.to_uv(a), r.to_uv(b)
@@ -797,6 +802,7 @@ class HouseTask(GutterTask):
                 if too_steep_here:
                     why = 'the way there is steeper than the camera sees ahead, with no room ' \
                           'for a slope'
+                    self._log_no_slope(cur, route, planner, self._came_from(cur, flying))
                 elif whole:
                     legs = legs_facing_ahead(cur, heading, route, stop.face, x)
                     skills += legs + list(stop.actions)
@@ -959,6 +965,32 @@ class HouseTask(GutterTask):
         if out is None and x.lead_in > 0.0:
             out = sloped(cur, route, planner.segment_free, self._in_column, x.max_slope_deg)
         return out
+
+    def _log_no_slope(self, cur: Sequence[float], route: Sequence[Sequence[float]],
+                      planner: Planner, before: Optional[Sequence[float]]) -> None:
+        """
+        Log the climb or descent no slope fits, each way tried, and what stopped it.
+
+        For finding out afterwards: in Gazebo, row_middle's far low ring was
+        once skipped for this, and what stopped every way could not be told.
+        As _sloped's last try (without the level start). 用于事后查明：Gazebo 中
+        row_middle 远侧的低圈曾因此被跳过，而每种走法被什么挡住已无从得知。与 _sloped
+        最后一次尝试相同（不加先平飞的一段）。
+        """
+        x = self.explore
+        why: List[tuple] = []
+        sloped(cur, [tuple(p) for p in route], planner.segment_free, self._in_column,
+               x.max_slope_deg, why=why)
+        if not why:
+            return
+        _, a, b, need = why[0]
+        tried = '; '.join(
+            f'{name}: ' + ((planner.why_blocked(p, q) or 'blocked') if kind == 'blocked'
+                           else f'too steep from {_at(p)} to {_at(q)}')
+            for name, p, q, kind in why[1:])
+        self.log(f'[house] no slope from {_at(a)} to {_at(b)} '
+                 f'({"down" if b[2] < a[2] else "up"} {abs(b[2] - a[2]):.1f} m, '
+                 f'{need:.1f} m of run needed): {tried or "no way to try"}')
 
     def _came_from(self, cur: Sequence[float], flying: Sequence[Sequence[float]]
                    ) -> Optional[Tuple[float, float, float]]:

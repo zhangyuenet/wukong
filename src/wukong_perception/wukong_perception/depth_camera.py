@@ -24,6 +24,11 @@ space free (to the map with free=False, and not in rays).
 The voxel map takes its frames with take_frames(): at most MAP_BACKLOG wait
 for it, and those taken are let go. 体素地图用 take_frames() 取帧：最多等 MAP_BACKLOG 帧，
 取走的帧不再保留。
+
+With record=True the depth behind every frame is kept too, and which frames
+each take_frames() returned (depth_record.DepthRecord): enough to make the
+flight's decisions again offline (wukong_mission.replay). 加上 record=True 时，
+还保留每一帧的深度和每次 take_frames() 取走了哪些帧，足以离线重做这次飞行的决策。
 """
 
 from collections import Counter, deque
@@ -35,6 +40,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 
+from .depth_record import DepthRecord, FLIGHT, SCAN
 from .geometry import (depth_rays, depth_to_points, FLIGHT_STRIDE, Intrinsics,
                        new_viewpoint)
 
@@ -65,6 +71,7 @@ SCAN_POSE_WAIT = 3.0
 # 再多就丢掉最早的，只会让地图知道得少一些。地图在每次决定时取帧，而整轮拍照可能
 # 中间没有一次决定：Gazebo 中 two_storey 的一轮取了约 400 帧。
 MAP_BACKLOG = 1024
+SCAN_STRIDE = 4            # every 4th pixel of a scan, for its points and its rays
 
 
 def image_to_depth(msg: Image) -> np.ndarray:
@@ -88,13 +95,13 @@ class DepthCamera:
 
     def __init__(self, node: Node, pose_at: PoseAt, clock: str,
                  image_topic: str = '/depth/image',
-                 info_topic: str = '/depth/camera_info') -> None:
+                 info_topic: str = '/depth/camera_info', record: bool = False) -> None:
         """
         Subscribe to the depth topics; clock is the one the images are stamped with.
 
         pose_history.PX4_CLOCK for Gazebo's images, COMPANION_CLOCK for a real
         camera's driver. 图像打时间戳用的时钟：Gazebo 用 PX4_CLOCK，真实相机驱动用
-        COMPANION_CLOCK。
+        COMPANION_CLOCK。record: keep the depth behind every frame (self.record).
         """
         self._k: Optional[Intrinsics] = None
         self._pending: Optional[tuple] = None
@@ -108,7 +115,9 @@ class DepthCamera:
         self.stamps: List[float] = []            # image time stamp, s
         self.at_request = 0                      # scans converted with the pose at the request
         self.backlog_dropped = 0                 # frames the voxel map never took
-        self._map: Deque[MapFrame] = deque(maxlen=MAP_BACKLOG)
+        # (frame number in the record, or -1; frame) 每项：（在记录中的编号，或 -1；帧）
+        self._map: Deque[Tuple[int, MapFrame]] = deque(maxlen=MAP_BACKLOG)
+        self.record: Optional[DepthRecord] = DepthRecord() if record else None
         self.flight_poses: List[Tuple[float, ...]] = []   # (stamp s, *pose) per frame in flight
         # A few of each frame's hit points, to check them against the truth.
         # 每帧的少量击中点，用于和真值核对。
@@ -133,12 +142,17 @@ class DepthCamera:
 
     def take_frames(self) -> List[MapFrame]:
         """Return the frames for the voxel map since the last call, in order, and let them go."""
-        out = []
+        out, numbers = [], []
         while True:
             try:
-                out.append(self._map.popleft())
+                number, frame = self._map.popleft()
             except IndexError:          # empty (frames arrive from the ROS thread)
-                return out
+                break
+            out.append(frame)
+            numbers.append(number)
+        if self.record is not None:
+            self.record.took(numbers)
+        return out
 
     def describe_flight(self) -> str:
         """How many frames in flight were kept and why others were not, for the log."""
@@ -178,10 +192,18 @@ class DepthCamera:
                     continue
             self._in_flight(msg)
 
-    def _to_map(self, cam, ends: np.ndarray, hit: np.ndarray, free: bool) -> None:
+    def _to_map(self, cam, ends: np.ndarray, hit: np.ndarray, free: bool,
+                number: int = -1) -> None:
         if len(self._map) == MAP_BACKLOG:
             self.backlog_dropped += 1           # the append drops the oldest
-        self._map.append((cam, ends, hit, free))
+        self._map.append((number, (cam, ends, hit, free)))
+
+    def _keep(self, kind: str, label: str, depth: np.ndarray, stride: int, pose: Pose,
+              free: bool) -> int:
+        """Record the frame if recording; return its number in the record, or -1."""
+        if self.record is None:
+            return -1
+        return self.record.add(kind, label, depth, stride, self._k, pose, free)
 
     def _scan(self, msg: Image, pose: Pose, at_image_time: bool) -> None:
         """
@@ -194,13 +216,14 @@ class DepthCamera:
         self._pending = None
         try:
             depth = image_to_depth(msg)
-            pts = depth_to_points(depth, self._k, pose)
-            cam, ends, hit = depth_rays(depth, self._k, pose)
+            pts = depth_to_points(depth, self._k, pose, stride=SCAN_STRIDE)
+            cam, ends, hit = depth_rays(depth, self._k, pose, stride=SCAN_STRIDE)
         except ValueError:
             done(False)
             return
         ends = ends.astype(np.float32)
-        self._to_map(cam, ends, hit, at_image_time)
+        number = self._keep(SCAN, label, depth, SCAN_STRIDE, pose, at_image_time)
+        self._to_map(cam, ends, hit, at_image_time, number)
         if at_image_time:
             self.rays.append((cam, ends, hit))
             self._last_view = tuple(pose)
@@ -225,7 +248,8 @@ class DepthCamera:
             self.dropped['unreadable'] += 1
             return
         cam, ends, hit = depth_rays(depth, self._k, pose, stride=FLIGHT_STRIDE)
-        self._to_map(cam, ends.astype(np.float32), hit, True)
+        number = self._keep(FLIGHT, '', depth, FLIGHT_STRIDE, pose, True)
+        self._to_map(cam, ends.astype(np.float32), hit, True, number)
         self.flight_poses.append((stamp * 1e-6, *(float(v) for v in pose)))
         pts = ends[hit]
         self.flight_points.append(pts[::max(1, len(pts) // KEEP_POINTS)].astype(np.float32))

@@ -1541,6 +1541,33 @@ review, and items 12–16 were added)
      10/10 (judged an end unit), row_middle 8/8 (stays a middle unit). Each row has now
      passed 4 of its last 6 runs at 10 m; both row_end failures are fixed, row_middle's
      far low ring is still open, and one row_middle run was the flake.
+   - 2026-12-01 (2), recording decisions to replay them (`wukong_mission.replay`,
+     `wukong_perception.depth_record`, `sim/decision_replay.py`): row_middle's far low
+     ring, skipped in `log/eval_m2/20261130-202300` ("steeper than the camera sees ahead,
+     with no room for a slope" at N 9.8 and N 19.2, alt 13.5), was flown in the other 6
+     Gazebo runs at 10 m, and offline in every run: at the defaults, and with heading
+     drift 3 deg and position drift 0.1 m over six seeds. What stopped every slope there
+     could not be told: the run kept the scans' hit points, not the rays that came back
+     with nothing, so the voxel map of the moment cannot be rebuilt. Now every run records
+     each decision's inputs: its label and pose, how many scans had come in, the
+     house-type answer, and the depth pixels behind every frame (every 4th of a scan,
+     every 8th in flight, as converted), with which frames the voxel map took at each
+     decision. A new HouseTask given them in the same order makes the same decisions:
+     offline, basic 36 of 36, row_middle 38 of 38, row_end 36 of 36 (`mission_check.py
+     --record`; `sim/test_decision_replay.py` replays basic in every check); and from
+     Gazebo, row_middle at 10 m (`log/eval_m2/20261201-114002`, KEEP): 32 of 32, the
+     record 3.8 MB (659 frames). That flight flew its far low ring, and failed 7/8 for
+     another reason: north gutter segment 1's close-up, taken 1.5 m past the party wall
+     (`party_wall_margin`), showed unit 4's debris; the judge found the boundary at 84%
+     of the crop, said only this home's side was judged, and still reported the debris
+     on the other side. Still open.
+     Offline, RayCastDepth now gives float32 ray ends as DepthCamera does, so that a
+     record converts the same; of the twelve runs only row_middle at 10 m changed,
+     435 -> 440 m (two more way checks). With no room for a slope, the log now says,
+     for the climb or descent, each way tried (back off, overshoot, along a leg, or
+     another heading) and what stopped it (`Planner.why_blocked`: which zone and where,
+     the altitude limits or the distance from home). Next: fly row_middle until the far
+     low ring is skipped again, and replay that decision.
    - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
      up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
      only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be

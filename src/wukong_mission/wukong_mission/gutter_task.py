@@ -281,14 +281,19 @@ class GutterTask:
         self._lock = threading.Lock()
         self._futures: List[Tuple[str, str, Future]] = []
 
-    def attach(self, node: 'MissionNode') -> None:
-        """Wire the callbacks into a MissionNode (needs a ROS node for the depth topics)."""
+    def attach(self, node: 'MissionNode', record_depth: bool = False) -> None:
+        """
+        Wire the callbacks into a MissionNode (needs a ROS node for the depth topics).
+
+        record_depth: keep the depth behind every frame, to replay the decisions
+        (replay.Recorder). 保留每一帧的深度，用于重放决策。
+        """
         from wukong_perception.depth_camera import DepthCamera
         if self.depth_clock is None:
             raise ValueError('say which clock the depth images are stamped with (depth_clock)')
         # Frames in flight too, with the pose at the moment each was imaged.
         # 也取飞行中的帧，用成像时刻的位姿转换。
-        self.depth = DepthCamera(node, node.pose_at, self.depth_clock)
+        self.depth = DepthCamera(node, node.pose_at, self.depth_clock, record=record_depth)
         node.on_scan = self.depth.capture
         node.on_decide = self.on_decide
         node.on_photo = self.on_photo

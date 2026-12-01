@@ -78,7 +78,7 @@ Snapshot of 2026-11-30, with 10 m as the default depth cutoff. The detailed hist
 |---|---|
 | M0–M2 | PX4, Gazebo and ROS 2 integration, a plain-language inspection loop, and multi-segment gutter reports demonstrated in simulation. |
 | M3 at the earlier 18.5 m cutoff | Six scenes passed in the retained Gazebo batch `20261130-191016`, as in `20261128-155419` and `20261128-163629`. Individual attempts have failed on a simulator startup, a garage-corner viewpoint and townhouse boundary errors. |
-| M4 at 10 m, the default | Every scene has passed in Gazebo: five in `20261130-175102`, `two_storey` twice in `20261130-184737` and `20261130-185856`. Townhouse rows are not yet reliable: each passed 4 of its last 6 runs, both in `20261201-093232`. The two row_end failures, the way home (`20261130-202300`) and an end unit judged a middle unit from the photo (`20261130-230746`), have been fixed since; row_middle's far low ring is still sometimes skipped for its slopes. The offline raycast checker passes all six; it uses an idealized vehicle, synthetic depth and scenario truth in place of the cloud house classifier. |
+| M4 at 10 m, the default | Every scene has passed in Gazebo: five in `20261130-175102`, `two_storey` twice in `20261130-184737` and `20261130-185856`. Townhouse rows are not yet reliable: of its last 6 runs row_end passed 4 and row_middle 3; both passed in `20261201-093232`. The two row_end failures, the way home (`20261130-202300`) and an end unit judged a middle unit from the photo (`20261130-230746`), have been fixed since; row_middle's far low ring is still sometimes skipped for its slopes, and once a close-up was judged on the neighbour's debris (`20261201-114002`). The offline raycast checker passes all six; it uses an idealized vehicle, synthetic depth and scenario truth in place of the cloud house classifier. |
 | Remaining work | Validate real-time stopping and degraded-mode behavior, localization and longer inspection routes, plus real sensor performance. General exterior inspection and physical flight trials are later milestones. |
 
 **Townhouse geometry and unit selection.** A short depth range can hide the
@@ -208,7 +208,7 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 |---|---|
 | M0–M2 | 仿真中已验证 PX4、Gazebo 和 ROS 2 连通，用户可以从一句话开始巡检并获得逐段报告。 |
 | M3 与之前的 18.5 米截断 | 保留的 Gazebo 结果 `20261130-191016` 六个场景通过，与 `20261128-155419`、`20261128-163629` 一致。单次运行出现过仿真启动失败、车库转角视点失败和联排户界误判。 |
-| M4 的 10 米（默认） | 每个场景都在 Gazebo 中通过过：五个在 `20261130-175102`，`two_storey` 在 `20261130-184737` 和 `20261130-185856` 各通过一次。联排还不稳定：最近 6 次中各通过 4 次，`20261201-093232` 中两个都通过。row_end 的两次失败，回家路线（`20261130-202300`）和照片把端户判成中间户（`20261130-230746`），都已修复；row_middle 的远侧低圈仍会因坡度被跳过。离线射线检查六个场景全部通过；它使用理想化飞机、合成深度，并用场景真值代替云端房屋分类器。 |
+| M4 的 10 米（默认） | 每个场景都在 Gazebo 中通过过：五个在 `20261130-175102`，`two_storey` 在 `20261130-184737` 和 `20261130-185856` 各通过一次。联排还不稳定：最近 6 次中 row_end 通过 4 次、row_middle 通过 3 次，`20261201-093232` 中两个都通过。row_end 的两次失败，回家路线（`20261130-202300`）和照片把端户判成中间户（`20261130-230746`），都已修复；row_middle 的远侧低圈仍会因坡度被跳过，还有一次近照按邻居家的杂物做了判断（`20261201-114002`）。离线射线检查六个场景全部通过；它使用理想化飞机、合成深度，并用场景真值代替云端房屋分类器。 |
 | 后续工作 | 验证实时刹停、故障降级、定位、较长巡检航线和真实传感器表现。通用外立面巡检与真机飞行属于后续阶段。 |
 
 **联排几何与户界。** 短量程下，从两侧都可能看不到屋脊。现在测绘把只隔着未观测格子的

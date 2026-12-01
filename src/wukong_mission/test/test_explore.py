@@ -194,6 +194,23 @@ def test_no_slope_without_room_for_it_except_straight_up_in_the_open_column():
     assert in_column == [(0.0, 0.0, 11.0), (10.0, 0.0, 11.0)]
 
 
+def test_with_no_room_for_a_slope_it_says_each_way_tried_and_its_first_bad_leg():
+    def walled_in(a, b):                        # 2 m behind, 12 m ahead, 2 m either side
+        return all(-2.0 <= p[0] <= 12.0 and abs(p[1]) <= 2.0 for p in (a, b))
+    why = []
+    assert sloped((0.0, 0.0, 4.5), [(10.0, 0.0, 11.0)], walled_in, _nowhere, why=why) is None
+    kind, a, b, need = why[0]
+    assert (kind, a, b) == ('leg', (0.0, 0.0, 4.5), (10.0, 0.0, 11.0))
+    assert need == pytest.approx(6.5 / math.tan(math.radians(20.0)))
+    names = [w[0] for w in why[1:]]
+    assert names[:2] == ['back off', 'overshoot']
+    assert 'climb heading north' in names and 'climb heading southwest' in names
+    assert all(w[3] == 'blocked' for w in why[1:])         # every way leaves the walls
+    clear = []
+    assert sloped((0.0, 0.0, 4.5), [(10.0, 0.0, 11.0)], _all_clear, _nowhere, why=clear)
+    assert clear == []                                     # a slope found: nothing to say
+
+
 def test_the_steepest_slope_is_lower_with_a_shorter_depth_range():
     assert seen_slope_deg(18.5) == 20.0
     assert seen_slope_deg(10.0) == pytest.approx(18.1, abs=0.05)

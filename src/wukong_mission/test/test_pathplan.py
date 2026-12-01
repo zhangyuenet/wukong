@@ -44,6 +44,19 @@ def test_with_home_given_paths_keep_within_max_distance():
     assert Planner(lim).path(start, (24.0, 8.0, 4.0)) is not None                 # no home given
 
 
+def test_what_blocks_a_segment_is_named_with_where():
+    p = Planner(LIMITS, home=(0.0, 0.0))                   # margin 2 m round the house
+    assert p.why_blocked((0.0, 0.0, 4.0), (5.0, 0.0, 4.0)) is None
+    house = p.why_blocked((0.0, 0.0, 4.0), (14.0, 0.0, 4.0))
+    assert house.startswith('house with its margin, at N ') and house.endswith('E 0.0 alt 4.0')
+    north = float(house.split('at N ')[1].split()[0])
+    assert 7.0 <= north <= 8.0                    # the house at 10 m, less the margin (grown)
+    assert p.why_blocked((0.0, 0.0, 4.0), (0.0, 0.0, 16.0)) == 'above 15 m'
+    assert p.why_blocked((0.0, 0.0, 4.0), (0.0, -50.0, 4.0)) == 'more than 45 m from home'
+    for a, b in (((0.0, 0.0, 4.0), (14.0, 0.0, 4.0)), ((0.0, 0.0, 4.0), (0.0, 0.0, 16.0))):
+        assert not p.segment_free(a, b)                    # the same test as segment_free
+
+
 def test_goes_around_the_house_and_passes_the_check():
     p = Planner(LIMITS)
     start, goal = (5.0, 0.0, 4.0), (24.0, 0.0, 4.0)          # south side to north side

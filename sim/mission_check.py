@@ -54,7 +54,9 @@ from wukong_mission.explore import too_steep  # noqa: E402
 from wukong_mission.gutter_task import GutterRequest  # noqa: E402
 from wukong_mission.house_task import HouseTask, OVERVIEW  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
+from wukong_mission.replay import Recorder  # noqa: E402
 from wukong_mission.world import load_world  # noqa: E402
+from wukong_perception.depth_record import DepthRecord, FLIGHT, SCAN  # noqa: E402
 from wukong_perception.geometry import DEPTH_RANGE, depth_rays, depth_to_points  # noqa: E402
 
 
@@ -62,7 +64,7 @@ class RayCastDepth:
     """Stands in for DepthCamera: renders the generated world instead of reading ROS."""
 
     def __init__(self, tris: np.ndarray, drift: float = 0.0, seed: int = 0,
-                 heading_drift: float = 0.0) -> None:
+                 heading_drift: float = 0.0, record: bool = False) -> None:
         self.tris = tris
         self.clouds, self.labels, self.poses = [], [], []
         # Pose-estimate error, a random walk from scan to scan: the image is
@@ -83,9 +85,19 @@ class RayCastDepth:
         # none), as DepthCamera takes them in flight; each (camera, ends, hit,
         # free). 体素地图还没取走的深度帧，按顺序：扫描，以及沿每段航线每隔 flight_step
         # 米取的一帧（为 0 时不取），和 DepthCamera 在飞行中一样；每帧为（相机, 终点,
-        # 击中, 能否计为空）。
+        # 击中, 能否计为空）。Each with its number in the record (-1 when not
+        # recording), as DepthCamera keeps them. 每帧连同它在记录中的编号（不记录时为 -1）。
         self._map: List[tuple] = []
         self.flight_step = 1.0
+        # The depth behind every frame, to replay the decisions (record=True).
+        # 每一帧背后的深度，用于重放决策。
+        self.record: Optional[DepthRecord] = DepthRecord() if record else None
+
+    def _keep(self, kind: str, label: str, depth: np.ndarray, stride: int,
+              pose: Sequence[float]) -> int:
+        if self.record is None:
+            return -1
+        return self.record.add(kind, label, depth, stride, K, pose, True)
 
     def _estimate(self, pose: Sequence[float]) -> Tuple[float, ...]:
         """Return the pose as the vehicle estimates it, with the errors of the moment."""
@@ -103,8 +115,10 @@ class RayCastDepth:
                                       -self.heading_drift, self.heading_drift))
         est = self._estimate(pose)
         self.clouds.append(depth_to_points(depth, K, est, stride=4))
-        self.rays = getattr(self, 'rays', []) + [depth_rays(depth, K, est, stride=4)]
-        self._map.append((*self.rays[-1], True))
+        # Ray ends as float32, as DepthCamera gives them. 射线终点用 float32，与 DepthCamera 一致。
+        cam, ends, hit = depth_rays(depth, K, est, stride=4)
+        self.rays = getattr(self, 'rays', []) + [(cam, ends.astype(np.float32), hit)]
+        self._map.append((self._keep(SCAN, label, depth, 4, est), (*self.rays[-1], True)))
         self.errors = getattr(self, 'errors', []) + [(*self.err, math.degrees(self.herr))]
         self.labels.append(label)
         # The pose it was converted with, as DepthCamera keeps it. 和 DepthCamera 一样，
@@ -121,12 +135,16 @@ class RayCastDepth:
             p = [a[i] + (b[i] - a[i]) * k * self.flight_step / math.dist(a, b) for i in range(3)]
             depth = raycast.render_depth(self.tris, (*p, heading), stride=8)
             est = self._estimate((*p, heading))
-            self._map.append((*depth_rays(depth, K, est, stride=8), True))
+            cam, ends, hit = depth_rays(depth, K, est, stride=8)
+            self._map.append((self._keep(FLIGHT, '', depth, 8, est),
+                              (cam, ends.astype(np.float32), hit, True)))
 
     def take_frames(self) -> List[tuple]:
         """Return the frames for the voxel map since the last call, as DepthCamera does."""
         out, self._map = self._map, []
-        return out
+        if self.record is not None:
+            self.record.took([n for n, _ in out])
+        return [frame for _, frame in out]
 
 
 CLEARANCE = 1.0   # m: closer than this to a real building counts as a collision
@@ -285,7 +303,7 @@ def task_ground(task: HouseTask) -> float:
 
 def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool = True,
           classify: bool = True, fly_unseen: bool = False, heading_drift: float = 0.0,
-          steep_seen_free: bool = False) -> bool:
+          steep_seen_free: bool = False, record: Optional[str] = None) -> bool:
     gen = os.path.join(HERE, 'generated', name)
     truth = json.load(open(os.path.join(gen, 'truth.json')))
     world = load_world(os.path.join(gen, 'map.yaml'))
@@ -298,7 +316,8 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     task = HouseTask(world, GutterRequest('all gutters', house, []), start, out,
                      FakeJudge(), 'check all gutters', log=lambda m: print('  ', m),
                      facing=math.radians(truth.get('takeoff_facing_deg', 0.0)))
-    task.depth = RayCastDepth(tris, drift, heading_drift=heading_drift)
+    task.depth = RayCastDepth(tris, drift, heading_drift=heading_drift,
+                              record=record is not None)
     if classify:
         task.classifier = TruthClassifier(truth)
     task.register = register
@@ -309,12 +328,17 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     if steep_seen_free:
         # Only to measure what the slope rule costs. 只用于测量坡度规则的代价。
         task.explore = dataclasses.replace(task.explore, steep_seen_free=True)
+    recorder = Recorder(task, os.path.join(gen, 'map.yaml')) if record is not None else None
     plan = task.plan()
     print(f'== {name} (depth range {DEPTH_RANGE:g} m)')
     t0 = time.time()
     solid = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'), skip_debris=True)
     flight = fly(task, plan, start, world.limits, solid)
     photos, problems = flight.photos, flight.problems
+    if recorder is not None:
+        where = os.path.join(record, name)
+        os.makedirs(where, exist_ok=True)
+        print(f'   recorded for replay in {where}: {recorder.save(where)}')
     eaves_json = os.path.join(out, 'eaves.json')
     task._ground = json.load(open(eaves_json))['ground_level'] if os.path.exists(eaves_json) else 0
     print(f'   {flight.scans} scans ({task.way_checks} way checks), {len(photos)} photos '
@@ -368,10 +392,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                          'outside the open column; this only measures what that costs)')
     ap.add_argument('--no-classify', action='store_true',
                     help='skip the house-type judgement (the drone must then refuse to inspect)')
+    ap.add_argument('--record', metavar='DIR',
+                    help="record every decision's inputs in DIR/<scenario> for "
+                         'sim/decision_replay.py, as run_task does in flight')
     args = ap.parse_args(argv)
     # Every scenario is checked, also after one fails. 一个场景失败后其余的照样检查。
     results = [check(n, args.verbose, args.drift, not args.no_register, not args.no_classify,
-                     args.fly_unseen, args.heading_drift, args.steep_seen_free)
+                     args.fly_unseen, args.heading_drift, args.steep_seen_free, args.record)
                for n in args.scenarios]
     return 0 if all(results) else 1
 
