@@ -44,9 +44,10 @@ houses and townhouse rows. M4 obstacle avoidance is in progress. The default
 simulation uses a **10 m depth cutoff**, about what a real stereo camera gives
 on leaves, and limits survey and photo travel to space observed free. Every
 scenario has passed in Gazebo at that cutoff, but townhouse rows are not yet
-reliable there: each passed 4 of its last 6 runs. Both `row_end` failures (the
-way home, and an end unit judged a middle unit from the photo) have been fixed
-since; `row_middle` still sometimes skips its far low ring for the slopes. At the
+reliable there: of its last 6 runs `row_end` passed 4 and `row_middle` 3. Both
+`row_end` failures (the way home, and an end unit judged a middle unit from the
+photo) have been fixed since; `row_middle` still sometimes skips its far low ring
+for the slopes, and once a close-up was judged on the neighbour's debris. At the
 earlier 18.5 m cutoff all six scenarios pass. Individual failures are
 documented in the roadmap. Reading the correct unit boundary from a photo is a
 separate open problem.
@@ -94,8 +95,9 @@ ros2 run wukong_mission run_task --offline --scenario basic "检查这栋房子�
 截至 **2026-12-01**，仿真已能在独立屋和联排房屋场景中执行巡检闭环，M4 避障仍在
 开发。仿真默认使用 **10 米深度截断值**（接近真实双目相机对树叶的有效距离），测绘和
 拍摄航段只进入已观测为空的空间。每个场景都在这个距离下的 Gazebo 中通过过，但联排
-还不稳定，最近 6 次中各通过 4 次：`row_end` 的两次失败（回家路线；照片把端户判成
-中间户）都已修复，`row_middle` 的远侧低圈仍会因坡度被跳过。在之前的 18.5 米下六个
+还不稳定，最近 6 次中 `row_end` 通过 4 次、`row_middle` 通过 3 次：`row_end` 的两次
+失败（回家路线；照片把端户判成中间户）都已修复，`row_middle` 的远侧低圈仍会因坡度被
+跳过，还有一次近照按邻居家的杂物做了判断。在之前的 18.5 米下六个
 场景全部通过。单次失败记录见
 路线图。如何从照片准确判断目标户的户界，
 是另一项仍在解决的问题。

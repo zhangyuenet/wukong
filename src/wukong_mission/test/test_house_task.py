@@ -606,7 +606,7 @@ def test_class_a_never_flies_a_steep_leg_though_seen_free_from_the_side(monkeypa
     """With no room for a slope it goes round by the column, not straight up where it is."""
     import wukong_mission.house_task as house_task
     t = _class_a([_frame((0.0, 0.0, 7.5), 0.0)])
-    monkeypatch.setattr(house_task, 'sloped', lambda *args: None)      # no room for a slope
+    monkeypatch.setattr(house_task, 'sloped', lambda *a, **k: None)    # no room for a slope
     cur, goal = (8.0, 0.0, 6.0), (8.0, 0.0, 9.0)
     assert t._seen_free(cur, [goal])
     t._queue, t._queue_kind = [_photo(t, 'up', goal, (14.0, 0.0))], 'inspect'

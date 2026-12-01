@@ -52,6 +52,30 @@ class Planner:
         return all(self.free(tuple(a[k] + (b[k] - a[k]) * i / n for k in range(3)))
                    for i in range(n + 1))
 
+    def why_blocked(self, a: Point3, b: Point3) -> Optional[str]:
+        """
+        Return what first blocks the segment a -> b, and where, or None if it is free.
+
+        For the log: the same test as segment_free, saying which limit or zone.
+        用于日志：与 segment_free 相同的检查，说明是哪个限制或禁飞区，在哪里。
+        """
+        lim = self.limits
+        n = max(1, int(math.ceil(math.dist(a, b) / self.step)))
+        for i in range(n + 1):
+            p = tuple(a[k] + (b[k] - a[k]) * i / n for k in range(3))
+            if p[2] < lim.min_altitude:
+                return f'below {lim.min_altitude:g} m'
+            if p[2] > lim.max_altitude:
+                return f'above {lim.max_altitude:g} m'
+            if (self.home is not None and math.hypot(p[0] - self.home[0], p[1] - self.home[1])
+                    > lim.max_distance):
+                return f'more than {lim.max_distance:g} m from home'
+            for z in self.zones:
+                if z.contains(*p):
+                    return (f'{z.name or "a no-fly zone"} with its margin, at N {p[0]:.1f} '
+                            f'E {p[1]:.1f} alt {p[2]:.1f}')
+        return None
+
     # -- paths ----------------------------------------------------------------------
 
     def path(self, start: Point3, goal: Point3, search_margin: float = 20.0

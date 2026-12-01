@@ -42,6 +42,7 @@ from .house_task import HouseTask
 from .judge import ClaudeJudge, FakeJudge, Verdict
 from .planner import (ClaudePlanner, GutterPlanner, OfflineGutterPlanner, Plan, PlanningError,
                       ScriptedPlanner)
+from .replay import Recorder
 from .report import summary_line, write_report
 from .world import load_world
 
@@ -208,10 +209,17 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     except PlanRejected as e:
         say(f'[run_task] no takeoff: {e}')
         return 2
-    task.attach(node)
+    # Every decision's inputs, to make them again offline (sim/decision_replay.py).
+    # 记录每次决策的输入，以便离线重做（sim/decision_replay.py）。
+    recorder = Recorder(task, args.map_path)
+    task.attach(node, record_depth=True)
     flight_ok = spin_mission(node)
     mission = node.mission
     _save_flight_frames(task.depth, out_dir, say)
+    try:
+        say(f'[run_task] decisions recorded for replay: {recorder.save(out_dir)}')
+    except OSError as e:
+        say(f'[run_task] could not save the decisions for replay: {e}')
     note = mission.failure or ''
     for label, accepted, errors in mission.decisions:
         if not accepted:

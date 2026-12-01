@@ -414,18 +414,24 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   planes turn a scan with few walls, and dropping an eave that is only the back of
   another. With 18.5 m (`WUKONG_DEPTH_RANGE=18.5`) all six still pass
   (`log/eval_m2/20261130-191016`).
-- Townhouse rows at 10 m are not yet reliable: each passed 4 of its last 6 Gazebo runs
-  (both in `log/eval_m2/20261201-093232`). The failures:
+- Townhouse rows at 10 m are not yet reliable: of its last 6 Gazebo runs row_end passed
+  4 and row_middle 3 (both passed in `log/eval_m2/20261201-093232`). The failures:
   - row_end (`log/eval_m2/20261130-202300`): the way home along the trail met a corner
     seen later, and the step was rejected. Fixed on 2026-11-30: the way home is checked
     on the latest map, and levels to the open column where it may.
-  - row_middle (same round): the far low ring was skipped for its slopes. Still open.
+  - row_middle (same round): the far low ring was skipped for its slopes. Still open: it
+    could not be reproduced offline, nor the decision replayed from what the run saved.
+    Since 2026-12-01 every run records its decisions' inputs for an offline replay
+    (`sim/decision_replay.py`), and the log says what stopped each slope.
   - row_end (`log/eval_m2/20261130-230746`): the photo was judged a middle unit, so the
     east end was taken for a party wall and its gutter mostly missed. Fixed on
     2026-12-01: when depth shows the row ending just past the unit read, it is the end
     unit, whatever the photo was judged.
   - row_middle (`log/eval_m2/20261130-220926`): broke off on the known `lost vehicle
     state` flake (DEV_SETUP.md).
+  - row_middle (`log/eval_m2/20261201-114002`): the survey was right, but the close-up of
+    north gutter segment 1, taken 1.5 m past the party wall, showed unit 4's debris; the
+    judge found the boundary and still reported the debris beyond it. Still open.
 - Not started: tree scenes and their acceptance checks, real-time braking (L3),
   evacuation and the abnormal events, class B, visual localization, wind and sensor
   noise.

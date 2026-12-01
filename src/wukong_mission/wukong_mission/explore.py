@@ -19,7 +19,7 @@ import math
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from wukong_flight.skills import GoTo, Skill, TakePhoto
-from wukong_perception.geometry import CAMERA_OFFSET_FRD, DEPTH_RANGE
+from wukong_perception.geometry import CAMERA_OFFSET_FRD, compass, DEPTH_RANGE
 from wukong_perception.voxels import VoxelConfig, VoxelMap
 
 Point3 = Tuple[float, float, float]      # north, east, altitude
@@ -197,7 +197,8 @@ def too_steep(a: Sequence[float], b: Sequence[float], max_slope_deg: float = MAX
 def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Point3, Point3], bool],
            vertical_ok: Callable[[Point3], bool], max_slope_deg: float = MAX_SLOPE_DEG,
            lead_in: float = 0.0, seen: Optional[Callable[[Point3, Point3], bool]] = None,
-           before: Optional[Sequence[float]] = None) -> Optional[List[Point3]]:
+           before: Optional[Sequence[float]] = None,
+           why: Optional[List[tuple]] = None) -> Optional[List[Point3]]:
     """
     Return route with every climb or descent at most max_slope_deg, or None if it cannot be.
 
@@ -221,7 +222,10 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
     3 m. Where the route does not fly straight on that far before a slope, the
     slope is given that much more run, and the level start is flown first.
     before: the point the drone came straight on from to start, if it did
-    (None: it turned there, or has only climbed). lead_in：竖直通道以外的升降还要先沿它的方向直线平飞这么远，除非
+    (None: it turned there, or has only climbed). why: given a list and
+    returning None, it gets ('leg', a, b, run needed) for the leg that has
+    no slope, then (option, a, b, 'steep' or 'blocked') for each way tried
+    and its first leg that failed. lead_in：竖直通道以外的升降还要先沿它的方向直线平飞这么远，除非
     seen(a, b) 说明它扫过的空间已确认为空。机身扫过的空间比航线低（高），坡开始的地方
     下面，相机只能从前面那段直线上看到：在空旷处从悬停开始，平飞 2 米后下降根本开始不了，
     平飞 3 米后一次降到底。航线在坡前没有直飞这么远时，给这段坡多这么多水平距离，先飞
@@ -284,13 +288,22 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
             return None                # going round in circles; 改来改去没有结果
         best = None
         extra = lead_in if lead(pts, i) > 0.0 else 0.0
-        for lo, hi, new in _slope_options(pts, i, k, extra):
+        tried = []
+        for name, lo, hi, new in _slope_options(pts, i, k, extra):
             cand = pts[:lo] + new + pts[hi:]
-            if all(ok_leg(cand, j) for j in range(max(lo, 1), min(lo + len(new) + 1, len(cand)))):
+            bad = next((j for j in range(max(lo, 1), min(lo + len(new) + 1, len(cand)))
+                        if not ok_leg(cand, j)), None)
+            if bad is None:
                 length = sum(math.dist(p, q) for p, q in zip(cand, cand[1:]))
                 if best is None or length < best[0]:
                     best = (length, cand)
+            else:
+                p, q = cand[bad - 1], cand[bad]
+                tried.append((name, p, q, 'blocked' if not free(p, q) else 'steep'))
         if best is None:
+            if why is not None:
+                why.append(('leg', a, b, abs(b[2] - a[2]) / k + extra if k > 0 else math.inf))
+                why.extend(tried)
             return None
         pts = best[1]
         i = 1                          # check the whole route again
@@ -323,7 +336,7 @@ def _same_way(p: Sequence[float], q: Sequence[float], u: Tuple[float, float],
 
 def _slope_options(pts: List[Point3], i: int, k: float, extra: float = 0.0):
     """
-    Yield (lo, hi, points): ways to give leg i (pts[i-1] -> pts[i]) the run it needs.
+    Yield (name, lo, hi, points): ways to give leg i (pts[i-1] -> pts[i]) the run it needs.
 
     Climbs and descents alike may back off first or overshoot and come back,
     and a leg with too little run of its own, not only a vertical one, may
@@ -344,36 +357,41 @@ def _slope_options(pts: List[Point3], i: int, k: float, extra: float = 0.0):
 
     def at(p, d, s, z):
         return (p[0] + d[0] * s, p[1] + d[1] * s, z)
+
+    def way(d):
+        return compass(math.degrees(math.atan2(d[1], d[0])))
     for d in ahead:                                           # back off first
-        yield i, i, [at(a, d, -(need - run), a[2])]
+        yield 'back off', i, i, [at(a, d, -(need - run), a[2])]
     for d in ahead:                                           # overshoot, come back
-        yield i, i, [at(b, d, need - run, b[2])]
+        yield 'overshoot', i, i, [at(b, d, need - run, b[2])]
     if rise > 0:
         if i + 1 < len(pts) and abs(pts[i + 1][2] - b[2]) < 1e-6:   # along the next leg
             c = pts[i + 1]
             s = _farther_along(a, b, c, need)
             if s is not None:
-                yield i, i + 1, [at(b, _unit(b, c), s, b[2])]
+                yield 'along the next leg', i, i + 1, [at(b, _unit(b, c), s, b[2])]
         if run < 0.1:                                         # climb another way, come back
             for d in turns:
                 q = at(a, d, need, b[2])
-                yield (i, i + 1, [q]) if i + 1 < len(pts) else (i, i, [q])
+                yield ((f'climb heading {way(d)}', i, i + 1, [q]) if i + 1 < len(pts)
+                       else (f'climb heading {way(d)}', i, i, [q]))
         elif run < need:
             for d in turns:
-                yield i, i, [at(a, d, need, b[2])]
+                yield f'climb heading {way(d)}', i, i, [at(a, d, need, b[2])]
     else:
         if i >= 2 and abs(pts[i - 2][2] - a[2]) < 1e-6:      # along the leg before
             p = pts[i - 2]
             s = _farther_along(b, a, p, need)
             if s is not None:
-                yield i - 1, i, [at(a, _unit(a, p), s, a[2])]
+                yield 'along the leg before', i - 1, i, [at(a, _unit(a, p), s, a[2])]
         if run < 0.1:                                         # descend another way
             for d in turns:
                 q = at(b, d, -need, a[2])
-                yield (i - 1, i, [q]) if i >= 2 else (i, i, [q])
+                yield ((f'descend heading {way(d)}', i - 1, i, [q]) if i >= 2
+                       else (f'descend heading {way(d)}', i, i, [q]))
         elif run < need:
             for d in turns:
-                yield i, i, [at(b, d, -need, a[2])]
+                yield f'descend heading {way(d)}', i, i, [at(b, d, -need, a[2])]
 
 
 def _unit(a: Sequence[float], b: Sequence[float]) -> Tuple[float, float]:
