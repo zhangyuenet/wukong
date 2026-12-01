@@ -100,3 +100,47 @@ def test_no_true_pose_near_the_photo_falls_back_to_the_claim(tmp_path):
 def test_gaps(cover, longest):
     gaps = evaluate._gaps(0.0, 6.0, cover)
     assert (gaps[0][1] - gaps[0][0] if gaps else 0.0) == pytest.approx(longest)
+
+
+def _with_trees(expect_skip=True):
+    """TRUTH with a spruce in front of the target's east half, which may be excused."""
+    t = json.loads(json.dumps(TRUTH))
+    g = t['gutters'][0]
+    g['segments'] = [{'index': 1, 'from': [10.5, -3.0], 'to': [10.5, 0.0], 'expect': 'photo'},
+                     {'index': 2, 'from': [10.5, 0.0], 'to': [10.5, 3.0],
+                      'expect': 'skip' if expect_skip else 'photo', 'expect_why': 'behind a tree'}]
+    # One trunk-like box at north 7, east 1.5, 6 m tall (ENU rows).
+    t['obstacles'] = [{'name': 'tree_1_spruce', 'at': [7.0, 1.5],
+                       'boxes': [[1.5, 7.0, 3.0, 0, 0, 0, 0.4, 0.4, 6.0]]}]
+    return t
+
+
+def test_a_segment_the_scene_cannot_show_may_go_unphotographed_if_the_report_says_so():
+    truth = _with_trees()
+    photos = [_seg(1, -3.0, 0.0),
+              _seg(2, 0.0, 3.0, said='skipped', findings='not inspected: behind branches')]
+    _, problems, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos}, truth)
+    assert problems == []
+    _, problems, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos[:1]}, truth)
+    assert len(problems) == 1 and problems[0].startswith('UNEXPLAINED: unit 3 south gutter: '
+                                                         '3.0..6.0 m')
+    # A segment the scene allows must be photographed, as before.
+    # 场景允许拍摄的段必须拍到，和以前一样。
+    _, problems, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos},
+                                       _with_trees(expect_skip=False))
+    assert any(p.startswith('MISSED: unit 3 south gutter') for p in problems)
+
+
+class _Poses:
+    def __init__(self, *points):
+        self.rows = [{'t': float(k), 'n': n, 'e': e, 'alt': a, 'heading': 0.0, 'roll': 0.0,
+                      'pitch': 0.0} for k, (n, e, a) in enumerate(points)]
+
+
+def test_a_flight_near_a_branch_or_under_a_crown_is_a_problem():
+    truth = _with_trees()
+    assert evaluate.near_trees(truth, _Poses((0.0, 0.0, 5.0), (3.0, 1.5, 5.0))) == []
+    near = evaluate.near_trees(truth, _Poses((0.0, 0.0, 5.0), (5.0, 1.5, 5.0)))
+    assert len(near) == 1 and near[0].startswith('TOO CLOSE: 1.8 m from tree_1_spruce')
+    on_ground = evaluate.near_trees(truth, _Poses((7.0, 2.5, 0.1)))
+    assert on_ground == []                       # standing on the ground is not flying

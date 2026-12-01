@@ -46,6 +46,8 @@ import evaluate  # noqa: E402
 import numpy as np  # noqa: E402
 from perception_check import compare, K  # noqa: E402
 import raycast  # noqa: E402
+from raycast import mesh_distance  # noqa: E402
+import trees  # noqa: E402
 
 from wukong_flight.skills import (check_plan, Decide, GoTo, Limits, ReturnHome,  # noqa: E402
                                   Scan, Skill, Takeoff, TakePhoto)
@@ -64,8 +66,10 @@ class RayCastDepth:
     """Stands in for DepthCamera: renders the generated world instead of reading ROS."""
 
     def __init__(self, tris: np.ndarray, drift: float = 0.0, seed: int = 0,
-                 heading_drift: float = 0.0, record: bool = False) -> None:
+                 heading_drift: float = 0.0, record: bool = False,
+                 boxes: Optional[raycast.Boxes] = None) -> None:
         self.tris = tris
+        self.boxes = boxes             # trees, hit as boxes (raycast.load_boxes)
         self.clouds, self.labels, self.poses = [], [], []
         # Pose-estimate error, a random walk from scan to scan: the image is
         # rendered from the true pose, converted with the estimated one. drift
@@ -105,7 +109,7 @@ class RayCastDepth:
                 pose[3] + self.herr) + tuple(pose[4:])
 
     def capture(self, label: str, pose: Sequence[float], done: Callable[[bool], None]) -> None:
-        depth = raycast.render_depth(self.tris, pose, stride=4)
+        depth = raycast.render_depth(self.tris, pose, stride=4, boxes=self.boxes)
         if self.drift:
             self.err = np.clip(self.err + self.rng.normal(0, self.drift / 3, 3),
                                -self.drift, self.drift)
@@ -133,7 +137,7 @@ class RayCastDepth:
         n = int(math.dist(a, b) // self.flight_step)
         for k in range(1, n + 1):
             p = [a[i] + (b[i] - a[i]) * k * self.flight_step / math.dist(a, b) for i in range(3)]
-            depth = raycast.render_depth(self.tris, (*p, heading), stride=8)
+            depth = raycast.render_depth(self.tris, (*p, heading), stride=8, boxes=self.boxes)
             est = self._estimate((*p, heading))
             cam, ends, hit = depth_rays(depth, K, est, stride=8)
             self._map.append((self._keep(FLIGHT, '', depth, 8, est),
@@ -150,31 +154,21 @@ class RayCastDepth:
 CLEARANCE = 1.0   # m: closer than this to a real building counts as a collision
 
 
-def _seg_dist(p, a, b):
-    """Distances from points p (P,3) to segments a->b (T,3): (P,T)."""
-    ab = b - a
-    t = np.einsum('ptk,tk->pt', p[:, None, :] - a[None], ab) / np.maximum(
-        np.einsum('tk,tk->t', ab, ab), 1e-12)
-    t = np.clip(t, 0.0, 1.0)
-    return np.linalg.norm(p[:, None, :] - (a[None] + t[..., None] * ab[None]), axis=2)
-
-
-def mesh_distance(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
-    """Distance from each point (P,3) to the nearest triangle of tris (T,3,3)."""
-    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
-    n = np.cross(b - a, c - a)
-    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
-    rel = points[:, None, :] - a[None]
-    h = np.einsum('ptk,tk->pt', rel, n)                       # signed height over the plane
-    q = points[:, None, :] - h[..., None] * n[None]          # projection onto the plane
-    inside = np.ones(h.shape, bool)
-    for u, v in ((a, b), (b, c), (c, a)):
-        side = np.einsum('ptk,tk->pt', np.cross(v - u, q - u[None]), n)
-        inside &= side >= -1e-9
-    d = np.where(inside, np.abs(h), np.inf)
-    for u, v in ((a, b), (b, c), (c, a)):
-        d = np.minimum(d, _seg_dist(points, u, v))
-    return d.min(axis=1)
+def _near_tree(a, b, trees_):
+    """Where the leg a -> b comes within the tree margin of a branch or under a crown, or None."""
+    n = max(1, int(math.dist(a, b) / 0.25))
+    k = np.linspace(0.0, 1.0, n + 1)[:, None]
+    ned = np.array(a) + k * (np.array(b) - np.array(a))       # (north, east, altitude)
+    enu = ned[:, [1, 0, 2]]
+    for name, boxes, (tn, te, radius, top) in trees_:
+        d = raycast.box_distance(enu, boxes)
+        i = int(np.argmin(d))
+        if d[i] < trees.TREE_MARGIN:
+            return name, tuple(ned[i]), f'{d[i]:.1f} m from a branch'
+        under = (np.hypot(ned[:, 0] - tn, ned[:, 1] - te) < radius) & (ned[:, 2] < top)
+        if under.any():
+            return name, tuple(ned[int(np.argmax(under))]), 'under the crown'
+    return None
 
 
 def _too_close(a, b, tris):
@@ -204,8 +198,14 @@ class Flight:
 
 
 def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: Limits,
-        tris: Optional[np.ndarray] = None) -> Flight:
-    """Execute a plan with an ideal vehicle."""
+        tris: Optional[np.ndarray] = None, trees_: Sequence[tuple] = ()) -> Flight:
+    """
+    Execute a plan with an ideal vehicle.
+
+    trees_: (name, boxes, envelope) per tree: a leg nearer than the tree margin
+    to a branch, or under a crown, is a problem. 每棵树：离枝条不到树木余量、或进入
+    树冠下方的航段都算问题。
+    """
     pos = (start[0], start[1], 0.0)
     heading = task.facing
     out = Flight()
@@ -223,6 +223,12 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                 problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
                                 f'{new[2]:.1f} passes {d:.1f} m from the house at '
                                 f'N {n:.1f} E {e:.1f} alt {z:.1f}')
+            near = _near_tree(pos, new, trees_)
+            if near:
+                name, (n, e, z), what = near
+                problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
+                                f'{new[2]:.1f} comes {what} of {name} at N {n:.1f} '
+                                f'E {e:.1f} alt {z:.1f} (margin {trees.TREE_MARGIN:g} m)')
             if (too_steep(pos, new, task.explore.max_slope_deg)
                     and not (task._in_column(pos) and task._in_column(new))):
                 out.steep.append((tuple(round(v, 1) for v in pos),
@@ -294,6 +300,13 @@ def planned_report(task: HouseTask) -> dict:
                        'extra': {'gutter': t.gutter, 'segment': t.segment,
                                  'from': list(a), 'to': list(b),
                                  'height': t.height - task_ground(task)}})
+    # Segments set aside, with the reason, as run_task reports them.
+    # 放弃的段及原因，和 run_task 的报告一样。
+    for sk in getattr(task, 'skipped', []):
+        if sk.segment:
+            photos.append({'needs_attention': 'skipped', 'findings': f'not inspected: {sk.reason}',
+                           'extra': {'gutter': sk.gutter, 'segment': sk.segment,
+                                     'from': list(sk.start), 'to': list(sk.end)}})
     return {'flight_ok': True, 'photos': photos}
 
 
@@ -316,8 +329,11 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     task = HouseTask(world, GutterRequest('all gutters', house, []), start, out,
                      FakeJudge(), 'check all gutters', log=lambda m: print('  ', m),
                      facing=math.radians(truth.get('takeoff_facing_deg', 0.0)))
+    world_sdf = os.path.join(gen, f'wukong_{name}.sdf')
     task.depth = RayCastDepth(tris, drift, heading_drift=heading_drift,
-                              record=record is not None)
+                              record=record is not None, boxes=raycast.load_boxes(world_sdf))
+    trees_ = [(o['name'], raycast.boxes_from(o['boxes']), trees.envelope(o))
+              for o in truth.get('obstacles', [])]
     if classify:
         task.classifier = TruthClassifier(truth)
     task.register = register
@@ -333,7 +349,7 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     print(f'== {name} (depth range {DEPTH_RANGE:g} m)')
     t0 = time.time()
     solid = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'), skip_debris=True)
-    flight = fly(task, plan, start, world.limits, solid)
+    flight = fly(task, plan, start, world.limits, solid, trees_)
     photos, problems = flight.photos, flight.problems
     if recorder is not None:
         where = os.path.join(record, name)

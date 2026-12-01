@@ -27,6 +27,16 @@ Three things are checked, separately:
   3. Nothing else: at most MAX_INTRUSION of any gutter that is not the
      target's (a neighbour's, another building's) is photographed and judged.
 
+In a scene with trees (truth "obstacles", sim/trees.py), the scenario states
+in advance which segments can be photographed at all (segment "expect":
+"photo" or "skip", from trees.expectation). A "skip" segment need not be
+photographed, but the report must say it was not inspected; missing a "photo"
+segment is over-cautious and counts as missed (check 2). With true poses, the
+flight must also keep trees.TREE_MARGIN from every branch and never go under a
+crown (its envelope). 有树的场景事先写明哪些段能拍到：“skip”段可以不拍，但报告必须
+说明未检查；漏拍“photo”段算过于保守。有真实位姿时，还要求离每根枝条不少于
+TREE_MARGIN，且不进入树冠下方。
+
 What a photo showed is, by default, the stretch the report claims for it.
 With --poses (the vehicle's true poses, recorded in simulation by
 sim/truth_pose.py) it is recomputed: the part of each gutter that really falls
@@ -65,6 +75,43 @@ STEP = 0.05            # m between the points sampled along a gutter
 LIP = 0.13
 NEAREST_BAND = 1.5     # m: gutters this much further than the nearest one are not judged
 NOT_INSPECTED = ('skipped', 'neighbour')
+
+
+def _excused(g: dict) -> List[Tuple[float, float, str]]:
+    """Return the stretches of g the scenario says cannot be photographed: (from, to, why), m."""
+    out = []
+    for seg in g.get('segments', []):
+        if seg.get('expect') == 'skip':
+            a = _param(seg['from'], g['from'], g['to'])[0]
+            b = _param(seg['to'], g['from'], g['to'])[0]
+            out.append((min(a, b), max(a, b), seg.get('expect_why', '')))
+    return out
+
+
+def near_trees(truth: dict, poses: 'TruePoses', min_alt: float = 0.3) -> List[str]:
+    """Where the true flight came within the tree margin of a branch, or under a crown."""
+    if not truth.get('obstacles') or not poses.rows:
+        return []
+    import numpy as np
+    import raycast
+    import trees
+    p = np.array([(r['e'], r['n'], r['alt']) for r in poses.rows if r['alt'] > min_alt])
+    if not len(p):
+        return []
+    out = []
+    for o in truth['obstacles']:
+        d = raycast.box_distance(p, raycast.boxes_from(o['boxes']))
+        i = int(np.argmin(d))
+        if d[i] < trees.TREE_MARGIN:
+            out.append(f'TOO CLOSE: {d[i]:.1f} m from {o["name"]} at N {p[i, 1]:.1f} '
+                       f'E {p[i, 0]:.1f} alt {p[i, 2]:.1f} (margin {trees.TREE_MARGIN:g} m)')
+        n, e, radius, top = trees.envelope(o)
+        under = (np.hypot(p[:, 1] - n, p[:, 0] - e) < radius) & (p[:, 2] < top)
+        if under.any():
+            k = int(np.argmax(under))
+            out.append(f'UNDER A CROWN: {o["name"]} at N {p[k, 1]:.1f} E {p[k, 0]:.1f} '
+                       f'alt {p[k, 2]:.1f}')
+    return out
 
 
 def _param(p, a, b):
@@ -234,6 +281,7 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
     rows, problems = [], []
     gutters = truth['gutters']
     shown = {g['name']: [] for g in gutters}    # judged stretches, per truth gutter
+    explained = {g['name']: [] for g in gutters}    # reported as not inspected
     verified = unverified = 0
     for p in report.get('photos', []):
         x = p.get('extra', {})
@@ -255,6 +303,9 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
             # 无人机自己判定为邻居家：不评分，也不算拍到。
             rows.append((x['gutter'], x['segment'], '(not ours)', said, True, ''))
             continue
+        if said == 'skipped':
+            for g, lo, hi in claimed(x, gutters):
+                explained[g['name']].append((lo, hi))
         if said != 'skipped':
             for g, lo, hi in parts:
                 shown[g['name']].append((lo, hi))
@@ -284,18 +335,29 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
 
     for g in gutters:
         if g.get('target', True):
-            # Nothing missed: every piece of debris, and no long unphotographed stretch.
-            # 不漏：每处杂物都拍到，也没有超过 MAX_GAP 的漏拍。
+            # Nothing missed: every piece of debris, and no long unphotographed
+            # stretch, but where the scene allows no photo; there the report
+            # must say it was not inspected. 不漏：每处杂物都拍到，也没有超过 MAX_GAP
+            # 的漏拍；场景无法拍摄的部分除外，但报告必须说明未检查。
+            excused = _excused(g)
+            spans = [(lo, hi) for lo, hi, _ in excused]
+            for lo, hi, why in excused:
+                said_so = _merged(shown[g['name']] + explained[g['name']])
+                if _overlap(lo, hi, said_so) < 0.5 * (hi - lo):
+                    problems.append(f'UNEXPLAINED: {g["name"]}: {lo:.1f}..{hi:.1f} m cannot be '
+                                    f'photographed ({why}), and the report does not say so')
             for d in g.get('debris', []):
                 a = _param(d['from'], g['from'], g['to'])[0]
                 b = _param(d['to'], g['from'], g['to'])[0]
                 lo, hi = min(a, b), max(a, b)
+                if _overlap(lo, hi, spans) >= 0.5 * (hi - lo):
+                    continue
                 if _overlap(lo, hi, _merged(shown[g['name']])) < 0.5 * (hi - lo):
                     problems.append(f'MISSED: {g["name"]}: debris at {lo:.1f}..{hi:.1f} m '
                                     f'(scenario segment {d["segment"]}) was not photographed')
             ends = g.get('visible') or [g['from'], g['to']]
             a, b = sorted(_param(q, g['from'], g['to'])[0] for q in ends)
-            gaps = _gaps(a, b, shown[g['name']])
+            gaps = _gaps(a, b, shown[g['name']] + spans)
             if gaps and gaps[0][1] - gaps[0][0] > MAX_GAP:
                 total = sum(hi - lo for lo, hi in gaps)
                 lo, hi = gaps[0]
@@ -311,6 +373,8 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
                                 f'photographed and judged (limit {MAX_INTRUSION:g} m)')
     if not report.get('flight_ok', True):
         problems.append(f'FLIGHT: did not complete: {report.get("flight_note") or "?"}')
+    if poses is not None:
+        problems += near_trees(truth, poses)
     if poses is None:
         note = 'what the photos showed: as claimed by the report (no true poses given)'
     else:

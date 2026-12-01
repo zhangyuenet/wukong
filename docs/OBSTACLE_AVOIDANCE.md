@@ -294,8 +294,8 @@ tree crown or under a porch roof are not.
   may have been put there); where the observation disagrees with the map, take the more
   conservative value.
 - **The altitude limit** is to be raised from 20 m to 30 m (`Limits.max_altitude` and the
-  PX4 geofence; not done yet, the code still has 20 m). This covers big trees of about 25 m plus a margin. The M7 site needs only
-  about 13 m (section 7). When H_safe exceeds the limit, a class B or C mission is not
+  PX4 geofence; not done yet, the code still has 20 m). This covers big trees of about 25 m plus a margin. The M7 site needs
+  about 20 m (section 7, decision 1: its spruce is about twice the ridge's height). When H_safe exceeds the limit, a class B or C mission is not
   feasible; tell the user why.
 
 ### L1 Plan check (extending the existing check_plan)
@@ -589,12 +589,14 @@ Add to M2's scene generator:
   sparse and not seen clearly, do not fly" be tested. Trees can be right next to the house
   and taller than the roof; **the crown can reach above the eave, and branches can droop
   to eave height**. Sizes are random within a set of ranges (tree height 6–25 m).
-- **A scene approximating the M7 pine**: M3's two-storey detached house, pitched roof
-  (ridge about 8–10 m); next to it a pine as tall as the ridge, with some branches
-  reaching above the eave. The height of the lowest branch is not known yet: build one
-  scene for each of the two cases "above the eave" and "drooping to eave height", each
-  stating in advance which gutters are expected to be photographed and which are expected
-  to be skipped (see the completion rate below).
+- **Scenes approximating the M7 site** (decision 1; since 2026-12-01): M3's two-storey
+  detached house with, in `tree_corner`, a neighbour 3.5 m away wall to wall, a spruce
+  about twice the ridge's height in front of the gap, its branches down to the ground and
+  trimmed back to both houses, and a narrow conifer against the front wall; in
+  `tree_front`, a bare deciduous tree 9 m in front of the wall and a street light 12 m in
+  front. Each scene states in advance which gutters are expected to be photographed and
+  which are expected to be skipped (see the completion rate below), computed from the
+  scene (`trees.expectation`).
 - Others: sheds, fences.
 - **Sensor classes**: class A first (the current configuration, the most limited; once
   class A is safe, the other classes only relax things), then add up-looking and
@@ -703,11 +705,16 @@ to enter everywhere) does not count as complete.
 (Discussed 2026-11-23; on 2026-11-24 items 1, 5, 6, 8, 9, 10 were revised after the design
 review, and items 12–16 were added)
 
-1. **The M7 site**: only one pine needs attention, about as tall as the ridge, with some
-   branches close to the eave and reaching above it; the house is a typical North
-   American detached house with two storeys above ground and a pitched roof; no wires come
-   into the house overhead. H_safe is about the ridge or the treetop plus a margin, around
-   13 m (only used by classes B and C). After the tree scene passes in simulation,
+1. **The M7 site**: a typical North American detached house with two storeys above ground
+   and a pitched roof; no wires come into the house overhead. The neighbours' houses
+   stand about 3.5 m away, wall to wall. Trees (corrected on 2026-12-01 from the owner's
+   photos; it was "one pine about as tall as the ridge"): a spruce about twice the
+   ridge's height at a front corner, in front of the gap to the neighbour, its branches
+   down to the ground, trimmed so that it does not reach over the roof; a narrow
+   conifer against the wall beside it, up to about the eave; a deciduous tree on the
+   front lawn, its trunk about 9 m from the wall; a street light about 12 m from the
+   wall. H_safe is about the spruce's top plus a margin, around 20 m (only used by
+   classes B and C; it was put at 13 m, from the ridge, before the correction). After the tree scene passes in simulation,
    verifying the sensors and the evacuation conditions at this site can start; only if, on
    site, it can find what was missed, refuse to enter and keep a margin to get out, does
    it show that this design is practical.
@@ -853,9 +860,10 @@ review, and items 12–16 were added)
 4. **Excluding distant hills and buildings in the horizon check**: by the parallax between
    two positions; the exact method is to be verified during implementation. It only
    affects false alarms (on the conservative side), so it is not urgent.
-5. **The pine's lowest branch height, which side of the house it is on, how far it is from
-   the takeoff point**: measured by the observation on arrival on M7's first flight,
-   confirmed by a person and written into the site map.
+5. **The spruce's exact position and size, and how far it is from the takeoff point**:
+   measured by the observation on arrival on M7's first flight, confirmed by a person and
+   written into the site map. (Its lowest branches reach the ground; which corner it
+   stands at is known from the owner's photos, decision 1.)
 6. **Latency t_d**: in simulation, measure the time from depth image exposure (the image
    timestamp) until PX4 starts to brake; measure it again on the real drone. One known
    part (2026-11-26, Gazebo): when an image reaches ROS, it is 8–48 ms (simulation time)
@@ -896,6 +904,41 @@ review, and items 12–16 were added)
    `evaluate.py`, and for each scenario a list of the gutters expected to be photographed
    and expected to be skipped. This way both risk-taking and over-conservatism are
    measured from the start.
+   - Done (2026-12-01; `sim/trees.py`): trees in the scene generator (YAML `trees:`):
+     spruce (whorls of drooping branches, down to the ground), columnar conifer (dense,
+     against a wall), deciduous (bare branches forking down to 3 cm twigs) and a street
+     light, every part a box; branches can be trimmed back to a building's outline.
+     `sim/raycast.py` hits tree boxes with a slab test (as triangles they would make every
+     render several times slower; a test shows both give the same depth) and leaves them
+     out of `load_triangles`, so the six house scenes render exactly as before. Each tree
+     scene states in advance which target segments can be photographed
+     (`trees.expectation`, written into truth.json at generation): from a viewpoint 2 m from
+     every building and 3 m from every tree's envelope (an upright cylinder round the trunk
+     holding every branch: under a crown is crown, L1), with the drone's camera limits and
+     shifts up to 3 m along the eave, at least 80% of the segment's lip in view, branches
+     hiding what they hide but their gaps not. `evaluate.py`: a "skip" segment need not be
+     photographed, but the report must say it was not inspected (`UNEXPLAINED` otherwise);
+     a "photo" segment missed counts as before; with true poses, `TOO CLOSE` when the flight
+     came within 3 m of a branch and `UNDER A CROWN` inside an envelope. `mission_check.py`
+     checks every leg the same way. Scenes: `tree_corner` (two_storey's house; a neighbour
+     3.5 m away wall to wall; a spruce twice the ridge's height in front of the gap,
+     trimmed to both houses; a narrow conifer against the front wall) and `tree_front`
+     (the same house; a bare deciduous tree 9 m in front of the garage, a street light 12
+     m in front). Expected skips: tree_corner the west gutter's middle (between the
+     houses), tree_front the garage's front gutter (behind the crown).
+     **Baseline, flight logic unchanged.** Offline at 10 m: tree_corner: the spruce's
+     whorls became eaves at 9.4 m, the spruce joined house and neighbour into one
+     building whose gutters were photographed, and the front and east gutters were missed
+     whole; tree_front: four legs 2.9 m from the pole (the drone keeps 2 m from whatever it
+     sees), the east gutter mostly missed. Gazebo at 10 m with Claude judging
+     (`log/eval_m2/20261201-142710`, KEEP): tree_corner was judged a townhouse end unit
+     (the neighbour 3.5 m away, the spruce between), its window left no eave, no photo;
+     tree_front's way home along the low ring came within 2 m of the pole, the step was
+     rejected and the drone flew home, no photo, after coming 2.7 m from a branch and 2.6
+     m from the pole. Both flights replay the same (43 and 30 decisions). Failure modes to
+     work on: a crown joined to the house (and to the neighbour); the house type judged
+     from a photo with a neighbour this close; a 3 m margin for what is not the house; the
+     report saying why a segment cannot be photographed.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the

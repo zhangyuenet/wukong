@@ -10,6 +10,12 @@ occlusion included. For developing and unit-testing perception in seconds;
 the real simulator still has the final word.
 用 numpy 光线投射渲染深度图，不需要 Gazebo；用于快速开发和测试感知算法。
 
+Trees (models named TREE_PREFIX..., sim/trees.py) are hundreds of boxes each:
+as triangles they would make every render many times slower, so they are
+loaded as boxes (load_boxes) and hit with a slab test, and load_triangles
+leaves them out. 树由几百个方块组成，作为三角形会让渲染慢很多倍，所以单独作为方块
+读入，用平板法求交；load_triangles 不包括它们。
+
     python3 sim/raycast.py sim/generated/two_storey/wukong_two_storey.sdf --survey out.npz
 """
 
@@ -17,7 +23,7 @@ import argparse
 import math
 import re
 import sys
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -31,6 +37,7 @@ _BOX_TRIS = np.array([  # unit cube corners (+-0.5), 12 triangles
     [1, 5, 6], [1, 6, 2], [2, 6, 7], [2, 7, 3], [3, 7, 4], [3, 4, 0]])
 _BOX_V = np.array([[-.5, -.5, -.5], [.5, -.5, -.5], [.5, .5, -.5], [-.5, .5, -.5],
                    [-.5, -.5, .5], [.5, -.5, .5], [.5, .5, .5], [-.5, .5, .5]])
+TREE_PREFIX = 'tree_'      # models loaded as boxes, not triangles
 
 
 def _rot(roll, pitch, yaw):
@@ -42,13 +49,13 @@ def _rot(roll, pitch, yaw):
 
 
 def load_triangles(world_sdf: str, skip_debris: bool = False) -> np.ndarray:
-    """All visual triangles of static models in ENU world coordinates: (T, 3, 3)."""
+    """All visual triangles of static models but trees, in ENU world coordinates: (T, 3, 3)."""
     root = ET.parse(world_sdf).getroot()
     tris: List[np.ndarray] = []
     for model in root.iter('model'):
         if model.findtext('static', '').strip() != 'true':
             continue
-        if model.get('name') == 'ground_plane':
+        if model.get('name') == 'ground_plane' or model.get('name', '').startswith(TREE_PREFIX):
             continue
         mpose = np.array([float(v) for v in (model.findtext('pose') or '0 0 0 0 0 0').split()])
         mr = _rot(*mpose[3:])
@@ -80,9 +87,122 @@ def load_triangles(world_sdf: str, skip_debris: bool = False) -> np.ndarray:
     return np.concatenate(tris) if tris else np.zeros((0, 3, 3))
 
 
+def hit_triangles(o: np.ndarray, d: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """Distance along each ray (origin o (3,), directions d (R,3)) to the first triangle; inf."""
+    best = np.full(len(d), np.inf)
+    # Moller-Trumbore, chunked over triangles. 分块计算，控制内存。
+    for i in range(0, len(tris), 256):
+        t = tris[i:i + 256]
+        e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        p = np.cross(d[:, None, :], e2[None, :, :])
+        det = np.einsum('rtk,tk->rt', p, e1)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        s = o - t[:, 0]
+        uu = np.einsum('rtk,tk->rt', p, s) * inv
+        q = np.cross(s, e1)
+        vv = (d @ q.T) * inv
+        tt = (e2 * q).sum(1)[None, :] * inv
+        hit = ok & (uu >= 0) & (vv >= 0) & (uu + vv <= 1) & (tt > 1e-6)
+        tt = np.where(hit, tt, np.inf).min(1)
+        best = np.minimum(best, tt)
+    return best
+
+
+def _seg_dist(p, a, b):
+    """Distances from points p (P,3) to segments a->b (T,3): (P,T)."""
+    ab = b - a
+    t = np.einsum('ptk,tk->pt', p[:, None, :] - a[None], ab) / np.maximum(
+        np.einsum('tk,tk->t', ab, ab), 1e-12)
+    t = np.clip(t, 0.0, 1.0)
+    return np.linalg.norm(p[:, None, :] - (a[None] + t[..., None] * ab[None]), axis=2)
+
+
+def mesh_distance(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """Distance from each point (P,3) to the nearest triangle of tris (T,3,3)."""
+    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
+    n = np.cross(b - a, c - a)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    rel = points[:, None, :] - a[None]
+    h = np.einsum('ptk,tk->pt', rel, n)                       # signed height over the plane
+    q = points[:, None, :] - h[..., None] * n[None]          # projection onto the plane
+    inside = np.ones(h.shape, bool)
+    for u, v in ((a, b), (b, c), (c, a)):
+        side = np.einsum('ptk,tk->pt', np.cross(v - u, q - u[None]), n)
+        inside &= side >= -1e-9
+    d = np.where(inside, np.abs(h), np.inf)
+    for u, v in ((a, b), (b, c), (c, a)):
+        d = np.minimum(d, _seg_dist(points, u, v))
+    return d.min(axis=1)
+
+
+Boxes = Tuple[np.ndarray, np.ndarray, np.ndarray]   # centres (B,3), half sizes (B,3), axes (B,3,3)
+
+
+def boxes_from(rows: Sequence[Sequence[float]]) -> Boxes:
+    """
+    Boxes from rows (x, y, z, roll, pitch, yaw, size x, size y, size z), SDF style, ENU.
+
+    Returns centres, half sizes and rotation matrices (columns: the box's axes).
+    """
+    a = np.asarray(rows, dtype=float).reshape(-1, 9)
+    rots = np.array([_rot(*r[3:6]) for r in a]) if len(a) else np.zeros((0, 3, 3))
+    return a[:, :3].copy(), a[:, 6:9] / 2.0, rots
+
+
+def load_boxes(world_sdf: str, prefix: str = TREE_PREFIX) -> Boxes:
+    """Return the visual boxes of the static models whose names start with prefix (ENU)."""
+    root = ET.parse(world_sdf).getroot()
+    rows = []
+    for model in root.iter('model'):
+        if not model.get('name', '').startswith(prefix):
+            continue
+        mpose = np.array([float(v) for v in (model.findtext('pose') or '0 0 0 0 0 0').split()])
+        if np.any(mpose):
+            raise ValueError(f'model {model.get("name")}: boxes are read in world '
+                             'coordinates, so its pose must be zero')
+        for vis in model.iter('visual'):
+            box = vis.find('geometry/box/size')
+            if box is None:
+                continue
+            pose = [float(v) for v in (vis.findtext('pose') or '0 0 0 0 0 0').split()]
+            rows.append(pose + [float(v) for v in box.text.split()])
+    return boxes_from(rows)
+
+
+def hit_boxes(o: np.ndarray, d: np.ndarray, boxes: Boxes, chunk: int = 64) -> np.ndarray:
+    """Distance along each ray (origin o (3,), directions d (R,3)) to the first box hit; inf."""
+    c, h, r = boxes
+    best = np.full(len(d), np.inf)
+    for i in range(0, len(c), chunk):
+        cc, hh, rr = c[i:i + chunk], h[i:i + chunk], r[i:i + chunk]
+        ol = np.einsum('bkj,bk->bj', rr, o[None] - cc)          # origin in each box frame
+        dl = np.einsum('bkj,rk->rbj', rr, d)                     # directions in box frames
+        with np.errstate(divide='ignore', invalid='ignore'):
+            inv = 1.0 / dl
+            t1 = (-hh[None] - ol[None]) * inv
+            t2 = (hh[None] - ol[None]) * inv
+        lo = np.nan_to_num(np.minimum(t1, t2), nan=-np.inf).max(axis=2)
+        hi = np.nan_to_num(np.maximum(t1, t2), nan=np.inf).min(axis=2)
+        t = np.where(lo > 1e-6, lo, hi)
+        ok = (hi >= np.maximum(lo, 0.0)) & (t > 1e-6)
+        best = np.minimum(best, np.where(ok, t, np.inf).min(axis=1))
+    return best
+
+
+def box_distance(points: np.ndarray, boxes: Boxes) -> np.ndarray:
+    """Distance from each point (P,3) to the nearest box (0 inside one); inf without boxes."""
+    c, h, r = boxes
+    if len(c) == 0:
+        return np.full(len(points), np.inf)
+    pl = np.einsum('bkj,pbk->pbj', r, points[:, None, :] - c[None])
+    q = np.maximum(np.abs(pl) - h[None], 0.0)
+    return np.linalg.norm(q, axis=2).min(axis=1)
+
+
 def render_depth(tris: np.ndarray, pose: Sequence[float], stride: int = 4,
                  width: int = DEPTH_W, height: int = DEPTH_H, hfov: float = DEPTH_HFOV,
-                 far: float = DEPTH_FAR) -> np.ndarray:
+                 far: float = DEPTH_FAR, boxes: Optional[Boxes] = None) -> np.ndarray:
     """
     Depth image (metres along the optical axis, inf = nothing) seen from pose.
 
@@ -107,22 +227,9 @@ def render_depth(tris: np.ndarray, pose: Sequence[float], stride: int = 4,
     with np.errstate(divide='ignore', invalid='ignore'):
         tg = -o[2] / d[:, 2]
     best = np.where((tg > 0), tg, best)
-    # Moller-Trumbore, chunked over triangles. 分块计算，控制内存。
-    for i in range(0, len(tris), 256):
-        t = tris[i:i + 256]
-        e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
-        p = np.cross(d[:, None, :], e2[None, :, :])
-        det = np.einsum('rtk,tk->rt', p, e1)
-        ok = np.abs(det) > 1e-12
-        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
-        s = o - t[:, 0]
-        uu = np.einsum('rtk,tk->rt', p, s) * inv
-        q = np.cross(s, e1)
-        vv = (d @ q.T) * inv
-        tt = (e2 * q).sum(1)[None, :] * inv
-        hit = ok & (uu >= 0) & (vv >= 0) & (uu + vv <= 1) & (tt > 1e-6)
-        tt = np.where(hit, tt, np.inf).min(1)
-        best = np.minimum(best, tt)
+    best = np.minimum(best, hit_triangles(o, d, tris))
+    if boxes is not None and len(boxes[0]):
+        best = np.minimum(best, hit_boxes(o, d, boxes))
     best[(best > far) | (best < 0.2)] = np.inf
     out = np.full((height, width), np.inf, np.float32)
     out[::stride, ::stride] = best.reshape(v.shape).astype(np.float32)
@@ -137,12 +244,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('--png', default=None, help='save a depth picture')
     args = ap.parse_args(argv)
     tris = load_triangles(args.world)
+    boxes = load_boxes(args.world)
     p = list(args.pose)
     p[3] = math.radians(p[3])
     import time
     t0 = time.time()
-    depth = render_depth(tris, p, stride=4)
-    print(f'{len(tris)} triangles, rendered in {time.time() - t0:.2f}s, '
+    depth = render_depth(tris, p, stride=4, boxes=boxes)
+    print(f'{len(tris)} triangles, {len(boxes[0])} boxes, rendered in {time.time() - t0:.2f}s, '
           f'{np.isfinite(depth).sum()} hits')
     if args.png:
         from PIL import Image

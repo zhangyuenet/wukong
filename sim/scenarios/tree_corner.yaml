@@ -1,0 +1,73 @@
+# M4 tree scene (docs/OBSTACLE_AVOIDANCE.md, section 5): the two_storey house with
+# trees at its front west corner, and a neighbour 3.5 m away on that side, wall to
+# wall, as between detached houses on a suburban street.
+# - A spruce about twice the ridge's height, branches down to the ground, trimmed
+#   back to both houses, standing in front of the gap between them.
+# - A narrow conifer against the front wall, up to just above the eave.
+# The house is two_storey's, unchanged; the takeoff point too.
+# M4 树木场景：two_storey 的房屋，前西角有树，西侧 3.5 米外是邻居（墙到墙）。一棵约两倍
+# 屋脊高的云杉，枝条垂到地面，靠两栋房子的一侧修剪过，立在两栋房子之间的缝隙前；一棵窄柏
+# 贴着正面墙，略高于屋檐。
+seed: 11
+target: house
+buildings:
+  - name: house
+    center: [17.0, 0.0]          # north, east of the takeoff point
+    bearing: 90                  # main ridge runs east-west; "right" (-y) faces south
+    blocks:
+      - name: main               # two storeys, hip roof: gutters on all four sides
+        size: [12.0, 9.0]
+        wall_height: 5.8
+        roof: hip
+        pitch: 28
+        gutters:
+          right: [clean, leaves, clean, clean]   # south, front
+          left:  [clean, clean, blocked, clean]  # north, back
+          end:   [clean, clean, clean]           # east
+          start: [clean, clean, clean]           # west
+      - name: garage             # one storey, attached on the east end
+        offset: [8.75, -1.0]
+        size: [5.5, 7.0]
+        wall_height: 2.8
+        roof: gable
+        pitch: 25
+        details: false
+        gutters:
+          right: [clean, blocked]
+          left:  [clean, clean]
+      - name: porch              # open porch on posts in front of the door
+        offset: [0.0, -5.6]
+        size: [4.0, 2.2]
+        wall_height: 2.6
+        roof: shed
+        pitch: 15
+        posts: true
+        low_side: right
+        gutters:
+          right: [leaves]
+  - name: neighbour              # two storeys, its east wall 3.5 m from the house's west wall
+    center: [17.0, -14.5]
+    bearing: 90
+    blocks:
+      - size: [10.0, 9.0]
+        wall_height: 5.5
+        roof: hip
+        pitch: 28
+        gutters:
+          right: [clean, clean, clean]
+          left: [clean, clean, clean]
+          end: [clean, clean, clean]
+          start: [clean, clean, clean]
+trees:
+  - kind: spruce
+    at: [10.0, -7.75]                # 2.5 m in front of the walls, midway between them
+    height: 16.0
+    crown_base: 0.4
+    crown_radius: 3.5
+    trimmed_by: [house, neighbour]
+  - kind: columnar
+    at: [11.7, -4.6]                 # 0.8 m from the front wall
+    height: 6.6
+    crown_base: 0.5
+    crown_radius: 0.75
+    trimmed_by: [house]
