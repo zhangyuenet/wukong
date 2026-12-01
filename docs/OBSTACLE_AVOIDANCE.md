@@ -1586,6 +1586,14 @@ review, and items 12–16 were added)
      were cut at a boundary seen (judged 166-566 px, crops 122-148 px wider), all judged
      right. The far low ring was flown; both flights were recorded for replay (4.0 and
      3.5 MB). Each row has now passed 4 of its last 6 runs at 10 m.
+   - 2026-12-01 (4), the far low ring left for when it recurs (owner's decision): seen once
+     in 8 row_middle runs, and flying until it recurs (about 12 min and a set of Claude
+     calls a run) costs more than it is worth now. When a scenario skips a survey station,
+     `eval_m2.sh` now prints the skips and the `no slope from` lines, notes it in the
+     summary, and writes the run's `KEEP` with the replay command, so the record survives
+     `clean_logs.sh`. Tried on the logs: `log/eval_m2/20261130-202300/row_middle` (3 skips)
+     is noted and kept, a clean run and a missing log are left alone. Of 160 scenario runs
+     kept, 2 skipped a station.
    - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
      up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
      only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be
