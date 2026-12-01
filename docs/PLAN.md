@@ -414,8 +414,8 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   planes turn a scan with few walls, and dropping an eave that is only the back of
   another. With 18.5 m (`WUKONG_DEPTH_RANGE=18.5`) all six still pass
   (`log/eval_m2/20261130-191016`).
-- Townhouse rows at 10 m are not yet reliable: of its last 6 Gazebo runs row_end passed
-  4 and row_middle 3 (both passed in `log/eval_m2/20261201-093232`). The failures:
+- Townhouse rows at 10 m are not yet reliable: each passed 4 of its last 6 Gazebo runs
+  (both passed in `log/eval_m2/20261201-093232` and `-121700`). The failures:
   - row_end (`log/eval_m2/20261130-202300`): the way home along the trail met a corner
     seen later, and the step was rejected. Fixed on 2026-11-30: the way home is checked
     on the latest map, and levels to the open column where it may.
@@ -431,7 +431,9 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
     state` flake (DEV_SETUP.md).
   - row_middle (`log/eval_m2/20261201-114002`): the survey was right, but the close-up of
     north gutter segment 1, taken 1.5 m past the party wall, showed unit 4's debris; the
-    judge found the boundary and still reported the debris beyond it. Still open.
+    judge found the boundary and still reported the debris beyond it. Fixed on
+    2026-12-01: past a boundary seen, the neighbour's stretch is cut out of the picture,
+    not just darkened.
 - Not started: tree scenes and their acceptance checks, real-time braking (L3),
   evacuation and the abnormal events, class B, visual localization, wind and sensor
   noise.

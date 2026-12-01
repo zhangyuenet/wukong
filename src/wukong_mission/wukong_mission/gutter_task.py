@@ -77,8 +77,13 @@ def matching_gutters(eaves: Sequence, sides: Sequence[str]) -> Optional[List[str
 Box = Tuple[int, int, int, int]
 
 
+# Context either side of what is judged, as a share of the segment's width: the
+# neighbouring stretches, darkened. 判断范围两侧保留的参照宽度（占段宽的比例），调暗显示。
+CONTEXT = 0.08
+
+
 def crop_box(target: PhotoTarget, pose: Sequence[float], size: Tuple[int, int] = (1920, 1080),
-             margin: float = 0.08) -> Optional[Tuple[Box, Tuple[int, int]]]:
+             margin: float = CONTEXT) -> Optional[Tuple[Box, Tuple[int, int]]]:
     """
     Pixel box (left, top, right, bottom) around the segment in a photo.
 
@@ -362,6 +367,15 @@ class GutterTask:
         extra['from'], extra['to'] = (list(point_along(target, s)) for s in stretch)
         extra['columns'] = [round(judged[0], 1), round(judged[1], 1)]
         extra['rows'] = [box[1], box[3]]
+        # Only the usual context either side of what is judged. Past a boundary
+        # seen, the rest of the segment is the neighbour's, and a wide darkened
+        # stretch of it was judged once (Gazebo, a shaded north gutter: their
+        # debris 1.2 m past the boundary, with 0.35 m to judge). 判断范围两侧只留
+        # 通常宽度的参照。分界以外是邻居家的；曾有一大片调暗的邻居部分被拿来判断（Gazebo，
+        # 背光的北檐：分界外 1.2 米处是邻居家的杂物，而要判断的只有 0.35 米）。
+        pad = CONTEXT * (u1 - u0)
+        box = (max(box[0], int(judged[0] - pad)), box[1],
+               min(box[2], int(math.ceil(judged[1] + pad))), box[3])
         to_judge = _save_crop(path, box, judged)
         if to_judge is None:
             return Verdict(label, path, 'skipped', 'low', 'not inspected: could not crop the '
