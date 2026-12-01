@@ -60,6 +60,11 @@ class _RecordingClassifier:
         return c
 
 
+def decide_error(e: Exception) -> str:
+    """Return the note MissionNode gives a decision that raised e."""
+    return f'error: {e}'
+
+
 class Recorder:
     """
     Keep the inputs of a HouseTask's decisions; save them with save().
@@ -82,6 +87,9 @@ class Recorder:
             'request': dataclasses.asdict(task.request),
             'cfg': dataclasses.asdict(task.cfg), 'survey': dataclasses.asdict(task.survey),
             'explore': dataclasses.asdict(task.explore), 'register': task.register,
+            # Without one, the task refuses to inspect at discovery. 没有分类器时，
+            # 任务在发现阶段就拒绝检查。
+            'classifier': getattr(task, 'classifier', None) is not None,
             'depth_range': geometry.DEPTH_RANGE}
         decide, photo = task.on_decide, task.on_photo
 
@@ -95,9 +103,15 @@ class Recorder:
                      'scans': len(depth.clouds), 'rays': len(getattr(depth, 'rays', [])),
                      'takes_before': len(record.taken) if record is not None else None}
             self.events.append(event)
-            out = decide(label, pose)
-            event.update(note=out[2], skills=len(out[0] or []),
-                         takes=len(record.taken) if record is not None else None)
+            try:
+                out = decide(label, pose)
+            except Exception as e:  # noqa: B902 - noted as MissionNode notes it, raised again
+                event.update(note=decide_error(e), skills=0)
+                raise
+            else:
+                event.update(note=out[2], skills=len(out[0] or []))
+            finally:
+                event['takes'] = len(record.taken) if record is not None else None
             return out
 
         def on_photo(label: str, path: str, pose: Sequence[float]) -> None:
@@ -247,7 +261,8 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
     task.explore = _config(ExploreConfig, meta['explore'], unknown)
     task.register = meta['register']
     task.depth = depth
-    task.classifier = ReplayClassifier(meta['events'])
+    if meta.get('classifier', True):
+        task.classifier = ReplayClassifier(meta['events'])
     task.plan()
     steps: List[Step] = []
     for e in meta['events']:
@@ -256,7 +271,12 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
         if 'decide' not in e:
             continue
         depth.begin(e['scans'], e['rays'], e['takes_before'], e['takes'])
-        _, _, note = task.on_decide(e['decide'], tuple(e['pose']))
+        try:
+            _, _, note = task.on_decide(e['decide'], tuple(e['pose']))
+        except ReplayError:
+            raise
+        except Exception as err:  # noqa: B902 - MissionNode flies on; so does the replay
+            note = decide_error(err)
         steps.append(Step(len(steps) + 1, e['decide'], e.get('note', ''), note,
                           depth.calls == e['takes'] - e['takes_before']))
         if until is not None and len(steps) >= until:

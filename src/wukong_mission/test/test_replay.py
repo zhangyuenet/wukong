@@ -85,7 +85,8 @@ class _Depth:
         return []
 
 
-def test_the_recorder_keeps_each_decision_s_inputs_and_note(tmp_path):
+def _task(tmp_path, classifier=None):
+    """Return a task over a plain map, with a recording depth source that sees nothing."""
     world = tmp_path / 'map.yaml'
     world.write_text('name: test\nmax_building_height: 12.0\n'
                      'limits: {max_altitude: 18.0, max_distance: 45.0}\n')
@@ -94,7 +95,13 @@ def test_the_recorder_keeps_each_decision_s_inputs_and_note(tmp_path):
                   str(tmp_path), FakeJudge(), 'check the gutters', log=lambda m: None)
     t.explore = ExploreConfig(lead_in=2.0)
     t.depth = _Depth()
-    rec = Recorder(t, str(world))
+    t.classifier = classifier
+    return t, str(world)
+
+
+def test_the_recorder_keeps_each_decision_s_inputs_and_note(tmp_path):
+    t, world = _task(tmp_path)
+    rec = Recorder(t, world)
     t.on_photo(OVERVIEW, '/somewhere/photo_01_house_overview.jpg', (*POSE, 0.0, 0.0))
     skills, _, note = t.on_decide('discovery', POSE)
     assert skills is None and note == 'no depth scans'
@@ -106,4 +113,42 @@ def test_the_recorder_keeps_each_decision_s_inputs_and_note(tmp_path):
     assert decide['decide'] == 'discovery' and decide['note'] == 'no depth scans'
     assert decide['scans'] == 0 and decide['takes_before'] == 0
     assert saved['explore']['lead_in'] == 2.0 and saved['request']['house'] == 'nearest'
-    assert saved['world_yaml'] == world.read_text() and (tmp_path / DEPTH).exists()
+    assert saved['world_yaml'] == open(world).read() and (tmp_path / DEPTH).exists()
+
+
+def test_a_flight_without_a_classifier_is_replayed_without_one(tmp_path):
+    # Codex's review of PR #1: replay always gave the task a classifier, and a
+    # task without one refuses at discovery. 回放总是给任务装上分类器，而没有分类器
+    # 的任务在发现阶段就拒绝检查。
+    from wukong_mission.replay import replay
+    t, world = _task(tmp_path)
+    rec = Recorder(t, world)
+    t.on_decide('discovery', POSE)
+    rec.save(str(tmp_path))
+    again = replay(str(tmp_path), str(tmp_path))
+    assert again.task.classifier is None and [s.same for s in again.steps] == [True]
+
+
+def test_a_decision_that_raised_is_recorded_whole_and_replayed(tmp_path, monkeypatch):
+    # Codex's review of PR #1: the event of a decision that raised had no
+    # 'takes', and the replay stopped there with a KeyError. MissionNode notes
+    # the error and flies on. 决策抛出异常时事件缺少 takes，回放在那里因 KeyError 停下；
+    # 而 MissionNode 记下错误后继续飞。
+    from wukong_mission.replay import replay
+
+    def broken(self, pose):
+        self._update_voxels()                  # took frames before it failed
+        raise RuntimeError('boom')
+    monkeypatch.setattr(HouseTask, '_after_discovery', broken)
+    t, world = _task(tmp_path)
+    rec = Recorder(t, world)
+    with pytest.raises(RuntimeError, match='boom'):
+        t.on_decide('discovery', POSE)
+    t.on_decide('continue', POSE)              # the mission flies on
+    rec.save(str(tmp_path))
+    first, second = json.loads((tmp_path / DECISIONS).read_text())['events']
+    assert first['note'] == 'error: boom' and first['takes'] == 1 and first['skills'] == 0
+    again = replay(str(tmp_path), str(tmp_path))
+    assert [(s.recorded, s.replayed, s.same) for s in again.steps] == [
+        ('error: boom', 'error: boom', True),
+        (second['note'], second['note'], True)]
