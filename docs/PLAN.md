@@ -422,7 +422,9 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   - row_middle (same round): the far low ring was skipped for its slopes. Still open: it
     could not be reproduced offline, nor the decision replayed from what the run saved.
     Since 2026-12-01 every run records its decisions' inputs for an offline replay
-    (`sim/decision_replay.py`), and the log says what stopped each slope.
+    (`sim/decision_replay.py`), and the log says what stopped each slope. It was seen
+    once in 8 runs, and flying until it recurs costs more than it is worth now; when a
+    survey station is skipped, `eval_m2.sh` keeps the run and says how to replay it.
   - row_end (`log/eval_m2/20261130-230746`): the photo was judged a middle unit, so the
     east end was taken for a party wall and its gutter mostly missed. Fixed on
     2026-12-01: when depth shows the row ending just past the unit read, it is the end

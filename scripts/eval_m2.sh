@@ -56,7 +56,25 @@ stop_sim() {
 }
 trap stop_sim EXIT INT TERM
 
-declare -A result
+# A run in which a survey station was skipped is kept, with its recorded
+# decisions, to replay them (sim/decision_replay.py): such a skip is rare (2 of
+# 160 scenario runs by 2026-12-01), and row_middle's far low ring, skipped once,
+# could not be reproduced offline. Prints what the log says of it. Sets
+# note[sc]. 跳过测绘站点的运行连同记录的决策一起保留，以便重放：这种情况很少见
+# （到 2026-12-01 为止 160 次场景运行中 2 次），row_middle 远侧低圈被跳过的那一次
+# 也无法离线复现。打印日志中相关的几行，并设置 note[sc]。
+keep_if_skipped() {  # keep_if_skipped <scenario> <log dir>
+    local sc=$1 log=$2 n
+    n=$(grep -c '\[house\] skipping .* station' "$log/run_task.log" 2>/dev/null || true)
+    [ "${n:-0}" -gt 0 ] || return 0
+    grep -E '\[house\] (no slope from|skipping .* station)' "$log/run_task.log" \
+        | cut -c1-400 || true
+    echo "$sc: $n survey station(s) skipped; replay: python3 sim/decision_replay.py $log -v" \
+        >> "$OUT/KEEP"
+    note[$sc]=" ($n survey station(s) skipped: run kept for replay)"
+}
+
+declare -A result note
 for sc in "${scenarios[@]}"; do
     echo "[eval] === $sc ==="
     log="$OUT/$sc"
@@ -90,6 +108,7 @@ for sc in "${scenarios[@]}"; do
         result[$sc]="FAIL"
     fi
     tail -1 "$log/score.txt"
+    keep_if_skipped "$sc" "$log"
     stop_sim
 done
 
@@ -97,7 +116,7 @@ echo
 echo "[eval] summary (details in $OUT):"
 fail=0
 for sc in "${scenarios[@]}"; do
-    echo "  $sc: ${result[$sc]}"
+    echo "  $sc: ${result[$sc]}${note[$sc]:-}"
     [ "${result[$sc]}" = PASS ] || fail=1
 done
 # Keep the newest runs only; mark a run worth keeping with a KEEP file.
