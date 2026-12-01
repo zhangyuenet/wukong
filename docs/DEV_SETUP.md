@@ -251,7 +251,8 @@ How a task runs:
 4. New waypoints issued in flight are executed only if they pass the preflight check; if
    the check fails, the drone returns home along the route already checked.
 5. Each photo is cropped, using the pose at the time it was taken, to the section it is for
-   (the parts showing adjacent sections are darkened), then handed to Claude for judging.
+   (with a strip of the adjacent sections either side, 8% of the section's width, darkened),
+   then handed to Claude for judging.
    The top of the crop box is 0.6 metres above the gutter and the bottom 0.9 metres below,
    leaving room for error in the height estimate; the top cannot go any higher, or it would
    also take in a more distant gutter round a corner. When the pose shows that the section
@@ -410,9 +411,13 @@ How a task runs:
    a townhouse row, the gutters along the long axis are photographed 1.5 metres past the
    party wall: Claude is first asked where the boundary between the two units is in the
    photo, and only the target unit's side is judged; when no boundary can be seen, only the
-   part that belongs to the target unit according to the reading is judged. A boundary seen
-   in one photo also constrains the other photos of the same gutter, and sections entirely
-   past the boundary are marked "neighbour's home, not inspected".
+   part that belongs to the target unit according to the reading is judged. The picture
+   judged is then cut to that side, with the same 8% strip of context past it: the rest
+   of the section is the neighbour's and is not shown at all. (Darkening it was not enough:
+   on a shaded north side in Gazebo, a crop that was 84% the neighbour's, darkened, was
+   judged on their debris.) A boundary seen in one photo also constrains the other photos
+   of the same gutter, and sections entirely past the boundary are marked "neighbour's
+   home, not inspected".
 
 The logic can also be checked without Gazebo:
 

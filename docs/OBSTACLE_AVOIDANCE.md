@@ -1568,6 +1568,24 @@ review, and items 12–16 were added)
      another heading) and what stopped it (`Planner.why_blocked`: which zone and where,
      the altitude limits or the distance from home). Next: fly row_middle until the far
      low ring is skipped again, and replay that decision.
+   - 2026-12-01 (3), a close-up cut to the home's side (`GutterTask._inspect_one`,
+     `gutter_task.CONTEXT`; episode `knowledge/episodes/2026-12-01-darkened-is-not-hidden.md`):
+     in (2)'s Gazebo run, north gutter segment 1 ran 1.5 m past the party wall, the
+     boundary was seen 84% across, and the crop judged was the whole segment with the
+     neighbour's 84% darkened, their debris in it; the north side was in shade, so the
+     darkened part was not much darker. Now the picture judged is cut to the judged
+     columns with the usual context either side (8% of the segment's width, darkened),
+     whether they were cut by a boundary seen or by the claim read from the overview; a
+     segment judged whole is cropped as before. Unit tests: a boundary at 85% leaves a
+     crop of the judged 15% and two strips (it was the whole segment before), and a
+     whole segment's crop is unchanged. That close-up judged again with the boundary as
+     found in flight: the new crop (246 px) 4 of 4 "no"; the old one also 4 of 4 "no",
+     naming the block as outside the bright part, so the flight's "yes" was a rare slip
+     that the new crop leaves no room for. Gazebo at 10 m with Claude judging
+     (`log/eval_m2/20261201-121700`, KEEP): row_middle 8/8, row_end 11/11; six close-ups
+     were cut at a boundary seen (judged 166-566 px, crops 122-148 px wider), all judged
+     right. The far low ring was flown; both flights were recorded for replay (4.0 and
+     3.5 MB). Each row has now passed 4 of its last 6 runs at 10 m.
    - Finding: the swept space is taken as a vertical cylinder (1.5 m horizontally, 0.75 m
      up and 0.75 m down). Taken as a 1.5 m sphere, the top of the sphere on a 20° climb
      only enters the view about 9.6 m ahead, and with a 10 m range it can hardly be

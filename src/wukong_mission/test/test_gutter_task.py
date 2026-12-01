@@ -81,6 +81,37 @@ def test_boundary_seen_keeps_only_the_home_side(tmp_path):
     assert "this home's side" in v.findings
 
 
+def test_a_home_side_cut_short_is_judged_with_only_the_usual_context(tmp_path):
+    # Gazebo: the boundary was seen 84% across a segment that ran 1.5 m past
+    # the party wall, and the crop showed the neighbour's 84% darkened; their
+    # debris there was reported. Gazebo 中分界在段的 84% 处（段延伸到共用墙外 1.5 米），
+    # 裁剪图里邻居那 84% 只是调暗，结果把邻居家的杂物报告了出来。
+    from PIL import Image
+    from wukong_mission.gutter_task import CONTEXT, crop_box
+    judge = _Judge(boundary=0.85)
+    t = _target(home=(10.5, 4.0), claim=((10.5, -2.0), (10.5, 2.0)))   # home to the east
+    v = _task(judge)._inspect_one('s1', _photo(tmp_path), t, POSE, 0.0)
+    assert v.needs_attention == 'no' and "this home's side" in v.findings
+    (left, _, right, _), (u0, u1) = crop_box(t, POSE)
+    seg = u1 - u0
+    c0, c1 = v.extra['columns']
+    assert c1 - c0 == pytest.approx(0.15 * seg, abs=0.03 * seg)       # what is judged
+    with Image.open(judge.asked[-1]) as crop:
+        width = crop.size[0]
+    assert width == pytest.approx(c1 - c0 + 2 * CONTEXT * seg, abs=0.02 * seg)
+    assert width < 0.4 * (right - left)                   # not the whole segment, darkened
+
+
+def test_a_whole_segment_is_cropped_as_before(tmp_path):
+    from PIL import Image
+    from wukong_mission.gutter_task import crop_box
+    judge = _Judge()
+    _task(judge)._inspect_one('s1', _photo(tmp_path), _target(), POSE, 0.0)
+    (left, _, right, _), _ = crop_box(_target(), POSE)
+    with Image.open(judge.asked[-1]) as crop:
+        assert crop.size[0] == right - left
+
+
 def test_no_boundary_seen_keeps_only_the_claim(tmp_path):
     t = _target(home=(10.5, -4.0), claim=((10.5, -2.0), (10.5, 1.0)))
     v = _task(_Judge())._inspect_one('s1', _photo(tmp_path), t, POSE, 0.0)
