@@ -29,6 +29,21 @@ from typing import List, Optional
 DECISIONS = 'decisions.json'      # as wukong_mission.replay names it
 
 
+def depth_range_setting(run: str) -> str:
+    """
+    Return the depth range a run was recorded with, as WUKONG_DEPTH_RANGE text.
+
+    Read without the perception modules, which take the range as they load;
+    written so that it reads back the same float (repr; :g kept 6 digits, and
+    the record allows no difference). 不经过感知模块读取（它们在加载时读取量程）；
+    写成能读回同一个浮点数的形式（repr；:g 只保留 6 位，而记录不允许任何差别）。
+    """
+    mission = run if os.path.isfile(os.path.join(run, DECISIONS)) else os.path.join(run,
+                                                                                    'mission')
+    with open(os.path.join(mission, DECISIONS), encoding='utf-8') as f:
+        return repr(float(json.load(f)['depth_range']))
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('run', help='a run directory (with mission/decisions.json) or the mission '
@@ -37,12 +52,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('-v', '--verbose', action='store_true', help="print the task's log too")
     args = ap.parse_args(argv)
     # Depth is converted with the range the run had: set it before the
-    # perception modules load (read here without them). 用运行时的深度量程转换：
-    # 在加载感知模块之前设置（这里不经过它们读取）。
-    mission = args.run if os.path.isfile(os.path.join(args.run, DECISIONS)) \
-        else os.path.join(args.run, 'mission')
-    with open(os.path.join(mission, DECISIONS), encoding='utf-8') as f:
-        os.environ['WUKONG_DEPTH_RANGE'] = f'{float(json.load(f)["depth_range"]):g}'
+    # perception modules load. 用运行时的深度量程转换：在加载感知模块之前设置。
+    os.environ['WUKONG_DEPTH_RANGE'] = depth_range_setting(args.run)
     from wukong_mission.replay import replay
     log = print if args.verbose else (lambda m: None)
     with tempfile.TemporaryDirectory(prefix='decision_replay_') as out:

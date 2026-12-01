@@ -6,6 +6,7 @@ A flight recorded offline makes every decision again the same (sim/decision_repl
     python3 -m pytest sim/test_decision_replay.py      # with the workspace sourced, ~1 min
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -13,6 +14,18 @@ import sys
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+
+@pytest.mark.parametrize('recorded', [10.0, 18.5, 18.54321, 12.3456789012])
+def test_the_depth_range_is_set_as_recorded_to_the_last_digit(tmp_path, recorded):
+    # Codex's review of PR #1: ':g' kept six digits, and a record allows no
+    # difference. Codex 审查发现 ':g' 只保留 6 位，而记录不允许任何差别。
+    from decision_replay import depth_range_setting
+    (tmp_path / 'mission').mkdir()
+    (tmp_path / 'mission' / 'decisions.json').write_text(json.dumps({'depth_range': recorded}))
+    assert float(depth_range_setting(str(tmp_path))) == recorded
+    assert float(depth_range_setting(str(tmp_path / 'mission'))) == recorded
 
 
 def test_every_decision_of_a_recorded_flight_is_made_again_the_same(tmp_path):
