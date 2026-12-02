@@ -939,6 +939,53 @@ review, and items 12–16 were added)
      work on: a crown joined to the house (and to the neighbour); the house type judged
      from a photo with a neighbour this close; a 3 m margin for what is not the house; the
      report saying why a segment cannot be photographed.
+   - Done (2026-12-01): a crown is no part of the house. A building used to be any
+     connected region of cells over 2.5 m, bridging gaps of 0.5 m and unseen cells of 4 m,
+     and a crown is such a region. Now a building is made of roofs
+     (`heightmap.roof_cells`): surfaces within 0.2 m of a plane over 1 m windows, sloping
+     at most 1.5, with at least 0.4 m^2 left 0.4 m in from their edge (measured in Gazebo:
+     roofs slope 0.2 to 0.65 and lie within 0.1 m of the plane; conifers slope 2 to 7 and
+     lie 0.4 to 1.3 m off; a bare tree's branches make flat patches of 3 m^2 at most,
+     under 0.1 m^2 inset). Cells well seen but on no such surface are rough; a thick rough
+     region, with 0.6 m round it, is a crown and joins nothing. What stands against a roof
+     (within 0.6 m, at most 0.5 m above it) belongs to that roof but joins it to nothing
+     else, and a building must hold a roof. Unseen cells are crossed only up a roof's
+     slope, within 30 degrees: what is out of view on a deep roof is its ridge, and down
+     from an eave is the gap to the neighbour. Two details came from recorded flights. A
+     window mostly off a roof fits its few cells closely whatever the slope: at an eave
+     the gutter and the last of the roof looked level, so the way up was any way. A cell's
+     slope is therefore that of the window holding it with the most cells seen. And branch
+     tops by a gutter fit a plane with it as well as a roof does, so outside a roof's core
+     a cell is roof only on the core's plane carried out to it.
+     The baseline flight's scans now make a target of 19.2 x 13.0 m with its top at 7.8 m
+     (house, spruce and neighbour were one building 32.8 x 15.6 m with its top at 16.1 m).
+     Offline at 10 m, tree_corner surveys the house alone: 7 eaves, all its own, where it
+     photographed three of the neighbour's gutters before. It still misses 1.3 m of the
+     south gutter at the spruce, and 3.3 m of the west gutter beyond what the scene
+     expects skipped: every viewpoint of the west gutter is rejected. tree_front is as
+     before: its front stations are blocked by the tree and the pole, and dropped. The
+     six house scenes fly offline exactly as before at both depth ranges, and the recorded
+     row flights replay the same (101 of 103 decisions; two notes differ by 1 degree).
+     Over the 131 kept Gazebo runs the eaves after the survey are the same, but for
+     tree_corner's baseline with one false eave fewer. The outline on the way differs by
+     more than 0.5 m in 136 of 3731 partial maps: 41 are tree_corner's; the other 95, in
+     rows and two_storey, are all but one smaller for a while: a piece of roof seen apart
+     from the rest, across unseen cells that are not up a roof's slope, waits until more
+     of it is seen. No building is lost. A segmentation takes about 0.1 s (0.05 s before).
+     Gazebo at 10 m with Claude judging (`log/eval_m2/20261201-202024` and `-210917`,
+     KEEP): clean 10/10, row_end 11/11, basic 8/8, rotated 10/10; row_middle and
+     two_storey did not finish a flight in three tries each. Nine of fifteen flights that
+     evening were cut short by `lost vehicle state`, the simulation stalling (DEV_SETUP.md):
+     the truth-pose recorder, a separate process, stopped with it, and batches on
+     2026-11-28 lost three and two flights the same way. Replaying a whole flight's
+     decisions, the segmentation never kept another thread waiting more than 40 ms. Both
+     tree scenes were judged detached this time and now fail on what comes next.
+     tree_corner's high ring, planned round the 4 m of the house seen so far, went over
+     the neighbour's roof on the west side (the neighbour is as tall as the house) and
+     found no way on from there: four stations, no photo. tree_front's high ring ended
+     past the deciduous tree, with no way through space seen free to the low ring, a
+     viewpoint or home: twelve stations, no photo. Next: stations and paths that another
+     building or a tree blocks.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the

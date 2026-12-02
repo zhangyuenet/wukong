@@ -566,6 +566,14 @@ no messages, and the cause has not been found yet. Current handling:
 - The log line `no fresh vehicle state: status ... position ... old` records which messages
   stopped and for how long; if this happens again, use it to find the cause.
 
+What is known (2026-12-01): every run logs that line about once a minute, many of them on
+the wall clock's minute, with position 0.5 s and status up to 2 s old. The truth-pose
+recorder (`sim/truth_pose.py`), a separate process, stops for as long at the same
+moments: the whole simulation stalls, not the task. The stalls come and go in spells:
+on the evening of 2026-12-01 they ended 9 of 15 flights, on that of 2026-11-28 five of
+ten, and on most days none. A sample across one minute, with no simulation running,
+found no process inside the VM busy on the minute.
+
 **The disk filled up with PX4 logs**
 
 PX4 SITL's startup script sets `SDLOG_MODE=1` by default, which means logging from startup
