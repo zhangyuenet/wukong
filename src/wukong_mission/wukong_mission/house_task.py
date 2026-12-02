@@ -880,6 +880,36 @@ class HouseTask(GutterTask):
             s -= step
         return pts[:-1]
 
+    def _out_of_margin(self, cur: Tuple[float, float, float], planner: Planner
+                       ) -> List[Tuple[float, float, float]]:
+        """Return the way back along the trail to its first point clear of every margin."""
+        way = back_along(self.trail, cur, planner.segment_free)
+        for k, p in enumerate(way):
+            if not _in_margin(planner, p):
+                return [tuple(q) for q in way[:k + 1]]
+        return [tuple(q) for q in way]
+
+    def _plan_start(self, pose: Sequence[float], planner: Planner
+                    ) -> Tuple[float, float, float]:
+        """
+        Return where plans made at pose start: there, or where the way back out leaves the margin.
+
+        Within the margin of something seen only on arrival, the drone first
+        backs out along the trail (_run_queue); planned from inside the margin,
+        every way anywhere is refused. In Gazebo (tree_corner), halfway to a
+        station over the neighbour's eave, its roof was seen just beside and
+        below: that station was rightly skipped, and with it every other
+        station, every photo and the way home. 刚到达才看到、已在其余量以内时，飞机先
+        沿来路退出（_run_queue）；从余量以内规划，去哪里都会被拒绝。Gazebo 的 tree_corner
+        中，飞往邻居屋檐上方的站点途中，看到其屋面就在旁边稍下方：那个站点被合理地跳过，但随后
+        其余站点、所有照片和回家路线也都被拒绝。
+        """
+        here = tuple(round(float(v), 2) for v in pose[:3])
+        if not _in_margin(planner, here):
+            return here
+        way = self._out_of_margin(here, planner)
+        return tuple(way[-1]) if way else here
+
     def _back_out(self, cur: Tuple[float, float, float], planner: Planner
                   ) -> List[Tuple[float, float, float]]:
         """
@@ -889,11 +919,7 @@ class HouseTask(GutterTask):
         margin again. 沿来路退到第一个不在任何余量以内的点；来路截到那里，回家的路线
         不能再进入余量。
         """
-        way = back_along(self.trail, cur, planner.segment_free)
-        for k, p in enumerate(way):
-            if not _in_margin(planner, p):
-                way = way[:k + 1]
-                break
+        way = self._out_of_margin(cur, planner)
         if way:
             end = tuple(way[-1])
             last = max((i for i, q in enumerate(self.trail) if tuple(q) == end),
@@ -1681,7 +1707,7 @@ class HouseTask(GutterTask):
                       lim.max_altitude)
         limits = self._survey_limits(hm)
         planner = Planner(limits, home=self.start)
-        here = (pose[0], pose[1], pose[2])
+        here = self._plan_start(pose, planner)
         a0 = self._angle(here)
         # The very first station may be straight ahead; later ones must move on.
         # Counted in stations, not degrees: the first station can sit at 0 deg.
@@ -1714,12 +1740,12 @@ class HouseTask(GutterTask):
                 # there. 先从屋顶上方看过去，再从那里重新选站点。
                 self._roof_looks.append(look[0])
                 k = len(self._roof_looks)
-                step = self._to_station(pose, planner, limits, look[0], look[1], 0.0, a0,
+                step = self._to_station(pose, here, planner, limits, look[0], look[1], 0.0, a0,
                                         f'{ROOF_LOOK} {k}',
                                         f'looking across the roof before going over it ({k})')
                 if step is not None:
                     return step
-            step = self._to_station(pose, planner, limits, goal, face, d, a0, None, None)
+            step = self._to_station(pose, here, planner, limits, goal, face, d, a0, None, None)
             if step is not None:
                 return step
         # This ring is done (or nothing more is reachable). 这一圈完成。
@@ -1731,7 +1757,8 @@ class HouseTask(GutterTask):
                  + (f', {len(self._roof_looks)} roof look(s)' if self._roof_looks else ''))
         return self._after_survey(pose)
 
-    def _to_station(self, pose, planner: Planner, limits: Limits, goal: Sequence[float],
+    def _to_station(self, pose, here: Tuple[float, float, float], planner: Planner,
+                    limits: Limits, goal: Sequence[float],
                     face: Sequence[float], d: float, a0: float, label: Optional[str],
                     note: Optional[str]):
         """
@@ -1740,8 +1767,7 @@ class HouseTask(GutterTask):
         label and note None: the next station of the ring. 去 d 弧度以外的站点扫描，再
         决定；没有路线时返回 None。label、note 为 None 时是这一圈的下一个站点。
         """
-        here = tuple(pose[:3])
-        route = planner.path(here, goal)
+        route = planner.path(here, goal)               # here: _plan_start
         if route is None:
             return None
         # Bring a checked way home from the new station: it replaces the
@@ -1763,7 +1789,9 @@ class HouseTask(GutterTask):
             self._queue = [Stop(goal, face, (Scan(label), Decide(SURVEY_STEP)), label)]
             self._queue_kind = 'station'
             return self._run_queue(pose, limits, note)
-        skills = [GoTo(*p) for p in route[:-1]]
+        cur = tuple(round(float(v), 2) for v in pose[:3])
+        skills = [GoTo(*p) for p in self._back_out(cur, planner)] if here != cur else []
+        skills += [GoTo(*p) for p in route[:-1]]
         skills += [GoTo(*goal, look_at=face), Scan(label), Decide(SURVEY_STEP)]
         skills += [GoTo(*p) for p in home] + [ReturnHome()]
         self.decide_note = note
@@ -1922,9 +1950,14 @@ class HouseTask(GutterTask):
             # _unit_eaves has done the ends: past a party wall is the neighbour's.
             # 两端已由 _unit_eaves 处理：共用墙另一侧是邻居家。
             cfg = dataclasses.replace(cfg, end_margin=0.0, wall_margin=0.0)
-        skills, targets, skipped = plan_inspection(chosen, [hf], tuple(pose[:3]), self.start,
-                                                   limits, cfg)
+        planner = Planner(limits, home=self.start)
+        here, cur = self._plan_start(pose, planner), tuple(round(float(v), 2) for v in pose[:3])
+        skills, targets, skipped = plan_inspection(chosen, [hf], here, self.start, limits, cfg)
         skills.append(ReturnHome())          # ends at home already: replaces the rest
+        if here != cur and not self.survey.seen_free_only:
+            # Out of the margin first; seen_free_only, _run_queue does so.
+            # 先退出余量；只飞已确认空间时由 _run_queue 退出。
+            skills = [GoTo(*p) for p in self._back_out(cur, planner)] + skills
         if unit_rect is not None:
             self._mark_home(targets, walls)
         self.targets, self.skipped = targets, skipped

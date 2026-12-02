@@ -457,6 +457,17 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   detached and still took no photo: their rings ran into the neighbour's roof
   (tree_corner) and past the deciduous tree (tree_front), and found no way on through
   space seen free. Next: stations and paths that another building or a tree blocks.
+- Plans start outside the margin (2026-12-01): both tree flights had stopped because,
+  once something was seen within 2 m of where the drone hovered, the next station and
+  the photos were planned from there, and the planner refuses every way that starts
+  inside a margin; now they start where the way back out leaves it. In Gazebo
+  (`log/eval_m2/20261201-231247`) both tree scenes fly through: tree_corner 23 of 25
+  right, the corner behind the trees missed; tree_front 23 of 28, and its way home, a
+  level leg straight to above the takeoff point, crossed the bare tree's crown 1.5 m
+  from a branch, its twigs too thin for the depth camera. row_middle 7/7, two_storey
+  28/28 (`20261202-000122`). Next, in the
+  user's order: eaves behind a crown against the wall, a viewpoint for the west
+  gutter's south end, the 3 m margin for trees and never under a crown.
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,
   visual localization, wind and sensor noise.
 

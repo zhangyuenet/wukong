@@ -986,6 +986,38 @@ review, and items 12–16 were added)
      past the deciduous tree, with no way through space seen free to the low ring, a
      viewpoint or home: twelve stations, no photo. Next: stations and paths that another
      building or a tree blocks.
+   - Done (2026-12-01): plans start outside the margin. Both tree flights above stopped
+     for one cause, found by replaying them. A scan showed something within the 2 m
+     margin of where the drone hovered (tree_corner: halfway to a station over the
+     neighbour's eave, its roof just beside and below; tree_front: the deciduous tree's
+     branches by high ring station 12). The
+     queued way on backs out along the trail first, as it should; but the next station,
+     and the photos, were planned from where the drone hovered, and the planner refuses
+     every way that starts inside a margin. So one thing seen late made every station,
+     every viewpoint and the way home unreachable. Now every plan made in that decision
+     starts where the way back out leaves the margin (`HouseTask._plan_start`), and the
+     flight backs out first. Replayed, both flights go on (to high ring station 5, to low
+     ring station 13); the other 19 recorded flights, the whole manual tree_corner flight
+     among them, replay the same; offline, the twelve house runs and both tree scenes fly
+     exactly as before. Gazebo at 10 m with Claude judging (`log/eval_m2/20261201-231247`,
+     KEEP): row_middle 7/7; tree_corner skipped two stations over the neighbour and went
+     on, 26 stations and 22 photos, 23 of 25 right, nothing of the neighbour's, never
+     within 3 m of a branch; it misses the south eave's west end behind the conifer and
+     the west gutter's south end (no viewpoint found), and the report does not say why
+     the middle of the west gutter was not inspected (UNEXPLAINED). tree_front: 23
+     stations and 21 photos, 23 of 28 right, the east half of the south gutter without a
+     viewpoint; and on the way home a level leg straight to above the takeoff point
+     crossed the bare deciduous tree's crown, 1.5 m from a branch (TOO CLOSE, UNDER A
+     CROWN): its twigs are too thin for the depth camera, the rays between them counted
+     the space free. That flight makes the same decisions without this change: the
+     danger was there, behind the stop. two_storey 25/25, with 3.3 m of the east gutter
+     missed where it meets the garage: the same decisions without this change, the same
+     eaves with the segmentation before the crown change; the eave line was fitted 0.9 m
+     askew there this time. Flown again, two_storey 28/28 (`20261202-000122`, KEEP). With
+     row_middle 7/7 above, the two house scenes the crown change still owed have passed in
+     Gazebo. Next, by the user's order: eaves behind a crown against the
+     wall; a viewpoint for the west gutter's south end; the 3 m margin for trees and
+     never under a crown, which the bare tree now shows is a safety matter.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the
