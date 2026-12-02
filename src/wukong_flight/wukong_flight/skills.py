@@ -112,6 +112,7 @@ class Box:
     east_max: float
     top: float
     name: str = ''
+    margin: Optional[float] = None   # m, its own margin; None: Limits.margin
 
     def inflated(self, margin: float) -> 'Box':
         return Box(self.north_min - margin, self.north_max + margin,
@@ -146,6 +147,7 @@ class RotatedBox:
     bearing_deg: float
     top: float
     name: str = ''
+    margin: Optional[float] = None   # m, its own margin; None: Limits.margin
 
     def inflated(self, margin: float) -> 'RotatedBox':
         return RotatedBox(self.center, self.length + 2 * margin, self.width + 2 * margin,
@@ -180,6 +182,7 @@ class Cylinder:
     radius: float
     top: float
     name: str = ''
+    margin: Optional[float] = None   # m, its own margin; None: Limits.margin
 
     def inflated(self, margin: float) -> 'Cylinder':
         return Cylinder(self.center, self.radius + margin, self.top + margin, self.name)
@@ -208,11 +211,13 @@ class HeightField:
     """
 
     def __init__(self, origin: Tuple[float, float], res: float,
-                 cells: Dict[Tuple[int, int], float], name: str = 'surroundings') -> None:
+                 cells: Dict[Tuple[int, int], float], name: str = 'surroundings',
+                 margin: Optional[float] = None) -> None:
         self.origin = (float(origin[0]), float(origin[1]))
         self.res = float(res)
         self.cells = dict(cells)
         self.name = name
+        self.margin = margin            # m, its own margin; None: Limits.margin
         self._inflated: Dict[float, 'HeightField'] = {}
 
     @property
@@ -286,8 +291,17 @@ class Limits:
     max_hover: float = 60.0          # s, per Hover skill
     max_skills: int = 40
     no_fly: Tuple[NoFly, ...] = ()
-    margin: float = 2.0              # m, kept from every no-fly box
+    margin: float = 2.0              # m, kept from every no-fly zone without its own
+    # m, kept from what is seen and not taken for a building: a tree, a pole, what
+    # cannot be told (docs/OBSTACLE_AVOIDANCE.md, section 7, decision 2: provisional).
+    # Perception gives such zones this margin of their own.
+    tree_margin: float = 3.0
     sample_step: float = 0.25        # m, resolution of the path check
+
+
+def margin_of(zone: NoFly, limits: Limits) -> float:
+    """Return the margin kept from zone: its own if it has one, else the limits' margin."""
+    return limits.margin if zone.margin is None else zone.margin
 
 
 @dataclass
@@ -352,14 +366,15 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
         err('the first skill must be takeoff')
     if not isinstance(plan[-1], TERMINAL):
         err('the last skill must be land or return_home')
-    boxes = [b.inflated(limits.margin) for b in limits.no_fly]
+    margins = [margin_of(z, limits) for z in limits.no_fly]
+    boxes = [b.inflated(m) for b, m in zip(limits.no_fly, margins)]
     bands: Dict[int, list] = {}
     deepest: Dict[int, float] = {}
 
     def band(z: int, p) -> int:
         """Return which band of zone z's margin p is in: 0 in the zone itself."""
         if z not in bands:
-            bands[z] = [limits.no_fly[z].inflated(limits.margin * k / MARGIN_BANDS)
+            bands[z] = [limits.no_fly[z].inflated(margins[z] * k / MARGIN_BANDS)
                         for k in range(MARGIN_BANDS)]
         return next((k for k, b in enumerate(bands[z]) if b.contains(*p)), MARGIN_BANDS)
 
@@ -387,9 +402,9 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
             if isinstance(skill, (TakePhoto, Scan, Decide)) and not skill.label.strip():
                 err(f'{where}: label is empty')
             if isinstance(skill, (Hover, TakePhoto, Scan, Decide)):
-                for box in boxes:
+                for box, m in zip(boxes, margins):
                     if box.contains(*pos):
-                        err(f'{where}: within {limits.margin} m of no-fly box '
+                        err(f'{where}: within {m} m of no-fly box '
                             f'{box.name or "?"}: move out of it first')
 
         if nxt != pos:
@@ -401,10 +416,10 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                 err(f'{where}: {away:.1f} m from home, the limit is {limits.max_distance} m')
             for z, box in enumerate(boxes):
                 path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
-                name = box.name or '?'
+                name, m = box.name or '?', margins[z]
                 if not box.contains(*pos):
                     if _segment_hits(pos, nxt, box, limits.sample_step):
-                        err(f'{path} comes within {limits.margin} m of no-fly box {name}')
+                        err(f'{path} comes within {m} m of no-fly box {name}')
                     continue
                 k = band(z, pos)
                 if k > 0:
@@ -417,13 +432,12 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                 # 起点可能在本体内（从外面进入的一段都不通过）。
                 body = bands[z][0]
                 if z not in deepest:
-                    d = body.depth(*pos, limits.margin)
+                    d = body.depth(*pos, m)
                     deepest[z] = d + DEPTH_TOLERANCE
-                    if d >= limits.margin:
-                        err(f'{where}: starts {limits.margin} m or more inside no-fly box '
+                    if d >= m:
+                        err(f'{where}: starts {m} m or more inside no-fly box '
                             f'{name}: no way out of it can be checked')
-                if _segment_deeper(pos, nxt, body, deepest[z], limits.margin,
-                                   limits.sample_step):
+                if _segment_deeper(pos, nxt, body, deepest[z], m, limits.sample_step):
                     err(f'{path} goes deeper into no-fly box {name} than the plan starts')
         pos = nxt
     # The final descent (land or return_home) goes straight down.

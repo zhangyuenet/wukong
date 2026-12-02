@@ -398,7 +398,7 @@ not collide, does not enter the margin of any obstacle, and photographs every gu
 it is expected to be able to photograph (passing by refusing to enter everywhere does not
 count; see [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5).
 
-**Status (2026-12-01)**: in progress, sensor class A only. The details and measurements
+**Status (2026-12-02)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
 - Done:
   - finding the house beyond the depth range;
@@ -469,6 +469,17 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   crown. row_middle 7/7, two_storey 28/28 (`20261202-000122`). Next, in the
   user's order: eaves behind a crown against the wall, a viewpoint for the west
   gutter's south end, the 3 m margin for trees and never under a crown.
+- 3 m from trees, never under a crown (2026-12-02, moved ahead for safety): the photo
+  route is planned against every scan (it had left out those after takeoff and on the
+  way, which saw most of the bare tree); what is not a building, told by its roofs,
+  keeps 3 m, and a crown is filled to its outline and top; a way home along a trail
+  leg that something seen later puts within its margin goes round it. In Gazebo
+  (`log/eval_m2/20261202-120732`) tree_front flew through, for the first time never
+  within 3 m of a branch or the pole nor under the crown, but every ring station in
+  front of the house was refused and 10.5 m of the south gutter was not found;
+  tree_corner 23 of 27, never within 3 m. Next: survey stations in front of a tree,
+  then eaves behind a crown against the wall, a viewpoint for the west gutter's south
+  end.
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,
   visual localization, wind and sensor noise.
 

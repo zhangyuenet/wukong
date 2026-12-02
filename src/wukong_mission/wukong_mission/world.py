@@ -158,6 +158,7 @@ def load_world(path: str) -> WorldMap:
         max_altitude=float(lim.get('max_altitude', Limits.max_altitude)),
         max_distance=float(lim.get('max_distance', Limits.max_distance)),
         margin=float(lim.get('margin', Limits.margin)),
+        tree_margin=float(lim.get('tree_margin', Limits.tree_margin)),
         no_fly=tuple(h.box() for h in houses) + tuple(r.zone() for r in rough))
     cam = data.get('camera', {})
     return WorldMap(name=str(data.get('name', 'map')), houses=tuple(houses), limits=limits,

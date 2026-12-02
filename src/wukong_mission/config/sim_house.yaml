@@ -34,6 +34,7 @@ limits:
   max_altitude: 15.0
   max_distance: 40.0     # from the takeoff point
   margin: 2.0            # kept from every house, on top of its overhang
+  tree_margin: 3.0       # kept from what is seen and not a building: trees, poles
 
 camera:
   # PX4 x500_mono_cam: fixed, facing forward, level.
