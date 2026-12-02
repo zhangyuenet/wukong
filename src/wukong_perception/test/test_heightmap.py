@@ -405,3 +405,21 @@ def test_a_crown_is_filled_out_but_a_fence_round_a_garden_is_not():
     assert np.isnan(out[hm.cell(12.0 - 3.0, 12.0 - 3.0)])            # outside its outline
     assert np.isnan(out[hm.cell(4.0, 4.0)])                          # the garden
     assert out[hm.cell(1.0, 4.0)] == pytest.approx(1.8)              # the fence as seen
+
+
+def test_filling_a_crown_never_lowers_what_was_seen():
+    """A 3 m bush under a tall crown, apart from the branches seen: crown up to the top."""
+    from wukong_perception.heightmap import crowns, HeightMap
+    top = np.full((120, 120), np.nan)
+    hm = HeightMap((0.0, 0.0), 0.2, top)
+    # Branches 4 to 7 m out from (12, 12), 9 to 10 m up, seen round 220 degrees.
+    for deg in range(0, 222, 2):
+        for r in np.arange(4.0, 7.0, 0.2):
+            a = math.radians(deg)
+            top[hm.cell(12.0 + r * math.cos(a), 12.0 + r * math.sin(a))] = 12.0 - 0.4 * r
+    crown = np.nanmax(top)
+    for dn in (-0.2, 0.0, 0.2):
+        for de in (-0.2, 0.0, 0.2):
+            top[hm.cell(12.0 + dn, 12.0 + de)] = 3.0       # 4 m from the branches seen
+    out = crowns(hm, np.isfinite(top))
+    assert out[hm.cell(12.0, 12.0)] == crown

@@ -181,7 +181,7 @@ def crowns(hm: HeightMap, mask: np.ndarray, min_top: float = 2.5,
     """
     Return the heights of mask's cells with every crown filled in; nan elsewhere.
 
-    A crown is a group of mask's cells (pieces within `join` m of each other)
+    A crown is a group of mask's cells (pieces up to twice `join` m apart)
     reaching min_top or higher, something one could fly under. It is filled out
     to its convex outline, up to its top, as an upright cylinder would be: under
     a crown is crown (docs/OBSTACLE_AVOIDANCE.md, L1). A bare crown is seen as a
@@ -199,7 +199,9 @@ def crowns(hm: HeightMap, mask: np.ndarray, min_top: float = 2.5,
         t = float(np.nanmax(hm.top[cells]))
         if t < min_top:
             continue
-        top[_inside_hull(np.argwhere(cells), top.shape)] = t
+        # Never lower: another group's taller cells may lie in this outline.
+        inside = _inside_hull(np.argwhere(cells), top.shape)
+        top[inside] = np.fmax(top[inside], t)
     return top
 
 
