@@ -70,6 +70,12 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
 - README.md is bilingual (English and Chinese). Chinese elsewhere is optional: existing
   Chinese lines may stay, and new ones need not be added. No information may exist only
   in Chinese.
+- README.md shows what Wukong can do now, under "See what it can do today": the hardest
+  scene it takes on, the commands to run it, what to watch for, and how it went when last
+  flown, failures included. A change that lets it take on a harder scene, or that changes
+  how the shown scene goes, updates that section in the same pull request. Installing
+  and the first run that checks the setup belong in docs/GETTING_STARTED.md, not in the
+  README.
 - Comments say "why", especially traps already fallen into and safety trade-offs; for
   example, why `mission.py` brakes before landing.
 

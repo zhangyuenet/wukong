@@ -165,7 +165,7 @@ current position as the takeoff point.
 ## 7. Completing a task from one sentence (M1, historical entry point)
 
 This section records the M1 fixed-house demo. For a first flight, use the
-[current `basic` scenario procedure](GETTING_STARTED.md#english) instead.
+[current `basic` scenario procedure](GETTING_STARTED.md#check-the-setup-with-a-first-run) instead.
 
 `run_task` in the `wukong_mission` package hands a sentence to Claude to plan as a
 sequence of skills, and after the flight it collects the photo verdicts into a summary.

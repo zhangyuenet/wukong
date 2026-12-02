@@ -31,12 +31,32 @@ If the OpenGL check fails in an SSH session, check it from the Ubuntu desktop
 for GUI use. Headless mode still needs a working renderer for the simulated
 cameras.
 
-For a first flight, follow the [README simulation steps](../README.md#run-your-first-simulation).
-Set `HEADLESS=1` alongside `SCENARIO=basic` if you only need reports and
-images. Keep the simulator running until the mission has landed and printed
-the report path, then stop it with Ctrl+C in Terminal 1. If cancelling an active
-mission, press Ctrl+C once in Terminal 2 and wait for landing before stopping
-the simulator.
+### Check the setup with a first run
+
+This run only checks that the simulator and the mission start and that the
+configuration is right; it needs no Claude API key. From the repository root,
+open two terminals.
+
+**Terminal 1 · Start PX4, Gazebo and the ROS 2 bridge**
+
+```bash
+SCENARIO=basic ./scripts/sim.sh
+```
+
+**Terminal 2 · Run a mission after Terminal 1 prints `PX4 logger restarted`**
+
+```bash
+source scripts/env.sh
+ros2 run wukong_mission run_task --offline --scenario basic "Check all the gutters"
+```
+
+After landing, open the `report.md` path printed by the task. Offline mode
+uses a scripted request and simulation truth for house classification, and
+leaves photo verdicts unjudged. Set `HEADLESS=1` alongside `SCENARIO=basic` if
+you only need reports and images. Keep the simulator running until the mission
+has landed and printed the report path, then stop it with Ctrl+C in Terminal 1.
+If cancelling an active mission, press Ctrl+C once in Terminal 2 and wait for
+landing before stopping the simulator.
 
 ### Try the full inspection and score it
 
@@ -63,15 +83,16 @@ scenario truth. The offline smoke test intentionally leaves images unjudged,
 so its report should not be used as a scored inspection result.
 
 With any manually started simulator stopped, run an automated cloud-backed
-regression with `./scripts/eval_m2.sh basic`. Omit `basic` to run all six
+regression with `./scripts/eval_m2.sh basic`. Omit `basic` to run all eight
 scenarios. The script starts a fresh simulation for each scenario and writes
 the report, scores and logs under `log/eval_m2/<timestamp>/<scenario>/`.
 Use `two_storey` for a detached house with garage and porch roofs,
-`row_middle` for a middle unit, and `row_end` for an end unit.
+`row_middle` for a middle unit, `row_end` for an end unit, and `tree_corner`
+and `tree_front` for trees against the house.
 
 ### Project status
 
-Snapshot of 2026-11-30, with 10 m as the default depth cutoff. The detailed history is in the [roadmap](PLAN.md) and
+Snapshot of 2026-12-01, with 10 m as the default depth cutoff. The detailed history is in the [roadmap](PLAN.md) and
 [obstacle-avoidance notes](OBSTACLE_AVOIDANCE.md).
 
 | Stage | What the evidence shows |
@@ -79,7 +100,7 @@ Snapshot of 2026-11-30, with 10 m as the default depth cutoff. The detailed hist
 | M0–M2 | PX4, Gazebo and ROS 2 integration, a plain-language inspection loop, and multi-segment gutter reports demonstrated in simulation. |
 | M3 at the earlier 18.5 m cutoff | Six scenes passed in the retained Gazebo batch `20261130-191016`, as in `20261128-155419` and `20261128-163629`. Individual attempts have failed on a simulator startup, a garage-corner viewpoint and townhouse boundary errors. |
 | M4 at 10 m, the default | Every scene has passed in Gazebo: five in `20261130-175102`, `two_storey` twice in `20261130-184737` and `20261130-185856`. Townhouse rows are not yet reliable: each passed 4 of its last 6 runs; both passed in `20261201-093232` and `20261201-121700`. Those failures have been fixed since, but for one simulator flake: the way home (`20261130-202300`), an end unit judged a middle unit from the photo (`20261130-230746`), and a close-up judged on the neighbour's debris (`20261201-114002`). row_middle also skipped its far low ring for the slopes once in 8 runs (`20261130-202300`), still open. The offline raycast checker passes all six; it uses an idealized vehicle, synthetic depth and scenario truth in place of the cloud house classifier. |
-| M4 tree scenes | `tree_corner` (a spruce twice the ridge's height in front of a 3.5 m gap to the neighbour, a narrow conifer against the wall) and `tree_front` (a bare deciduous tree 9 m in front, a street light 12 m in front), added on 2026-12-01 with checks for keeping 3 m from every branch and for reporting what cannot be photographed. Neither passes yet: the baseline in `20261201-142710` took no photo in either. |
+| M4 tree scenes | `tree_corner` (a spruce twice the ridge's height in front of a 3.5 m gap to the neighbour, a narrow conifer against the wall) and `tree_front` (a bare deciduous tree 9 m in front, a street light 12 m in front), added on 2026-12-01 with checks for keeping 3 m from every branch and for reporting what cannot be photographed. The baseline in `20261201-142710` took no photo in either. Since a tree's crown is no longer taken for part of the house, tree_corner has been flown through once by hand (`log/missions/20261201-221658`: 22 sections photographed, 23 of 25 right, the corner behind the trees missed), but in `20261201-202024` it stopped after four stations beside the neighbour, and tree_front stopped past the deciduous tree in `20261201-210917`. Neither passes reliably yet. |
 | Remaining work | Validate real-time stopping and degraded-mode behavior, localization and longer inspection routes, plus real sensor performance. General exterior inspection and physical flight trials are later milestones. |
 
 **Townhouse geometry and unit selection.** A short depth range can hide the
@@ -170,10 +191,28 @@ source scripts/env.sh
 若通过 SSH 运行时 OpenGL 检查失败，使用图形界面前请在 Ubuntu 桌面终端复查。
 无界面模式下，仿真相机仍需要可用的渲染环境。
 
-按 [README 的步骤](../README.md#第一次运行仿真)试飞。只需要报告和照片时，可在
-启动命令中同时设置 `HEADLESS=1` 和 `SCENARIO=basic`。等任务降落并打印报告路径
-后，在终端 1 按 Ctrl+C 停止仿真。若要取消飞行中的任务，先在终端 2 按一次 Ctrl+C，
-等飞机降落再停止仿真。
+### 第一次运行：检查环境
+
+这次运行只用来确认仿真和任务程序都能启动、配置无误，不需要 Claude API 密钥。在仓库
+根目录打开两个终端。
+
+**终端 1 · 启动 PX4、Gazebo 和 ROS 2 桥接**
+
+```bash
+SCENARIO=basic ./scripts/sim.sh
+```
+
+**终端 2 · 终端 1 出现 `PX4 logger restarted` 后运行任务**
+
+```bash
+source scripts/env.sh
+ros2 run wukong_mission run_task --offline --scenario basic "检查这栋房子的所有水槽"
+```
+
+降落后打开任务打印的 `report.md` 路径。离线模式的任务请求由本地脚本生成，房屋类型
+使用仿真真值，照片保留为未判断。只需要报告和照片时，可在启动命令中同时设置
+`HEADLESS=1` 和 `SCENARIO=basic`。等任务降落并打印报告路径后，在终端 1 按 Ctrl+C
+停止仿真。若要取消飞行中的任务，先在终端 2 按一次 Ctrl+C，等飞机降落再停止仿真。
 
 ### 跑完整巡检并评分
 
@@ -197,14 +236,14 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 和仿真真值比较。离线试飞会保留照片为未判断，因此不适合用来验证水槽判断得分。
 
 停止手动启动的仿真后，可运行 `./scripts/eval_m2.sh basic` 自动执行联网回归；
-省略 `basic` 会运行全部六个场景。脚本为每个场景重新启动一次仿真，报告、得分和
+省略 `basic` 会运行全部八个场景。脚本为每个场景重新启动一次仿真，报告、得分和
 日志位于 `log/eval_m2/<时间>/<场景>/`。
 `two_storey` 是带车库和门廊屋顶的独立屋，`row_middle` 和 `row_end` 分别检查
-联排的中间户和端户。
+联排的中间户和端户，`tree_corner` 和 `tree_front` 是树木贴近房屋的场景。
 
 ### 项目进度
 
-以下为 2026-11-30 的进度，默认深度截断值为 10 米。详细记录见[路线图](PLAN.md)与
+以下为 2026-12-01 的进度，默认深度截断值为 10 米。详细记录见[路线图](PLAN.md)与
 [避障设计](OBSTACLE_AVOIDANCE.md)。
 
 | 阶段 | 现有验证结果 |
@@ -212,7 +251,7 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 | M0–M2 | 仿真中已验证 PX4、Gazebo 和 ROS 2 连通，用户可以从一句话开始巡检并获得逐段报告。 |
 | M3 与之前的 18.5 米截断 | 保留的 Gazebo 结果 `20261130-191016` 六个场景通过，与 `20261128-155419`、`20261128-163629` 一致。单次运行出现过仿真启动失败、车库转角视点失败和联排户界误判。 |
 | M4 的 10 米（默认） | 每个场景都在 Gazebo 中通过过：五个在 `20261130-175102`，`two_storey` 在 `20261130-184737` 和 `20261130-185856` 各通过一次。联排还不稳定：最近 6 次中各通过 4 次，`20261201-093232` 和 `20261201-121700` 中两个都通过。这些失败除一次仿真偶发故障外都已修复：回家路线（`20261130-202300`）、照片把端户判成中间户（`20261130-230746`）、近照按邻居家的杂物做了判断（`20261201-114002`）。row_middle 另有 8 次中 1 次因坡度跳过远侧低圈（`20261130-202300`），仍未解决。离线射线检查六个场景全部通过；它使用理想化飞机、合成深度，并用场景真值代替云端房屋分类器。 |
-| M4 树木场景 | `tree_corner`（一棵约两倍屋脊高的云杉立在与邻居相隔 3.5 米的缝前，一棵窄柏贴墙）和 `tree_front`（前方 9 米一棵落叶树，12 米一根路灯杆），2026-12-01 新增，同时加了"离每根枝条至少 3 米"和"拍不到的段要在报告中说明"的检查。两个都还不能通过：`20261201-142710` 的基线中都一张照片没拍。 |
+| M4 树木场景 | `tree_corner`（一棵约两倍屋脊高的云杉立在与邻居相隔 3.5 米的缝前，一棵窄柏贴墙）和 `tree_front`（前方 9 米一棵落叶树，12 米一根路灯杆），2026-12-01 新增，同时加了"离每根枝条至少 3 米"和"拍不到的段要在报告中说明"的检查。`20261201-142710` 的基线中都一张照片没拍。树冠不再被当作房子的一部分之后，tree_corner 手动完整飞过一次（`log/missions/20261201-221658`：拍了 22 段，25 段中判对 23 段，树后的角漏掉了），但在 `20261201-202024` 中它在邻居旁飞了四个站点就停下；tree_front 在 `20261201-210917` 中停在落叶树后面。两个都还不能稳定通过。 |
 | 后续工作 | 验证实时刹停、故障降级、定位、较长巡检航线和真实传感器表现。通用外立面巡检与真机飞行属于后续阶段。 |
 
 **联排几何与户界。** 短量程下，从两侧都可能看不到屋脊。现在测绘把只隔着未观测格子、
