@@ -732,6 +732,26 @@ def test_a_station_in_a_tree_s_margin_moves_aside_and_keeps_clear_of_it(monkeypa
     assert t._queue[0].face[0] == pytest.approx(15.0)             # faces the front wall
 
 
+def test_a_station_moved_aside_stays_within_a_townhouse_window():
+    """At a party wall the ring stops; a station moved from there does not go on past it."""
+    from wukong_mission.house_task import SEEN_OTHER
+    t = _row_task(Rectangle((16.0, 0.0), 32.5, 10.0, 90.0), ((16.0, -3.25), (16.0, 3.25)))
+    w = t.rect
+    assert t._ring_end_offsets(7.0) == (0.0, 0.0)               # a middle unit's window
+    at = w.to_ne(w.length / 2, -w.width / 2 - 7.0)               # the ring's corner there
+    c = w.to_ne(w.length / 2 - 2.0, -w.width / 2 - 7.0)          # a tree beside it
+    cells = {(int(np.floor(n / 0.5)), int(np.floor(e / 0.5))): 10.0
+             for n in np.arange(c[0] - 1.0, c[0] + 1.0, 0.25)
+             for e in np.arange(c[1] - 1.0, c[1] + 1.0, 0.25)
+             if math.hypot(n - c[0], e - c[1]) <= 1.0}
+    limits = dataclasses.replace(world().limits, no_fly=(
+        HeightField((0.0, 0.0), 0.5, cells, SEEN_OTHER, margin=3.0),))
+    planner = Planner(limits, home=t.start)
+    assert not planner.free((*at, 4.5))
+    moved = t._station_near(t._wider(planner), at, 4.5, 7.0)
+    assert moved is None or abs(w.to_uv(moved[0])[0]) <= w.length / 2 + 1e-6
+
+
 def test_class_a_cuts_the_corners_of_the_way_home_where_it_may_fly_straight():
     """Seen free, not too steep and clear: straight home; a house in the way keeps the corner."""
     t = _class_a(_look_around((0.0, 0.0, 7.5)))

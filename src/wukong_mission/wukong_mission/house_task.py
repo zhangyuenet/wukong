@@ -1863,14 +1863,17 @@ class HouseTask(GutterTask):
         Return the free spot nearest a station in a no-fly zone, and the point to face.
 
         Within station_shift of it, no further out than the ring and at most
-        station_inward nearer the outline, never over the building; it faces the
-        nearest point of the outline, as a ring station does. Free on planner,
+        station_inward nearer the outline, never over the building, and not past
+        the ring's ends (a townhouse window's stop at its party walls,
+        _ring_end_offsets); it faces the nearest point of the outline, as a ring
+        station does. Free on planner,
         which keeps station_clear more from what is not a building (_wider).
         None if there is no such spot.
         """
         s, r, full = self.survey, self.rect, self.full_rect
         keep_off = self.world.limits.margin + 1.0
         u0, v0 = r.to_uv(at)
+        lo, hi = self._ring_end_offsets(offset)
         k = int(s.station_shift / step)
         best = None
         for i in range(-k, k + 1):
@@ -1879,6 +1882,8 @@ class HouseTask(GutterTask):
                 if d > s.station_shift or (best is not None and d >= best[0]):
                     continue
                 u, v = u0 + i * step, v0 + j * step
+                if not -r.length / 2 - lo - 1e-6 <= u <= r.length / 2 + hi + 1e-6:
+                    continue
                 out = max(abs(u) - r.length / 2, abs(v) - r.width / 2)
                 if not offset - s.station_inward - 1e-6 <= out <= offset + 1e-6:
                     continue
