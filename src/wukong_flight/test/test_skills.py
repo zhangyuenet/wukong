@@ -180,3 +180,20 @@ def test_how_deep_a_point_is_in_each_kind_of_zone():
     assert hf.depth(2.0, 0.1, 5.0, 2.0) == pytest.approx(0.1)          # 0.1 m from its west side
     assert hf.depth(4.8, 0.25, 5.0, 2.0) == pytest.approx(0.2)         # 0.2 m from its north end
     assert hf.depth(2.0, 0.25, 5.9, 2.0) == pytest.approx(0.1)         # 0.1 m under the top
+
+
+def test_a_zone_may_keep_a_margin_of_its_own():
+    """A tree keeps 3 m, the house the limits' 2 m: 2.5 m from each, only the house passes."""
+    from wukong_flight.skills import Cylinder, margin_of
+    tree = Cylinder((0.0, 10.0), 1.0, 8.0, 'tree', margin=3.0)
+    lim = Limits(no_fly=(HOUSE, tree))
+    assert margin_of(HOUSE, lim) == 2.0 and margin_of(tree, lim) == 3.0
+    assert check_plan([Takeoff(5), GoTo(8.5, 0, 5), ReturnHome()], lim).ok
+    errors = check_plan([Takeoff(5), GoTo(0, 6.5, 5), ReturnHome()], lim).errors
+    assert any('within 3.0 m of no-fly box tree' in e for e in errors)
+    # Within its margin, a plan must get out of the tree's 3 m too.
+    here = (0.0, 7.0, 5.0)
+    assert check_plan([GoTo(0.0, 5.5, 5.0), Scan('x'), ReturnHome()], lim, initial=here).ok
+    errors = check_plan([GoTo(0.0, 6.5, 5.0), Scan('x'), ReturnHome()], lim,
+                        initial=here).errors
+    assert any('within 3.0 m of no-fly box tree: move out of it first' in e for e in errors)

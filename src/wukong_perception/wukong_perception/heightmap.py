@@ -176,6 +176,63 @@ def buildings(hm: HeightMap, takeoff: Tuple[float, float], min_height: float = 1
     return out
 
 
+def crowns(hm: HeightMap, mask: np.ndarray, min_top: float = 2.5,
+           join: float = 1.0) -> np.ndarray:
+    """
+    Return the heights of mask's cells with every crown filled in; nan elsewhere.
+
+    A crown is a group of mask's cells (pieces within `join` m of each other)
+    reaching min_top or higher, something one could fly under. It is filled out
+    to its convex outline, up to its top, as an upright cylinder would be: under
+    a crown is crown (docs/OBSTACLE_AVOIDANCE.md, L1). A bare crown is seen as a
+    few branches with gaps, and a side of it may go unseen: in Gazebo, one 60
+    degree side of tree_front's deciduous crown, 5 m round, was seen only near
+    the trunk. Lower groups, a fence or a bush, are kept as seen: a fence round
+    a garden would fill the garden.
+    """
+    top = np.where(mask, hm.top, np.nan)
+    labels, n = _label(_dilate(mask, max(1, int(round(join / hm.res)))))
+    for lab in range(1, n + 1):
+        cells = (labels == lab) & mask
+        if not cells.any():
+            continue
+        t = float(np.nanmax(hm.top[cells]))
+        if t < min_top:
+            continue
+        top[_inside_hull(np.argwhere(cells), top.shape)] = t
+    return top
+
+
+def _inside_hull(points: np.ndarray, shape: Tuple[int, int]) -> np.ndarray:
+    """Return the cells whose index lies in the convex hull of points (cell indices)."""
+    pts = sorted(set(map(tuple, points.tolist())))
+    out = np.zeros(shape, dtype=bool)
+    if len(pts) < 3:
+        out[tuple(np.array(pts).T)] = True
+        return out
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:                        # Andrew's monotone chain
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    hull = lower[:-1] + upper[:-1]       # counter-clockwise
+    (i0, j0), (i1, j1) = points.min(axis=0), points.max(axis=0)
+    ii, jj = np.mgrid[i0:i1 + 1, j0:j1 + 1]
+    inside = np.ones(ii.shape, dtype=bool)
+    for a, b in zip(hull, hull[1:] + hull[:1]):
+        inside &= (b[0] - a[0]) * (jj - a[1]) - (b[1] - a[1]) * (ii - a[0]) >= -1e-9
+    out[i0:i1 + 1, j0:j1 + 1] = inside
+    return out
+
+
 def roof_cells(hm: HeightMap, window: float = 1.0, share: float = 0.5, max_slope: float = 1.5,
                max_rms: float = 0.2, tol: float = 0.3, inset: float = 0.4,
                min_inset_area: float = 0.4, low: float = 1.5

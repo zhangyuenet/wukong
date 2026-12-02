@@ -22,7 +22,7 @@ how to run a full inspection with Claude and score its report.
 
 ### See what it can do today
 
-This is the hardest scene Wukong takes on as of **2026-12-01**: `tree_corner`, a
+This is the hardest scene Wukong takes on as of **2026-12-02**: `tree_corner`, a
 two-storey detached house with a garage and a porch, a neighbour 3.5 m away wall
 to wall, a spruce twice the ridge's height in front of the gap between them with
 branches down to the ground, and a narrow conifer against the front wall, taller
@@ -44,7 +44,8 @@ ros2 run wukong_mission run_task "Check all the gutters on the house next to me 
 The drone takes off, looks round and photographs the house so that Claude can
 tell what kind of house it is. It then circles the house at two heights, mapping
 it with a forward depth camera, flies only through space it has seen to be free,
-and treats the trees as obstacles rather than as part of the house. It goes
+and treats the trees as obstacles rather than as part of the house, keeping
+3 m from them and never flying under a crown. It goes
 round the neighbour rather than between the houses, photographs each gutter
 section, lands, and writes a report: which sections need cleaning and which
 could not be inspected, and why. To watch it in Gazebo, drag with Shift held (or
@@ -56,17 +57,18 @@ Score the report with the path the task prints in place of `RUN_DIR`:
 python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 ```
 
-In the last evaluation (2026-12-01) it flew 26 survey stations, skipping two
-over the neighbour's roof, photographed 22 sections and judged 23 of 25 right,
-without photographing any of the neighbour's gutters and never within 3 m of a
-branch. It does not pass yet: it misses the corner behind the trees, and the
+In the last evaluation (2026-12-02) it flew 26 survey stations, skipping two
+over the neighbour's roof, photographed 22 sections and judged 23 of 27 right,
+without photographing any of the neighbour's gutters, never within 3 m of a
+branch and never under a crown. It does not pass yet: it misses the corner
+behind the trees and the south end of the gutter facing the neighbour, and the
 report does not yet say why the gutter between the houses was not inspected.
 Flying near trees and close neighbours is the current work. This section
 follows the hardest scene Wukong can take on as that changes.
 
 ### Where the project stands
 
-As of **2026-12-01**, the simulation can run the inspection loop on detached
+As of **2026-12-02**, the simulation can run the inspection loop on detached
 houses and townhouse rows. M4 obstacle avoidance is in progress. The default
 simulation uses a **10 m depth cutoff**, about what a real stereo camera gives
 on leaves, and limits survey and photo travel to space observed free. Every
@@ -77,9 +79,10 @@ judged on the neighbour's debris), but for one simulator flake; `row_middle` als
 skipped its far low ring for the slopes once in 8 runs, still open. At the
 earlier 18.5 m cutoff all six scenarios pass. Two tree scenes were added on
 2026-12-01 to measure where the flight logic fails with trees against the house.
-Both tree scenes now fly through in Gazebo, but neither passes yet: corners
-behind trees are missed, and on `tree_front` the drone flew under a bare tree's
-crown and within 1.5 m of its branches, too thin for the depth camera to see.
+Both tree scenes now fly through in Gazebo, keeping 3 m from every branch and
+never under a crown, but neither passes yet: corners behind trees are missed,
+and on `tree_front` the tree and a street light leave no room for survey
+stations in front of the house, so most of its front gutter is not found.
 Individual failures are documented in the roadmap. Reading the correct unit boundary from a photo is a
 separate open problem.
 
@@ -106,7 +109,7 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 ### 看看现在能做什么
 
-截至 **2026-12-01**，Wukong 能应对的最复杂场景是 `tree_corner`：一栋带车库和门廊的
+截至 **2026-12-02**，Wukong 能应对的最复杂场景是 `tree_corner`：一栋带车库和门廊的
 两层独立屋；邻居与它墙到墙相隔 3.5 米；两栋房子之间的缝前立着一棵约两倍屋脊高、
 枝条垂到地面的云杉；正面墙边贴着一棵比屋檐还高的窄柏。运行前需完成上手指南，并在
 `.env` 中填好 Claude API 密钥。
@@ -125,7 +128,8 @@ ros2 run wukong_mission run_task "检查我旁边这栋房子的所有水槽，�
 ```
 
 无人机起飞后先环视，拍一张房子全景照，由 Claude 判断房屋类型；然后在两个高度绕房子
-飞行，用前视深度相机建图，只穿过已确认为空的空间，把树当作障碍而不是房子的一部分；
+飞行，用前视深度相机建图，只穿过已确认为空的空间，把树当作障碍而不是房子的一部分，
+离树 3 米，从不飞进树冠下方；
 它从邻居外侧绕过去，而不是从两栋房子之间穿过；最后逐段拍摄水槽、降落，并写出报告：
 哪些段需要清理，哪些段无法检查以及原因。在 Gazebo 窗口中，按住 Shift 拖动（或按住
 中键拖动）旋转视角，拖动平移，滚轮缩放；在实体列表中右键 `x500_depth_0` 选 Follow
@@ -135,23 +139,24 @@ ros2 run wukong_mission run_task "检查我旁边这栋房子的所有水槽，�
 python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 ```
 
-最近一次评测（2026-12-01）中，它飞了 26 个测绘站点（跳过邻居屋顶上方的两个），拍了
-22 段，25 段中判对 23 段，没有拍到邻居的水槽，离树枝始终在 3 米以外。它还不能通过：
-树后面那个角漏掉了，报告也还没说明两栋房子之间那段水槽为什么没检查。在树和近邻旁飞行
+最近一次评测（2026-12-02）中，它飞了 26 个测绘站点（跳过邻居屋顶上方的两个），拍了
+22 段，27 段中判对 23 段，没有拍到邻居的水槽，离树枝始终在 3 米以外，也没有飞进树冠
+下方。它还不能通过：树后面那个角和朝向邻居那条水槽的南端漏掉了，报告也还没说明两栋
+房子之间那段水槽为什么没检查。在树和近邻旁飞行
 正是当前的工作。本节会随着 Wukong 能应对的最复杂场景更新。
 
 ### 当前进度
 
-截至 **2026-12-01**，仿真已能在独立屋和联排房屋场景中执行巡检闭环，M4 避障仍在
+截至 **2026-12-02**，仿真已能在独立屋和联排房屋场景中执行巡检闭环，M4 避障仍在
 开发。仿真默认使用 **10 米深度截断值**（接近真实双目相机对树叶的有效距离），测绘和
 拍摄航段只进入已观测为空的空间。每个场景都在这个距离下的 Gazebo 中通过过，但联排
 还不稳定，最近 6 次中各通过 4 次。这些失败除一次仿真偶发故障外都已修复（回家路线；
 照片把端户判成中间户；近照按邻居家的杂物做了判断）；`row_middle` 另有 8 次中 1 次因
 坡度跳过远侧低圈，仍未解决。在之前的 18.5 米下六个
 场景全部通过。2026-12-01 新增了两个树木场景，用来测出飞行逻辑在树木贴近房屋时哪里
-失败。两个树木场景现在都能在 Gazebo 中飞完，但都还不能通过：树后面的角会漏掉；
-`tree_front` 中无人机飞进了一棵光枝落叶树的树冠下方，离枝条不到 1.5 米，那些细枝
-深度相机看不见。单次失败记录见路线图。如何从照片准确判断目标户的户界，
+失败。两个树木场景现在都能在 Gazebo 中飞完，离每根枝条都在 3 米以外、不进树冠
+下方，但都还不能通过：树后面的角会漏掉；`tree_front` 中那棵树和一根路灯杆让房前没有
+地方设测绘站点，正面的水槽大部分没有找到。单次失败记录见路线图。如何从照片准确判断目标户的户界，
 是另一项仍在解决的问题。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。

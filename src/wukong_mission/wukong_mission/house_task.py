@@ -38,8 +38,9 @@ import numpy as np
 from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, Land, Limits,
                                   ReturnHome, Scan, Skill, Takeoff, TakePhoto)
 from wukong_perception.geometry import compass, DEPTH_RANGE, Eave, merge
-from wukong_perception.heightmap import (building_rectangle, buildings, eave_lines, edge_cells,
-                                         FreeSpace, ground_height, HeightMap, Rectangle)
+from wukong_perception.heightmap import (building_rectangle, buildings, crowns, eave_lines,
+                                         edge_cells, FreeSpace, ground_height, HeightMap,
+                                         Rectangle)
 from wukong_perception.register import align_scans, Alignment
 from wukong_perception.voxels import Column, FREE, VoxelMap
 
@@ -64,6 +65,8 @@ WAY_CHECK = 'way check'            # scan along the way before going on
 # the roof, not its eaves. 越过屋顶之前从上方看过去的扫描：看到的是屋面，不是屋檐。
 ROOF_LOOK = 'roof look'
 UNSEEN_HOUSE = 'house (not seen yet)'   # no-fly zone of the building's unseen cells
+SEEN_BUILDINGS = 'buildings (seen)'      # no-fly zones of what was seen
+SEEN_OTHER = 'trees and the rest (seen)'
 # What a way check costs, as metres of flight, when choosing between ways: in
 # Gazebo it takes about 8 s (turn, settle, scan, decide), some 20 m at the speeds
 # flown. 选路时一次 way check 折合的航程：Gazebo 中约 8 秒（转向、停稳、扫描、决定），
@@ -1256,11 +1259,46 @@ class HouseTask(GutterTask):
                 planned = self._planned_home(pts[i], planner)
                 if planned is not None:
                     return out + planned
+                detour = self._rejoin(pts, i, planner)
+                if detour is not None:
+                    i, way = detour
+                    out += way
+                    continue
                 self.log(f'[house] the way home fails the check, and no other way is seen '
                          f'free: {errors[0]}')
             out.append(pts[good])
             i = good
         return out
+
+    def _rejoin(self, pts: Sequence[Tuple[float, float, float]], i: int, planner: Planner,
+                tries: int = 8) -> Optional[Tuple[int, List[Tuple[float, float, float]]]]:
+        """
+        Return a way round from pts[i] to a later point of pts, as (its index, the way).
+
+        The leg on from pts[i] fails the check on the latest map: something seen
+        since is within its margin. The way round is planned to each later point
+        in turn, from the last (above the takeoff point) back, at its own
+        altitude, and taken if class A may fly it (seen free, sloped, passing the
+        check). On tree_front in Gazebo the trail went down a slope that a street
+        light's lamp, seen only later, put within the tree margin; the planned
+        way home, level from there, was not seen free, while the way to above
+        the takeoff point at the altitude the trail had left it was. With no way
+        home that passes the check, every plan was refused and the drone landed
+        where it was.
+        """
+        flight = self._flight_limits(planner.limits)
+        for j in list(range(len(pts) - 1, i + 1, -1))[:tries]:
+            route = planner.path(pts[i], pts[j])
+            if route is not None and not self.explore.steep_seen_free:
+                route = self._sloped(pts[i], route, planner)
+            if (route is None or not self._seen_free(pts[i], route)
+                    or not self._legal(pts[i], route)):
+                continue
+            route = [tuple(p) for p in route]
+            if not any(_leg_errors(flight, self.start, a, b)
+                       for a, b in zip([pts[i]] + route[:-1], route)):
+                return j, route
+        return None
 
     def _in_the_way(self, here: Tuple[float, float, float], u: Tuple[float, float],
                     length: float) -> Optional[float]:
@@ -1556,7 +1594,8 @@ class HouseTask(GutterTask):
         return Limits(min_altitude=lim.min_altitude, max_altitude=lim.max_altitude,
                       max_distance=lim.max_distance, max_hover=lim.max_hover,
                       max_skills=max(lim.max_skills, 200), no_fly=tuple(zones),
-                      margin=lim.margin, sample_step=lim.sample_step)
+                      margin=lim.margin, tree_margin=lim.tree_margin,
+                      sample_step=lim.sample_step)
 
     def _survey_limits(self, hm: HeightMap) -> Limits:
         """
@@ -1568,9 +1607,40 @@ class HouseTask(GutterTask):
         obstacle. 外接矩形内没有任何数据的格子按地图允许的最高建筑高度禁飞，
         已看到的格子按实测高度：未知空间就是障碍。
         """
-        seen = surfaces_from_heightmap(hm, name='surroundings (seen)')
-        unknown = self._unknown_cells(hm, seen.res)
-        return self._limits((seen, unknown))
+        seen = self._seen_zones(hm)
+        unknown = self._unknown_cells(hm, seen[0].res)
+        return self._limits(seen + (unknown,))
+
+    def _seen_zones(self, hm: HeightMap) -> Tuple[HeightField, HeightField]:
+        """
+        Return everything seen as two no-fly zones: the buildings, and the rest.
+
+        A building is told by its roofs (heightmap.buildings): the house and its
+        neighbours keep the map's margin. So does a piece of roof of any size: a
+        roof seen in parts is joined up only as more of it is seen, and with the
+        tree margin one such piece of two_storey's back roof turned a ring station
+        away. The rest keeps tree_margin: a crown, a street light, anything that
+        cannot be told. Branches sway and droop, and a bare tree's twigs are not
+        seen at all: rays pass between them, and in Gazebo photo legs came 1.4 m
+        from the twigs of one, under its crown. A zone's cell stands from the
+        ground up to the highest point seen in it, and a crown is filled out to
+        its outline and its top (heightmap.crowns): under a crown is crown.
+        """
+        s = self.survey
+        built = np.zeros(hm.top.shape, dtype=bool)
+        # The voxel map as it stands: updating it here would take depth frames at
+        # another point of the decision than before, and replays compare those.
+        v = self.voxels
+        for b in buildings(hm, self.start, min_height=s.min_building_height,
+                           min_area=0.0, unseen_gap=s.unseen_gap,
+                           open_from=v.open_down_from if v is not None else None):
+            built |= b.cells
+        rest = crowns(hm, (np.nan_to_num(hm.top, nan=-1.0) >= 0.8) & ~built,
+                      min_top=s.min_building_height)
+        rest[built] = np.nan                 # a crown trimmed to a roof is not over it
+        return (surfaces_from_heightmap(hm, keep=built, name=SEEN_BUILDINGS),
+                surfaces_from_heightmap(HeightMap(hm.origin, hm.res, rest, hm.ground_level),
+                                        name=SEEN_OTHER, margin=self.world.limits.tree_margin))
 
     def _unknown_cells(self, hm: HeightMap, res: float) -> HeightField:
         """
@@ -1940,14 +2010,23 @@ class HouseTask(GutterTask):
             self.decide_note = (f'no gutter faces {", ".join(self.request.sides)}; found '
                                 + ', '.join(e.name for e in eaves))
             return None, None, self.decide_note
-        hf = surfaces_from_heightmap(hm)
+        # What is in the way comes from every scan, not only those that measure
+        # the house: on tree_front the scans after takeoff and on the way saw
+        # most of a bare tree's crown, the survey scans little of it, and the
+        # photo legs passed 0.4 m from branches seen. What hides a gutter is
+        # judged on the survey's map alone: scans taken before the pose settled
+        # can show a roof a metre out, and a viewpoint is given up only for
+        # what clearly hides the gutter (OBSTACLE_AVOIDANCE.md, L1).
+        seen = self._seen_zones(HeightMap.from_points(merge(aligned), res=0.2,
+                                                      ground_level=hm.ground_level))
+        sight = surfaces_from_heightmap(hm)
         # What has not been seen is still an obstacle while photographing: a
         # townhouse row's far ends were only glimpsed from afar, and a way round
         # them through unseen space ran along their walls.
         # 拍照阶段没看到的空间同样是障碍：联排的两端只在远处看过，
         # 穿过未知空间绕行的航线曾贴着它们的墙飞。
-        unknown = self._unknown_cells(hm, hf.res)
-        limits = self._limits((hf, unknown))
+        unknown = self._unknown_cells(hm, seen[0].res)
+        limits = self._limits(seen + (unknown,))
         cfg = self.cfg
         if unit_rect is not None:
             # _unit_eaves has done the ends: past a party wall is the neighbour's.
@@ -1955,7 +2034,7 @@ class HouseTask(GutterTask):
             cfg = dataclasses.replace(cfg, end_margin=0.0, wall_margin=0.0)
         planner = Planner(limits, home=self.start)
         here, cur = self._plan_start(pose, planner), tuple(round(float(v), 2) for v in pose[:3])
-        skills, targets, skipped = plan_inspection(chosen, [hf], here, self.start, limits, cfg)
+        skills, targets, skipped = plan_inspection(chosen, [sight], here, self.start, limits, cfg)
         skills.append(ReturnHome())          # ends at home already: replaces the rest
         if here != cur and not self.survey.seen_free_only:
             # Out of the margin first; seen_free_only, _run_queue does so.

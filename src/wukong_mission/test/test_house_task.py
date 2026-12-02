@@ -7,8 +7,8 @@ import math
 
 import numpy as np
 import pytest
-from wukong_flight.skills import (Box, check_plan, Decide, GoTo, HeightField, ReturnHome, Scan,
-                                  Takeoff, TakePhoto)
+from wukong_flight.skills import (Box, check_plan, Decide, GoTo, HeightField, margin_of,
+                                  ReturnHome, Scan, Takeoff, TakePhoto)
 from wukong_mission.explore import Stop, too_steep
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import (clip_to_window, CONTINUE, DISCOVERY, HouseTask, LOOK_AHEAD,
@@ -732,6 +732,31 @@ def test_class_a_goes_home_another_way_than_a_leg_flown_before_now_too_near_some
     assert all(planner.segment_free(a, b) for a, b in legs)
 
 
+def test_class_a_goes_home_round_a_leg_flown_before_and_rejoins_the_way(monkeypatch):
+    """
+    No planned way home seen free: round the leg now too near, on to above the takeoff point.
+
+    tree_front in Gazebo: the trail went down a slope that a street light's lamp,
+    seen only later, put within the tree margin. With no way home passing the
+    check, every plan was refused and the drone landed where it was.
+    """
+    from wukong_flight.skills import Cylinder
+    t = _class_a(_look_around((0.0, 0.0, 6.0)))
+    monkeypatch.setattr(t, '_planned_home', lambda *args: None)     # level home not seen free
+    monkeypatch.setattr(t, '_seen_free', lambda *args: True)        # any way round is
+    t.trail = [(0.0, 0.0, 6.0), (-4.0, -1.0, 7.0), (-3.5, -9.0, 4.5), (5.0, -14.0, 4.5)]
+    lamp = Cylinder((-1.5, -5.5), 0.3, 8.5, 'lamp seen since', margin=3.0)
+    limits = dataclasses.replace(world().limits, no_fly=(lamp,))
+    planner = Planner(limits, home=(0.0, 0.0))
+    assert not planner.segment_free((-3.5, -9.0, 4.5), (-4.0, -1.0, 7.0))   # the slope flown
+    end = (5.0, -14.0, 4.5)
+    way = t._way_home(end, planner, [])
+    assert (-4.0, -1.0, 7.0) not in way and way[-1] == (0.0, 0.0, 6.0)
+    skills = [GoTo(*p) for p in way] + [ReturnHome()]
+    assert check_plan(skills, limits, initial=end).ok
+    assert t._legal(end, way)
+
+
 def test_a_way_cut_short_ends_where_its_last_leg_passes_the_check_on_its_own():
     """The cut leg is checked at other points than the whole one was: pull its end back."""
     wall = Box(11.0, 13.0, -3.0, 3.0, 8.0, 'wall')                  # margin from 9 m north
@@ -817,6 +842,45 @@ def test_a_tree_against_the_house_is_no_part_of_it_but_still_in_the_way():
     house = buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0)[0]
     t.full_rect = t.rect = building_rectangle(hm, house)
     assert 6.0 <= house.top <= 6.5                     # the roof's, not the tree's (12 m)
-    seen = t._survey_limits(hm).no_fly[0]
-    assert seen.contains(9.0, -5.0, 8.0) and seen.contains(8.0, -5.0, 5.0)
-    assert not seen.contains(4.0, -5.0, 5.0)
+    limits = t._survey_limits(hm)
+    built, other = limits.no_fly[:2]
+    assert built.contains(16.0, 0.0, 5.5) and not built.contains(9.0, -5.0, 8.0)
+    # The crown is in the rest, under it too, and keeps the tree margin.
+    assert other.contains(9.0, -5.0, 8.0) and other.contains(8.0, -5.0, 5.0)
+    assert not other.contains(4.0, -5.0, 5.0)
+    assert margin_of(built, limits) == 2.0 and margin_of(other, limits) == 3.0
+    # 3 m out: from the wall (north 11) it may fly, from the crown's edge (north 7) not.
+    planner = Planner(limits, home=t.start)
+    assert planner.free((8.0, 5.0, 3.0)) and not planner.free((4.0, -5.0, 3.0))
+
+
+def test_photos_keep_the_tree_margin_from_a_tree_seen_only_after_takeoff(tmp_path):
+    """
+    The photo route keeps 3 m from what any scan saw, not only the survey scans.
+
+    On tree_front in Gazebo the scans after takeoff saw most of a bare crown, the
+    survey scans little of it, and photo legs passed 0.4 m from branches seen.
+    """
+    from wukong_flight.skills import Cylinder
+    rng = np.random.default_rng(1)
+    n, e = np.meshgrid(np.arange(-6.0, 26.0, 0.2), np.arange(-14.0, 14.0, 0.2))
+    ground = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])
+    ground = ground[(ground[:, 0] < 10.5) | (ground[:, 0] > 21.5) | (abs(ground[:, 1]) > 7.5)]
+    a, r = rng.uniform(0, 2 * math.pi, 3000), np.sqrt(rng.uniform(0, 1, 3000))
+    crown = np.column_stack([3.0 + r * np.cos(a), 4.0 + r * np.sin(a),   # 1 m round (3, 4)
+                             8.0 - 4.0 * r + rng.uniform(-0.8, 0.8, 3000)])
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), str(tmp_path),
+                  FakeJudge(), 'x', facing=0.0)
+    t.register = False
+    t.survey = dataclasses.replace(t.survey, seen_free_only=False)
+    t.depth = _Scans(crown, ground, *np.array_split(_block((16.0, 0.0), (10.0, 14.0), 6.0), 4))
+    t.depth.labels = ['look around 1', 'high ring 1', 'high ring 2', 'high ring 3',
+                      'high ring 4']
+    hm = t._heightmap(survey_only=True)
+    t._update_building(hm, t._target(hm))
+    here = (5.0, -12.0, 6.0)
+    skills, limits, _ = t._after_survey((*here, 0.0))
+    assert any(isinstance(k, TakePhoto) for k in skills)
+    tree = Cylinder((3.0, 4.0), 1.0, 8.8, 'tree', margin=3.0)
+    assert check_plan(skills, Limits(max_altitude=18, max_distance=45, max_skills=500,
+                                     no_fly=(tree,)), initial=here).ok

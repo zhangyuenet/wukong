@@ -17,6 +17,7 @@ from wukong_flight.skills import GoTo, HeightField, Limits, Skill, TakePhoto
 from wukong_perception.geometry import Eave, segment_eave, segments_for
 
 if TYPE_CHECKING:
+    import numpy as np
     from wukong_perception.heightmap import HeightMap
 
     from .pathplan import ViewConfig
@@ -195,7 +196,8 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
 
 
 def surfaces_from_heightmap(hm: 'HeightMap', res: float = 0.5, min_height: float = 0.8,
-                            name: str = 'surroundings') -> HeightField:
+                            name: str = 'surroundings', keep: Optional['np.ndarray'] = None,
+                            margin: Optional[float] = None) -> HeightField:
     """
     Convert a perception HeightMap (numpy) to a flight-layer HeightField no-fly zone.
 
@@ -203,11 +205,15 @@ def surfaces_from_heightmap(hm: 'HeightMap', res: float = 0.5, min_height: float
     the map's own origin, so each coarse cell covers exactly its fine cells).
     Only cells at least min_height above the ground are kept, and heights are
     put back into the altitude frame the vehicle flies in (ground_level added).
+    keep, a boolean mask over the map, leaves out the cells it does not hold;
+    margin is the zone's own (None: the limits' margin).
     把感知的高度图按最大值降采样为飞行层的高度场禁飞区，高度换回飞行使用的高度坐标系。
     """
     import numpy as np
     k = max(1, int(round(res / hm.res)))
     top = np.nan_to_num(hm.top, nan=-np.inf)
+    if keep is not None:
+        top = np.where(keep, top, -np.inf)
     r, c = top.shape
     r2, c2 = -(-r // k), -(-c // k)
     pad = np.full((r2 * k, c2 * k), -np.inf)
@@ -215,4 +221,4 @@ def surfaces_from_heightmap(hm: 'HeightMap', res: float = 0.5, min_height: float
     pooled = pad.reshape(r2, k, c2, k).max(axis=(1, 3))
     cells = {(int(i), int(j)): float(pooled[i, j]) + hm.ground_level
              for i, j in zip(*np.nonzero(pooled >= min_height))}
-    return HeightField(hm.origin, k * hm.res, cells, name)
+    return HeightField(hm.origin, k * hm.res, cells, name, margin)

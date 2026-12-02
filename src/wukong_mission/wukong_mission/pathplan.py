@@ -15,7 +15,7 @@ import heapq
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from wukong_flight.skills import HeightField, Limits
+from wukong_flight.skills import HeightField, Limits, margin_of
 
 Point3 = Tuple[float, float, float]      # north, east, altitude
 CAMERA_ABOVE_BODY = 0.26                 # m, x500_depth camera mount
@@ -27,7 +27,7 @@ class Planner:
     def __init__(self, limits: Limits, grid: float = 0.5, step: float = 0.25,
                  home: Optional[Tuple[float, float]] = None) -> None:
         self.limits = limits
-        self.zones = [z.inflated(limits.margin) for z in limits.no_fly]
+        self.zones = [z.inflated(margin_of(z, limits)) for z in limits.no_fly]
         self.grid = grid
         self.step = step
         # The takeoff point, if paths must keep within max_distance of it, as

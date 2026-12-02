@@ -306,11 +306,15 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   distance to a route segment is less than the radius plus the margin. The space below
   the crown is treated as crown too: branches droop and sway in the wind, and under the
   crown the drone cannot see above.
-- **Margins by type**: house 2 m (existing), tree 3 m. Both are parameters; these values
+- **Margins by type** (implemented 2026-12-02): house 2 m (existing), tree 3 m. Both are
+  parameters (`Limits.margin`, `Limits.tree_margin`); these values
   are provisional and will be tuned on the real drone. A bigger margin is not always
   better: the margin only needs to cover the positioning error, branch sway and control
   overshoot; any bigger and the viewpoint is pushed too far away, the photos are not
-  sharp, and fewer gutters can be inspected.
+  sharp, and fewer gutters can be inspected. Recognition is kept to what geometry shows:
+  a building is told by its roofs, and everything else seen keeps the tree margin, a
+  crown, a pole or what cannot be told alike. A no-fly zone may carry its own margin,
+  and the pre-flight check and the planner use it.
 - **Getting out from inside a margin** (implemented 2026-11-28): with a short effective
   depth range, some things are seen only when the drone is right in front of them, and by
   then the drone may already be inside their margin. The plan must get out first: no leg
@@ -1024,6 +1028,52 @@ review, and items 12–16 were added)
      1.4 m from the bare tree's branches and under its crown. Next, by the user's order: eaves behind a crown against the
      wall; a viewpoint for the west gutter's south end; the 3 m margin for trees and
      never under a crown, which the bare tree now shows is a safety matter.
+   - Done (2026-12-02, moved ahead for safety with the user's agreement): 3 m from trees
+     and never under a crown. Replayed, the tree_front photo legs above were planned
+     2.7 to 3.2 m from what the planner had, but 0.4 to 0.8 m from branches seen: the
+     photo plan took its obstacles from the map the eaves are measured on, which holds
+     only the scans looking at the house. The scans after takeoff and along the way had
+     seen most of the crown (from the survey scans alone it reached 0.3 to 2.7 m from the
+     trunk on its south and west sides; from every scan about 5 m, as it is). Now:
+     (1) the photo route is planned against every scan; whether something hides a gutter
+     is still judged on the survey's map, since scans taken before the pose settled
+     showed clean's east roof again 1.2 m beyond its eave and moved two viewpoints;
+     (2) what was seen is two no-fly zones, the buildings told by their roofs (a piece of
+     roof of any size: one 8 m^2 piece of two_storey's back roof, not yet joined to the
+     rest, turned a ring station away when it kept the tree margin) keeping 2 m and the
+     rest 3 m (L1, margins by type; a zone may carry its own margin); (3) a group of the
+     rest reaching 2.5 m or more is filled to its convex outline and up to its top
+     (`heightmap.crowns`), as an upright cylinder would be, but not over a building: one
+     60 degree side of the deciduous crown was seen only near the trunk; lower groups, a
+     fence or a bush, are kept as seen, so a fence round a garden does not fill the
+     garden; (4) a way home along the trail that a thing seen later puts within its
+     margin goes round that leg, to a later point of the trail or above the takeoff
+     point, if class A may fly the way round (`HouseTask._rejoin`). Without (4) the first
+     Gazebo flight (`log/eval_m2/20261202-103510`, KEEP) stopped: the survey went down a
+     slope 2.8 m from the street light's lamp, seen only later, the way home then failed
+     the check, every plan with it was refused, and the drone landed where it was;
+     replayed, the way round keeps 4.0 m from the lamp. The six house scenes fly offline
+     as before (the same photos and skips, distances within a metre); the recorded house
+     flights replay with the same survey, the photo routes differing only in legs between
+     viewpoints (or a viewpoint 0.5 m along the eave). Offline, tree_front no longer
+     comes within 3 m of the pole (main: thirteen legs at 2.8 to 3.0 m); one high ring
+     station still comes 2.8 m from twigs on the tree's far side, never seen from the
+     ring. Gazebo at 10 m with Claude judging (`log/eval_m2/20261202-120732`, KEEP):
+     tree_front flew through, for the first time never within 3 m of a branch or the pole
+     nor under the crown; but with the tree's zone about 8 m round the trunk and the
+     pole's 3 m round it, every ring station in front of the house was refused, the south
+     roof was seen only from the scans after takeoff, which do not measure eaves, and
+     10.5 m of the south gutter and the porch gutter were not found (20 of 20 reported
+     right). tree_corner 23 of 27, never within 3 m, missing what it missed before (the
+     south eave's west end behind the conifer, the west gutter's south end). In the first
+     batch tree_corner had one scan turned 10 degrees by the alignment (its east eave came
+     out 2.8 m long) and two_storey measured 8.4 m of its south eave; replayed with the
+     code before this change, the same scans give the same eaves. The house scenes pass
+     (`20261202-122925`, KEEP, and `-131352`): basic 8/8, clean 10/10, rotated 10/10,
+     row_end 11/11, two_storey 26/26, row_middle 8/8 (flown again after a simulator
+     stall). Next: survey stations
+     in front of a tree (between the tree and the pole, lower or higher), then eaves
+     behind a crown against the wall and a viewpoint for the west gutter's south end.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the
