@@ -691,6 +691,9 @@ def test_class_a_goes_on_round_from_where_it_backs_out_of_a_margin(monkeypatch):
     assert t._plan_start(here, planner) == (4.0, -6.0, 6.0)
     skills, lim, note = t._next_station(here, hm)
     assert t.ring == 'high' and t.stations == 1 and 'backing out' in note
+    # The way round is counted from where it was: backing out retraces it.
+    # 绕行角度从原来所在处算：退出是走回头路。
+    assert t._station_from[1] == pytest.approx(t._angle(here))
     moves = [(g.north, g.east, g.altitude) for g in skills if isinstance(g, GoTo)]
     assert (4.0, -6.0, 6.0) in moves[:2]                     # out of the margin first
     assert check_plan(skills, lim, initial=here[:3]).ok

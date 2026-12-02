@@ -464,8 +464,9 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   (`log/eval_m2/20261201-231247`) both tree scenes fly through: tree_corner 23 of 25
   right, the corner behind the trees missed; tree_front 23 of 28, and its way home, a
   level leg straight to above the takeoff point, crossed the bare tree's crown 1.5 m
-  from a branch, its twigs too thin for the depth camera. row_middle 7/7, two_storey
-  28/28 (`20261202-000122`). Next, in the
+  from a branch, its twigs too thin for the depth camera; flown again
+  (`20261202-002615`), 25 of 26, its photo legs 1.4 m from the branches and under the
+  crown. row_middle 7/7, two_storey 28/28 (`20261202-000122`). Next, in the
   user's order: eaves behind a crown against the wall, a viewpoint for the west
   gutter's south end, the 3 m margin for trees and never under a crown.
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,

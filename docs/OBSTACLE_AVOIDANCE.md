@@ -1015,7 +1015,13 @@ review, and items 12–16 were added)
      eaves with the segmentation before the crown change; the eave line was fitted 0.9 m
      askew there this time. Flown again, two_storey 28/28 (`20261202-000122`, KEEP). With
      row_middle 7/7 above, the two house scenes the crown change still owed have passed in
-     Gazebo. Next, by the user's order: eaves behind a crown against the
+     Gazebo. Review (Codex): the angle a station is counted round from must stay where the
+     drone is, not move to where it backs out to: backing out retraces the way round, and
+     counting it again could end a ring early. Replayed, the stopped tree_front flight now
+     takes high ring station 13 at 356 deg before going lower, where it went lower at
+     once. Flown again (`20261202-002615`, KEEP): tree_corner 23 of 25 as before;
+     tree_front 25 of 26, the whole south gutter photographed, but its photo legs came
+     1.4 m from the bare tree's branches and under its crown. Next, by the user's order: eaves behind a crown against the
      wall; a viewpoint for the west gutter's south end; the 3 m margin for trees and
      never under a crown, which the bare tree now shows is a safety matter.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,

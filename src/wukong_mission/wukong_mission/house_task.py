@@ -1708,7 +1708,10 @@ class HouseTask(GutterTask):
         limits = self._survey_limits(hm)
         planner = Planner(limits, home=self.start)
         here = self._plan_start(pose, planner)
-        a0 = self._angle(here)
+        # Angles round from where the drone is: progress counts the way round to
+        # here already, and backing out retraces it. 角度从飞机所在处算：progress 已
+        # 计入绕到这里的角度，退出是走回头路，不是新绕的。
+        a0 = self._angle(pose)
         # The very first station may be straight ahead; later ones must move on.
         # Counted in stations, not degrees: the first station can sit at 0 deg.
         # 按站数判断而不是角度：第一站可能正好在 0 度处。
