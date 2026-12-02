@@ -480,6 +480,12 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   tree_corner 23 of 27, never within 3 m. Next: survey stations in front of a tree,
   then eaves behind a crown against the wall, a viewpoint for the west gutter's south
   end.
+- Stations moved out of a margin (2026-12-02): a ring station in a no-fly zone moves to
+  the nearest free spot within 4.5 m, keeping 1.5 m more from a tree. In Gazebo
+  (`log/eval_m2/20261202-152746`) tree_front measures 7.6 m of its 13 m south eave
+  (2.4 m before) and finds the porch, 22 of 22 right, still missing the east part of the
+  south gutter towards the tree; tree_corner 22 of 27; never within 3 m. Next: eaves
+  behind a crown against the wall, a viewpoint for the west gutter's south end.
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,
   visual localization, wind and sensor noise.
 

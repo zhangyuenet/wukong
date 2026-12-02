@@ -699,6 +699,39 @@ def test_class_a_goes_on_round_from_where_it_backs_out_of_a_margin(monkeypatch):
     assert check_plan(skills, lim, initial=here[:3]).ok
 
 
+def test_a_station_in_a_tree_s_margin_moves_aside_and_keeps_clear_of_it(monkeypatch):
+    """
+    The next ring station is in a tree's margin: the station moves along, further from it.
+
+    tree_front in Gazebo: a bare tree and a street light refused every station in
+    front of the house, though there was room between them, and most of the front
+    gutter was not found. A moved station keeps station_clear more from the tree:
+    past what was seen of a crown may be twigs not seen.
+    """
+    from wukong_mission.house_task import SEEN_OTHER, SurveyConfig
+    t = _class_a(_look_around((0.0, 0.0, 6.0)))
+    t.rect = t.full_rect = Rectangle((20.0, 0.0), 14.0, 10.0, 90.0)   # north 15..25
+    t.anchor, t.building_top = (20.0, 0.0), 6.0
+    t.ring, t.stations, t.progress = 'low', 3, 0.5
+    cells = {(int(np.floor(n / 0.5)), int(np.floor(e / 0.5))): 10.0         # 1 m round (8, 2.5)
+             for n in np.arange(7.0, 9.0, 0.25) for e in np.arange(1.5, 3.5, 0.25)
+             if math.hypot(n - 8.0, e - 2.5) <= 1.0}
+    tree = HeightField((0.0, 0.0), 0.5, cells, SEEN_OTHER, margin=3.0)
+    limits = dataclasses.replace(world().limits, no_fly=(tree,))
+    monkeypatch.setattr(t, '_survey_limits', lambda hm: limits)
+    monkeypatch.setattr(t, '_roof_look', lambda *args: None)
+    planner = Planner(limits, home=t.start)
+    assert not planner.free((8.0, 0.0, 4.5))                  # the next station, in front
+    hm = type('HeightMapStub', (), {'ground_level': 0.0})()
+    t._next_station((8.0, 7.0, 4.5, math.pi), hm)                 # from the one before it
+    goal = t._queue[0].goal
+    assert goal[2] == 4.5 and 8.0 <= goal[0] <= 11.0               # at most 3 m nearer
+    assert -4.5 <= goal[1] < 0.0                                  # along the front, not past
+    clear = SurveyConfig().station_clear                          # 1.5 m more than 3 m
+    assert math.hypot(goal[0] - 8.0, goal[1] - 2.5) >= 1.0 + 3.0 + clear
+    assert t._queue[0].face[0] == pytest.approx(15.0)             # faces the front wall
+
+
 def test_class_a_cuts_the_corners_of_the_way_home_where_it_may_fly_straight():
     """Seen free, not too steep and clear: straight home; a house in the way keeps the corner."""
     t = _class_a(_look_around((0.0, 0.0, 7.5)))

@@ -58,7 +58,7 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 ```
 
 In the last evaluation (2026-12-02) it flew 26 survey stations, skipping two
-over the neighbour's roof, photographed 22 sections and judged 23 of 27 right,
+over the neighbour's roof, photographed 21 sections and judged 22 of 27 right,
 without photographing any of the neighbour's gutters, never within 3 m of a
 branch and never under a crown. It does not pass yet: it misses the corner
 behind the trees and the south end of the gutter facing the neighbour, and the
@@ -81,8 +81,8 @@ earlier 18.5 m cutoff all six scenarios pass. Two tree scenes were added on
 2026-12-01 to measure where the flight logic fails with trees against the house.
 Both tree scenes now fly through in Gazebo, keeping 3 m from every branch and
 never under a crown, but neither passes yet: corners behind trees are missed,
-and on `tree_front` the tree and a street light leave no room for survey
-stations in front of the house, so most of its front gutter is not found.
+and on `tree_front` part of the front gutter, behind the tree, is still not
+found.
 Individual failures are documented in the roadmap. Reading the correct unit boundary from a photo is a
 separate open problem.
 
@@ -140,7 +140,7 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 ```
 
 最近一次评测（2026-12-02）中，它飞了 26 个测绘站点（跳过邻居屋顶上方的两个），拍了
-22 段，27 段中判对 23 段，没有拍到邻居的水槽，离树枝始终在 3 米以外，也没有飞进树冠
+21 段，27 段中判对 22 段，没有拍到邻居的水槽，离树枝始终在 3 米以外，也没有飞进树冠
 下方。它还不能通过：树后面那个角和朝向邻居那条水槽的南端漏掉了，报告也还没说明两栋
 房子之间那段水槽为什么没检查。在树和近邻旁飞行
 正是当前的工作。本节会随着 Wukong 能应对的最复杂场景更新。
@@ -155,8 +155,8 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 坡度跳过远侧低圈，仍未解决。在之前的 18.5 米下六个
 场景全部通过。2026-12-01 新增了两个树木场景，用来测出飞行逻辑在树木贴近房屋时哪里
 失败。两个树木场景现在都能在 Gazebo 中飞完，离每根枝条都在 3 米以外、不进树冠
-下方，但都还不能通过：树后面的角会漏掉；`tree_front` 中那棵树和一根路灯杆让房前没有
-地方设测绘站点，正面的水槽大部分没有找到。单次失败记录见路线图。如何从照片准确判断目标户的户界，
+下方，但都还不能通过：树后面的角会漏掉；`tree_front` 正面水槽在树后的一段仍然没有
+找到。单次失败记录见路线图。如何从照片准确判断目标户的户界，
 是另一项仍在解决的问题。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。

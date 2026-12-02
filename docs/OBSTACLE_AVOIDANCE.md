@@ -1081,6 +1081,29 @@ review, and items 12–16 were added)
      it; at the crown's edge it would have left 2 m. Now a piece of roof lying mostly
      within a crown's outline is the crown's. Every recorded flight replays as before, and
      both tree scenes fly offline as before.
+   - Done (2026-12-02): stations moved out of a margin. With the tree margin, every ring
+     station in front of tree_front's house fell in the tree's zone or the pole's, though
+     about 3.8 m of the low ring lay free between them: the stations, 9 m apart, did not
+     fall in it. A station in a no-fly zone now moves to the nearest free spot within
+     4.5 m (half the spacing), no further out than its ring and at most 3 m nearer the
+     outline, facing the outline (`HouseTask._station_near`). A moved station stands at
+     the edge of a margin, and past a tree's edge may be twigs never seen: offline, the
+     high ring's south-east corner moved to 6.8 m from the bare tree's trunk, beside the
+     side of the crown the ring had never seen, and came 1.8 m from its twigs. So a moved
+     station keeps 1.5 m more from what is not a building (`station_clear`); buildings are
+     seen whole. Tried and dropped: a crown filled as a circle round its top out to the
+     farthest branch seen, so that its unseen side would count. The circle grew suddenly
+     as more was seen, took in where the drone was, and both tree scenes stopped offline.
+     The house scenes fly offline and replay exactly as before (no station of theirs is
+     in a zone). Offline, tree_front now finds the whole south eave and the porch and
+     misses 2.3 m of the south gutter (all of it but 2.6 m before); one unmoved high
+     ring station still comes 2.8 m from twigs never seen. Gazebo at 10 m with Claude
+     judging (`log/eval_m2/20261202-152746`, KEEP): tree_front 22 of 22 right, never
+     within 3 m; the south eave measured 7.6 m long (2.4 m before), 5.2 m of the south
+     gutter (its east part, towards the tree) and 1.5 m of the porch gutter not
+     photographed. The low ring's station between the tree and the pole was not flown:
+     the high ring had ended in front, and the low ring's first station must be 15
+     degrees on. tree_corner 22 of 27, never within 3 m, missing what it missed before.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the
