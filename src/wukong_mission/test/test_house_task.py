@@ -665,6 +665,40 @@ def test_class_a_backs_out_of_the_margin_of_something_seen_only_on_arrival():
     assert check_plan(skills, lim, initial=(8.0, 0.0, 6.0)).ok
 
 
+def test_class_a_goes_on_round_from_where_it_backs_out_of_a_margin(monkeypatch):
+    """
+    A roof seen only on arrival, 1.6 m below: the next station is planned from outside its margin.
+
+    tree_corner in Gazebo: halfway to a station over the neighbour's eave, its
+    roof was seen just beside and below. That station was rightly skipped, but
+    every other station, every photo and the way home were then planned from
+    inside the margin, and all refused. Gazebo 的 tree_corner：飞往邻居屋檐上方的站点
+    途中，看到其屋面就在旁边稍下方。那个站点被合理地跳过，但其余站点、所有照片和回家路线随后
+    都从余量以内规划，全被拒绝。
+    """
+    t = _class_a(_look_around((0.0, 0.0, 6.0)))
+    t.trail = [(0.0, 0.0, 6.0), (4.0, -6.0, 6.0), (8.0, -8.0, 6.0)]
+    roof = Box(7.0, 12.0, -12.0, -6.5, 4.4, 'surroundings (seen)')      # the neighbour's
+    limits = dataclasses.replace(world().limits, no_fly=(roof,))
+    monkeypatch.setattr(t, '_survey_limits', lambda hm: limits)
+    monkeypatch.setattr(t, '_roof_look', lambda *args: None)
+    t.rect = t.full_rect = Rectangle((16.0, 4.0), 10.0, 8.0, 90.0)       # the house, east of it
+    t.anchor, t.building_top = (16.0, 4.0), 6.0
+    hm = type('HeightMapStub', (), {'ground_level': 0.0})()
+    here = (8.0, -8.0, 6.0, 0.0)
+    planner = Planner(limits, home=t.start)
+    assert any(z.contains(*here[:3]) for z in planner.zones)
+    assert t._plan_start(here, planner) == (4.0, -6.0, 6.0)
+    skills, lim, note = t._next_station(here, hm)
+    assert t.ring == 'high' and t.stations == 1 and 'backing out' in note
+    # The way round is counted from where it was: backing out retraces it.
+    # 绕行角度从原来所在处算：退出是走回头路。
+    assert t._station_from[1] == pytest.approx(t._angle(here))
+    moves = [(g.north, g.east, g.altitude) for g in skills if isinstance(g, GoTo)]
+    assert (4.0, -6.0, 6.0) in moves[:2]                     # out of the margin first
+    assert check_plan(skills, lim, initial=here[:3]).ok
+
+
 def test_class_a_cuts_the_corners_of_the_way_home_where_it_may_fly_straight():
     """Seen free, not too steep and clear: straight home; a house in the way keeps the corner."""
     t = _class_a(_look_around((0.0, 0.0, 7.5)))
