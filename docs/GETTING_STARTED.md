@@ -84,7 +84,9 @@ Snapshot of 2026-11-30, with 10 m as the default depth cutoff. The detailed hist
 
 **Townhouse geometry and unit selection.** A short depth range can hide the
 ridge on both sides. The survey now joins pieces separated only by unseen
-cells into one building and looks across the roof before crossing it.
+cells up a roof's slope, where a hidden ridge is, into one building, and looks
+across the roof before crossing it. Down from an eave is the gap to the
+neighbour, and a tree's crown against the house is not taken as part of it.
 Separately, a window or siding pattern can mislead the photo-based
 unit-boundary estimate; a pass in one scene or a retry does not resolve it.
 Whether the target is an end unit is checked against depth: if the drone has
@@ -213,10 +215,12 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 | M4 树木场景 | `tree_corner`（一棵约两倍屋脊高的云杉立在与邻居相隔 3.5 米的缝前，一棵窄柏贴墙）和 `tree_front`（前方 9 米一棵落叶树，12 米一根路灯杆），2026-12-01 新增，同时加了"离每根枝条至少 3 米"和"拍不到的段要在报告中说明"的检查。两个都还不能通过：`20261201-142710` 的基线中都一张照片没拍。 |
 | 后续工作 | 验证实时刹停、故障降级、定位、较长巡检航线和真实传感器表现。通用外立面巡检与真机飞行属于后续阶段。 |
 
-**联排几何与户界。** 短量程下，从两侧都可能看不到屋脊。现在测绘把只隔着未观测格子的
-几块合并为一栋建筑，并在越过屋顶之前先从屋面上方看一眼。另外，照片里的窗户或墙面材料
-变化还可能干扰户界判断；单次通过或重试成功都不足以说明这个问题已经解决。是否端户
-会用深度核对：无人机若已看过紧挨着这一户的整排尽头外面，就按端户处理，不论照片怎么判断。
+**联排几何与户界。** 短量程下，从两侧都可能看不到屋脊。现在测绘把只隔着未观测格子、
+且沿屋面上坡方向（藏着屋脊的地方）的几块合并为一栋建筑，并在越过屋顶之前先从屋面
+上方看一眼。屋檐往下是与邻居之间的缝隙；贴着房子的树冠不算房子的一部分。另外，照片
+里的窗户或墙面材料变化还可能干扰户界判断；单次通过或重试成功都不足以说明这个问题
+已经解决。是否端户会用深度核对：无人机若已看过紧挨着这一户的整排尽头外面，就按端户
+处理，不论照片怎么判断。
 
 **位姿与可飞空间。** 深度帧按成像时刻的位姿投影，但航向和高度误差仍会影响扫描对齐
 与照片中的水槽位置。固定前视传感器有上下盲区，已观测空间和坡度限制会使航线绕行。

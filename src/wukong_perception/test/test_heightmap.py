@@ -9,8 +9,8 @@ import pytest
 
 from test_geometry import synthetic_house  # noqa: I100 - sibling test module
 from wukong_perception.geometry import Eave
-from wukong_perception.heightmap import (_extend, buildings, eave_lines, edge_cells,
-                                         ground_height, HeightMap)
+from wukong_perception.heightmap import (_extend, building_rectangle, buildings, eave_lines,
+                                         edge_cells, ground_height, HeightMap, roof_cells)
 
 
 def _eaves(points, takeoff=(0.0, 0.0)):
@@ -200,10 +200,184 @@ def test_an_eave_seen_with_nothing_behind_it_has_no_back():
                    _block(10.4, 17.6, 4.9, 5.1, 0.0, 2.8),
                    _block(0.0, 28.0, -12.0, 12.0, 0.0, 0.0, step=0.3)])
     house = (p[:, 0] > 10.0) & (p[:, 0] < 18.0) & (np.abs(p[:, 1]) < 5.0) & (p[:, 2] == 0.0)
-    blds, eaves = _eaves(p[~house])
+    hm = HeightMap.from_points(p[~house], res=0.2)
+    eaves = eave_lines(hm, edge_cells(hm, hm.raised(1.5)))
+    assert buildings(hm, (0.0, 0.0)) == []       # on its own: no roof seen, no building yet
     south = [e for e in eaves if e.side_bearing_deg == pytest.approx(180.0, abs=20)
              and abs(e.point(0.5)[1]) < 1.0]
     north = [e for e in eaves if e.side_bearing_deg % 360 == pytest.approx(0.0, abs=20)
              and abs(e.point(0.5)[1]) < 1.0]
     assert [round(e.start[0]) for e in south] == [10]
     assert [round(e.start[0]) for e in north] == [18]
+
+
+def _hip_roof(n0, n1, e0, e1, eave=5.5, pitch=28.0, step=0.1):
+    """Return points on a hipped roof over the outline, and on the ground round it."""
+    n, e = np.meshgrid(np.arange(n0, n1 + 1e-9, step), np.arange(e0, e1 + 1e-9, step))
+    rise = np.minimum(np.minimum(n - n0, n1 - n), np.minimum(e - e0, e1 - e))
+    z = eave + rise * math.tan(math.radians(pitch))
+    return np.column_stack([n.ravel(), e.ravel(), z.ravel()])
+
+
+def _conifer(n0, e0, height=16.0, radius=3.5, keep=None, seed=0):
+    """Return points on a conifer's drooping whorls of branches: rough, steep, full of gaps."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for z in np.arange(0.5, height - 0.5, 0.45):
+        r = radius * (height - z) / height
+        for az in np.arange(0.0, 2 * math.pi, 1.1 / max(r, 0.4)) + rng.uniform(0, 1):
+            t = np.arange(0.0, r * rng.uniform(0.85, 1.1), 0.1)
+            for w in (-0.15, 0.0, 0.15):
+                out.append(np.column_stack([n0 + t * math.cos(az) - w * math.sin(az),
+                                            e0 + t * math.sin(az) + w * math.cos(az),
+                                            z - 0.27 * t]))
+    p = np.vstack(out)
+    return p if keep is None else p[keep(p)]
+
+
+def _gutter(n0, n1, e0, e1, eave=5.5):
+    """Return points on the lip of a gutter round a roof: 0.16 m out, 0.09 m over the eave."""
+    a0, a1, b0, b1 = n0 - 0.16, n1 + 0.16, e0 - 0.16, e1 + 0.16
+    n, e = np.arange(a0, a1 + 1e-9, 0.05), np.arange(b0, b1 + 1e-9, 0.05)
+    lip = np.vstack([np.column_stack([n, np.full(len(n), b0)]),
+                     np.column_stack([n, np.full(len(n), b1)]),
+                     np.column_stack([np.full(len(e), a0), e]),
+                     np.column_stack([np.full(len(e), a1), e])])
+    return np.column_stack([lip, np.full(len(lip), eave + 0.09)])
+
+
+def _ground(n0=0.0, n1=30.0, e0=-28.0, e1=14.0, away_from=()):
+    p = _block(n0, n1, e0, e1, 0.0, 0.0, step=0.2)
+    for a, b, c, d in away_from:
+        p = p[~((p[:, 0] > a) & (p[:, 0] < b) & (p[:, 1] > c) & (p[:, 1] < d))]
+    return p
+
+
+# The house of tree_corner, its neighbour 2.5 m away between the overhangs, the gap
+# between them hidden, and a spruce in front of it touching the corners of both.
+# tree_corner 的房子，和屋檐相隔 2.5 米的邻居，缝隙没看到，缝前的云杉碰到两栋的檐角。
+HOUSE, NEIGHBOUR = (12.0, 22.0, -6.5, 6.5), (12.0, 22.0, -20.0, -9.0)
+
+
+def _outside(p):
+    """Trim to what is outside both houses' outlines (a spruce pruned back to them)."""
+    keep = np.ones(len(p), bool)
+    for a, b, c, d in (HOUSE, NEIGHBOUR):
+        keep &= ~((p[:, 0] > a) & (p[:, 0] < b) & (p[:, 1] > c) & (p[:, 1] < d))
+    return keep
+
+
+def _corner_scene(tree=True):
+    parts = [_hip_roof(*HOUSE), _hip_roof(*NEIGHBOUR),
+             _ground(away_from=[HOUSE, NEIGHBOUR, (6.0, 22.0, -11.0, -4.5)])]
+    if tree:
+        parts.append(_conifer(10.0, -7.75, keep=_outside))
+    return HeightMap.from_points(np.vstack(parts), res=0.2)
+
+
+def test_a_conifer_against_the_wall_is_not_the_house_nor_a_bridge_to_the_neighbour():
+    # Gazebo, tree_corner: house, spruce and neighbour were one building, 29 m by
+    # 15 m and 16 m high; rings, stations and eaves went by it.
+    # Gazebo 的 tree_corner：房子、云杉、邻居曾被当成一栋 29×15 米、16 米高的建筑。
+    hm = _corner_scene()
+    for unseen_gap in (0.0, 4.0):
+        found = buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0, unseen_gap=unseen_gap)
+        assert len(found) == 2                               # no spruce among them either
+        house = found[0]
+        assert house.top == pytest.approx(5.5 + 5.0 * math.tan(math.radians(28)), abs=0.3)
+        r = building_rectangle(hm, house)
+        assert sorted((r.length, r.width)) == pytest.approx([10.0, 13.0], abs=0.6)
+        eaves = eave_lines(hm, edge_cells(hm, house.cells))
+        assert all(e.height == pytest.approx(5.5, abs=0.4) for e in eaves)   # none in the crown
+
+
+def test_a_roof_is_flat_and_a_crown_is_not():
+    hm = _corner_scene()
+    roof, rough, _ = roof_cells(hm)
+    for cells, outline in ((roof, HOUSE), (roof, NEIGHBOUR)):
+        a, b = hm.cell(outline[0] + 0.1, outline[2] + 0.1)
+        c, d = hm.cell(outline[1] - 0.1, outline[3] - 0.1)
+        assert cells[a:c, b:d].mean() > 0.97
+    i, j = np.meshgrid(*[np.arange(k) for k in hm.top.shape], indexing='ij')
+    n, e = hm.center((i, j))
+    crown = (np.hypot(n - 10.0, e + 7.75) < 2.0) & hm.raised(2.5)
+    assert crown.sum() > 150
+    assert roof[crown].mean() < 0.03 and rough[crown].mean() > 0.8
+
+
+def test_bare_branches_near_a_house_are_no_part_of_it():
+    # Gazebo, tree_front: a bare tree 3.4 m from the garage joined it through cells
+    # never seen, and the outline went from 19 x 13 m to 21 x 25 m.
+    # Gazebo 的 tree_front：离车库 3.4 米的光枝落叶树隔着没看到的格子连上了房子。
+    rng = np.random.default_rng(1)
+    twigs = []
+    for _ in range(45):
+        a, r0, z0 = rng.uniform(0, 2 * math.pi), rng.uniform(0.3, 3.0), rng.uniform(3.0, 10.0)
+        t = np.arange(0.0, rng.uniform(1.0, 2.0), 0.05)
+        twigs.append(np.column_stack([5.5 + (r0 + 0.6 * t) * math.cos(a),
+                                      (r0 + 0.6 * t) * math.sin(a), z0 + 0.8 * t]))
+    p = np.vstack([_hip_roof(*HOUSE), *twigs,
+                   _ground(away_from=[(1.0, 23.0, -6.0, 6.0), HOUSE])])
+    hm = HeightMap.from_points(p, res=0.2)
+    found = buildings(hm, (0.0, 0.0), min_height=2.5, min_area=8.0, unseen_gap=4.0)
+    assert len(found) == 1
+    r = building_rectangle(hm, found[0])
+    assert sorted((r.length, r.width)) == pytest.approx([10.0, 13.0], abs=0.5)
+    assert found[0].top < 8.6
+
+
+def test_two_houses_with_the_gap_between_them_hidden_stay_apart():
+    # Down from each roof towards the gap is its eave: only up a roof is there more
+    # of it out of view. 屋面朝缝隙是下坡，尽头是屋檐；只有上坡方向才可能还有没看到的屋面。
+    hm = _corner_scene(tree=False)
+    assert len(buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0, unseen_gap=4.0)) == 2
+
+
+def test_a_roof_with_a_gutter_slopes_up_from_its_eave():
+    # Gazebo, tree_corner: seen from a window mostly off the roof, the gutter and
+    # the last of the roof looked level, so the way up from the eave was any way,
+    # and the neighbour's roof grew across the hidden gap to the house.
+    # Gazebo 的 tree_corner：从大半在屋面外的窗口看，檐槽和屋面最后一排是平的，从屋檐
+    # 往哪边都算上坡，邻居的屋面穿过没看到的缝隙长到了房子上。
+    hm = HeightMap.from_points(np.vstack([_hip_roof(*HOUSE), _hip_roof(*NEIGHBOUR),
+                                          _gutter(*HOUSE), _gutter(*NEIGHBOUR),
+                                          _ground(away_from=[HOUSE, NEIGHBOUR,
+                                                             (6.0, 22.0, -11.0, -4.5)])]),
+                               res=0.2)
+    roof, _, (up_n, up_e) = roof_cells(hm)
+    for n in np.arange(13.0, 21.0, 0.4):
+        house, neighbour = hm.cell(n, HOUSE[2] - 0.1), hm.cell(n, NEIGHBOUR[3] + 0.1)
+        assert roof[house] and roof[neighbour]
+        assert up_e[house] > 0.3 and up_e[neighbour] < -0.3      # up is away from the gap
+    assert len(buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0, unseen_gap=4.0)) == 2
+
+
+def test_branch_tops_by_an_eave_are_not_its_roof():
+    # Gazebo, tree_corner: the spruce in front of the gap was trimmed back to both
+    # houses; the flat tops of its branches by the gutters fitted a plane with the
+    # gutter as well as a roof does, joined each roof, and bridged the gap.
+    # Gazebo 的 tree_corner：缝前修剪过的云杉，檐槽旁平整的枝顶和檐槽一起拟合出与屋面一样
+    # 好的平面，并进了两边的屋面，把缝隙连上了。The heights are those seen there.
+    tops = [_block(12.0, 12.6, -8.84, -8.24, 4.7, 4.7, step=0.05),     # under one eave
+            _block(12.0, 12.6, -7.26, -6.66, 6.0, 6.0, step=0.05)]     # over the other
+    hm = HeightMap.from_points(np.vstack([_hip_roof(*HOUSE), _hip_roof(*NEIGHBOUR),
+                                          _gutter(*HOUSE), _gutter(*NEIGHBOUR), *tops,
+                                          _conifer(9.5, -7.75, keep=_outside),
+                                          _ground(away_from=[HOUSE, NEIGHBOUR,
+                                                             (6.0, 22.0, -11.0, -4.5)])]),
+                               res=0.2)
+    roof, _, _ = roof_cells(hm)
+    assert not any(roof[hm.cell(12.3, e)] for e in (-8.7, -8.5, -7.1, -6.9))
+    for unseen_gap in (0.0, 4.0):
+        assert len(buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0,
+                             unseen_gap=unseen_gap)) == 2
+
+
+def test_rough_cells_a_line_wide_at_a_houses_edge_stay_with_it():
+    # Scans that do not line up leave a step a cell or two wide where blocks meet.
+    # 扫描没对齐时，高低屋面交界处会留下一两格宽的台阶，它们仍属于房子。
+    p = np.vstack([_hip_roof(*HOUSE), _block(13.0, 21.0, 6.5, 6.9, 3.0, 5.0, step=0.1),
+                   _ground(away_from=[HOUSE, (13.0, 21.0, 6.4, 7.0)])])
+    hm = HeightMap.from_points(p, res=0.2)
+    house = buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0)[0]
+    assert all(house.cells[hm.cell(n, 6.7)] for n in np.arange(13.5, 20.5, 0.4))

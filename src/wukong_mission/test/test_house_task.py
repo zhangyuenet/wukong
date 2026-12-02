@@ -762,3 +762,27 @@ def test_an_end_unit_row_does_not_go_on_past_its_own_end(end_unit, east_end):
     east = [hm.origin[1] + (j + 0.5) * 0.5 for _, j in cells]
     assert max(east) == pytest.approx(east_end, abs=0.5)
     assert min(east) == pytest.approx(-13.0 - 15.0, abs=0.5)  # the row goes on westwards
+
+
+def test_a_tree_against_the_house_is_no_part_of_it_but_still_in_the_way():
+    # The building no longer takes the crown in (heightmap.roof_cells); the planner's
+    # no-fly zones must. 树冠不再算作建筑的一部分，但必须仍在规划器的禁飞区里。
+    from wukong_perception.heightmap import building_rectangle, buildings, HeightMap
+    rng = np.random.default_rng(0)
+    a, t = rng.uniform(0, 2 * math.pi, 6000), np.sqrt(rng.uniform(0, 1, 6000)) * 2.0
+    crown = np.column_stack([9.0 + t * np.cos(a), -5.0 + t * np.sin(a),
+                             12.0 - 5.0 * t + rng.uniform(-0.8, 0.8, 6000)])
+    crown = crown[crown[:, 0] < 10.9]                       # trimmed at the wall
+    n, e = np.meshgrid(np.arange(-2.0, 10.9, 0.2), np.arange(-14.0, 14.0, 0.2))
+    ground = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])
+    hm = HeightMap.from_points(np.vstack([_block((16.0, 0.0), (10.0, 14.0), 6.0), crown,
+                                          ground]), res=0.2)
+    t = _row_task(Rectangle((16.0, 0.0), 14.0, 10.0, 90.0), None)
+    t.is_row = False
+    t.depth = _Scans(ground)
+    house = buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0)[0]
+    t.full_rect = t.rect = building_rectangle(hm, house)
+    assert 6.0 <= house.top <= 6.5                     # the roof's, not the tree's (12 m)
+    seen = t._survey_limits(hm).no_fly[0]
+    assert seen.contains(9.0, -5.0, 8.0) and seen.contains(8.0, -5.0, 5.0)
+    assert not seen.contains(4.0, -5.0, 5.0)

@@ -446,6 +446,17 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   photo, tree_front flew home early after a step near the pole was rejected, and came
   2.7 m from a branch and 2.6 m from the pole. Details in OBSTACLE_AVOIDANCE.md section 9,
   step 2.
+- A crown is no part of the house (2026-12-01): a building is made of roofs, flat over a
+  metre; a crown joins nothing, and unseen cells are crossed only up a roof's slope. On
+  the baseline flight's scans the target is now the house, 19.2 x 13.0 m, not house,
+  spruce and neighbour (32.8 x 15.6 m, 16.1 m high); offline, tree_corner surveys the
+  house alone and photographs nothing of the neighbour's. The house scenes fly offline
+  exactly as before. In Gazebo (`log/eval_m2/20261201-202024`, `-210917`) clean, row_end,
+  basic and rotated pass; row_middle and two_storey did not finish a flight in three tries
+  each, the simulation stalling that evening (DEV_SETUP.md). Both tree scenes were judged
+  detached and still took no photo: their rings ran into the neighbour's roof
+  (tree_corner) and past the deciduous tree (tree_front), and found no way on through
+  space seen free. Next: stations and paths that another building or a tree blocks.
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,
   visual localization, wind and sensor noise.
 

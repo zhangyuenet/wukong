@@ -109,31 +109,62 @@ def buildings(hm: HeightMap, takeoff: Tuple[float, float], min_height: float = 1
               open_from: Optional[Callable[[float, float, float], float]] = None,
               drop: float = 1.0) -> List[Building]:
     """
-    Find connected raised regions, nearest first. Gaps up to `gap` m are bridged.
+    Find the buildings: connected roofs and what stands against them, nearest first.
+
+    A building has a roof (roof_cells), and what is raised right beside it and
+    no higher belongs to it: its edges, gutters and walls. A tree against the
+    wall does not, nor does what lies beyond the tree: in a scene with a spruce
+    in front of the gap between two houses, all three were taken for one
+    building, 29 m by 15 m and as tall as the spruce. Left out here, a tree is
+    no less an obstacle: the planner's zones come from every cell seen
+    (surfaces_from_heightmap). Gaps up to `gap` m are bridged.
+    一栋建筑有屋面（roof_cells），紧挨着屋面、不高出屋面的凸起部分属于它：边缘、水槽和墙。
+    贴墙的树不属于它，树另一侧的东西也不属于：两栋房子之间的缝前有一棵云杉时，三者曾被当成
+    一栋 29×15 米、和云杉一样高的建筑。树不算建筑，但仍是障碍：禁飞区取自看到的每个格子。
 
     Pieces with only unseen cells between them, up to unseen_gap m apart, are
     one building: a roof deeper than the depth camera reaches from either side
     shows as a front and a back piece, the ridge between them never in range.
+    Each roof is grown half that way, only up its slope (_through_unseen).
     open_from(north, east, height), if given, says how far down from height
     (altitude frame) a column is seen free, unbroken (VoxelMap.open_down_from).
     An unseen cell seen free from the height of the roof beside it down to more
     than `drop` below that is not crossed: the roof ends before it. Rays through
     a window, under a roof never seen, do not reach up to the roof's height.
     只隔着没看到的格子、相距不超过 unseen_gap 米的几块算同一栋：进深超过深度相机从两侧
-    所及的屋顶，会分成前后两块，中间的屋脊始终不在量程内。open_from 给出一列从某个高度往下
+    所及的屋顶，会分成前后两块，中间的屋脊始终不在量程内。每片屋面只沿上坡方向长出一半距离。
+    open_from 给出一列从某个高度往下
     连续确认为空到多低：从旁边屋面的高度往下确认为空、一直到比它低 drop 米以上的格子不能
     越过，屋面在那之前已经结束。透过窗户、在没看到的屋顶下方穿过的射线够不到屋面的高度。
     """
     raised = hm.raised(min_height)
+    roof, rough, uphill = roof_cells(hm)
+    roof &= raised
+    # A crown is rough all over; a house's own rough cells (a step between blocks,
+    # scans that do not line up) are a line a cell or two wide. The crown takes
+    # its thin outskirts with it. 树冠是成片粗糙；房屋自身的粗糙格子（高低交界、扫描
+    # 没对齐）只有一两格宽。树冠连同稀疏的外缘一起排除。
+    rough &= raised
+    crown = _dilate(_eroded(rough, 1), 1 + max(1, int(round(0.6 / hm.res))))
+    # Only roofs, and what is too sparsely seen to tell, connect: a crown may
+    # touch two houses at once. What stands against a roof joins it below.
+    # 只有屋面（和点太少看不准的格子）才能连通，树冠可能同时碰到两栋房子；
+    # 紧挨屋面的格子在下面归入。
+    against = _beside(hm, roof, raised) & ~crown
+    solid = (raised & ~crown & (~rough | against)) | roof
     # Close small holes (unseen cells under eaves, between scans). 补上小空洞。
     k = max(1, int(round(gap / hm.res)))
-    grown = _dilate(raised, k)
+    grown = _dilate(solid, k)
     if unseen_gap > 0:
-        grown |= _through_unseen(hm, raised, unseen_gap / 2, open_from, drop)
+        # From roofs only: the twigs of a bare tree are no bridge. 只从屋面出发。
+        grown |= _through_unseen(hm, roof, uphill, unseen_gap / 2, open_from, drop)
     labels, n = _label(grown)
     out = []
     for lab in range(1, n + 1):
-        mask = (labels == lab) & raised
+        mask = (labels == lab) & solid
+        if not (mask & roof).any():
+            continue
+        mask |= _beside(hm, mask & roof, raised) & ~crown
         if mask.sum() * hm.res ** 2 < min_area:
             continue
         idx = np.argwhere(mask)
@@ -145,37 +176,231 @@ def buildings(hm: HeightMap, takeoff: Tuple[float, float], min_height: float = 1
     return out
 
 
-def _through_unseen(hm: HeightMap, raised: np.ndarray, reach: float,
-                    open_from: Optional[Callable[[float, float, float], float]],
-                    drop: float) -> np.ndarray:
+def roof_cells(hm: HeightMap, window: float = 1.0, share: float = 0.5, max_slope: float = 1.5,
+               max_rms: float = 0.2, tol: float = 0.3, inset: float = 0.4,
+               min_inset_area: float = 0.4, low: float = 1.5
+               ) -> Tuple[np.ndarray, np.ndarray, Tuple[np.ndarray, np.ndarray]]:
     """
-    Return the raised cells grown by up to reach m through unseen cells only.
+    Return (roof, rough, uphill): roof cells, cells well seen but on no flat surface, slopes.
 
-    Each unseen cell takes the height of the highest roof next to it, and is
-    not entered if open_from shows it seen free from that height down to more
-    than drop below it. 只穿过没看到的格子向外长 reach 米。每个格子取旁边最高的屋面
-    高度；从那个高度往下确认为空、一直到比它低 drop 米以上的就不进入。
+    uphill: each roof cell's slope (m per m along the rows and the columns), nan
+    where no roof's core is near enough to tell.
+
+    A roof is a flat enough surface about a metre across or more.
+
+    A cell is on a surface if it lies within tol of the plane fitted to some
+    window that holds it, at least share of it seen, sloping at most max_slope
+    (m per m) with the cells within max_rms of the plane. At a roof's edge, or
+    where a low roof meets a higher wall, some window further in fits. A
+    surface is a roof if min_inset_area of it is left inset m in from its
+    edge, its core. Outside the core a cell is roof only within tol of the
+    core's plane carried out to it, and takes the core's slope. Measured in
+    Gazebo (10 m range, 1 m windows): roofs slope 0.2..0.65 and are within 0.1
+    of the plane, 99% of their cells found; conifers slope 2 to 7, 0.4..1.3
+    off, 4% found, and what a bare tree's branches make is in patches of 3 m^2
+    at most, under 0.1 m^2 inset, the smallest roof 1.4 m^2. Cells lower than
+    low are not looked at (the ground beside a wall).
+    返回屋面上的格子：足够平整、至少约一米见方的面。格子落在某个包含它的窗口拟合出的平面
+    附近（tol 以内），该窗口至少 share 有数据，坡度不超过 max_slope，残差不超过 max_rms。
+    屋面边缘、低屋面与高墙交界处，总有更靠里的窗口拟合得好。从边缘向里缩 inset 米后还剩
+    min_inset_area 的面（核心）才是屋面。核心以外的格子要落在核心平面的延长面上（tol 以内）
+    才算屋面，坡度取核心的。Gazebo 实测：屋面坡度 0.2–0.65、残差 0.1 以内；针叶树冠坡度
+    2–7、残差 0.4–1.3；落叶树枝条凑出的片最大 3 平方米，内缩后不到 0.1，最小的屋面 1.4。
+    """
+    r = max(1, int(round(window / hm.res)) // 2)
+    top = np.nan_to_num(hm.top, nan=-np.inf)
+    ok = top >= low
+    z = np.where(ok, top, 0.0)
+    a, b, c, rms, n = _plane_fits(z, ok, r, hm.res)
+    flat = (n >= share * (2 * r + 1) ** 2) & (rms <= max_rms) & (np.hypot(a, b) <= max_slope)
+    on = np.zeros(top.shape, bool)
+    best = np.full(top.shape, -np.inf)
+    # The slope at a cell is that of the window holding it with the most cells
+    # seen, the flattest of those: a window mostly off the roof fits its few
+    # cells closely whatever the slope, and at an eave the gutter and the last
+    # of the roof looked level. 格子的坡度取包含它、看到格子最多的窗口（其中最平的）：
+    # 大半在屋面外的窗口，不论坡度都能把它那几个格子拟合得很好，屋檐处的檐槽和屋面
+    # 最后一排看起来是平的。
+    score = n - rms / max(max_rms, 1e-9) / 2
+    fit = [np.zeros(top.shape), np.zeros(top.shape), np.zeros(top.shape)]  # a, b, height
+    for di in range(-r, r + 1):
+        for dj in range(-r, r + 1):
+            # The window centred (di, dj) from the cell, and its plane at the cell.
+            # 以偏移 (di, dj) 为中心的窗口，以及它的平面在该格的高度。
+            ai, bi = _moved(a, di, dj), _moved(b, di, dj)
+            plane = _moved(c, di, dj) - di * hm.res * ai - dj * hm.res * bi
+            here = _moved(flat, di, dj) & ok & (np.abs(z - plane) <= tol)
+            on |= here
+            better = here & (_moved(score, di, dj) > best)
+            best = np.where(better, _moved(score, di, dj), best)
+            fit = [np.where(better, v, u) for u, v in zip(fit, (ai, bi, plane))]
+    rough = ok & ~on & (n >= share * (2 * r + 1) ** 2)
+    core = _eroded(on, max(1, int(round(inset / hm.res))))
+    labels, _ = _label(on)
+    area = np.bincount(labels[core], minlength=labels.max() + 1) * hm.res ** 2
+    keep = area >= min_inset_area
+    keep[0] = False
+    roof = keep[labels]
+    # A roof's edge, outside its core, is what lies on the core's plane carried
+    # out to it; its slope, and the way up from it, are the core's. Branches by
+    # an eave fit a plane with the gutter as well as any roof does, at the
+    # roof's height but not on its slope. 核心以外的屋面边缘，是落在核心平面延长面上
+    # 的格子；它的坡度和上坡方向取核心的。屋檐旁的树枝和檐槽也能拟合出很好的平面，高度
+    # 与屋面相当，但坡度不是屋面的。
+    rows, cols = np.indices(top.shape).astype(float)
+    a, b, h, i0, j0 = _spread([*fit, rows, cols], core & roof,
+                              max(1, int(round(inset / hm.res))) + 1)
+    carried = h + (rows - i0) * hm.res * a + (cols - j0) * hm.res * b
+    roof &= core | (np.abs(z - carried) <= tol)
+    return roof, rough, (a, b)
+
+
+def _spread(values: Sequence[np.ndarray], known: np.ndarray, steps: int) -> List[np.ndarray]:
+    """Return values with each cell within steps of a known one given the nearest's; else nan."""
+    out = [np.where(known, v, np.nan) for v in values]
+    have = known.copy()
+    for _ in range(steps):
+        nxt, new = [o.copy() for o in out], have.copy()
+        for di, dj in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+            src = _moved(have, di, dj) & ~new
+            for o, v in zip(nxt, out):
+                o[src] = _moved(np.nan_to_num(v), di, dj)[src]
+            new |= src
+        out, have = nxt, new
+    return out
+
+
+def _plane_fits(z: np.ndarray, ok: np.ndarray, r: int, res: float):
+    """
+    Fit a plane to the ok cells of every (2r+1)^2 window.
+
+    Returns (a, b, c, rms, n) per cell: height c at the centre, a and b per
+    metre along the rows and columns, the fit's rms (inf if undetermined) and
+    the cells used. 对每个窗口拟合平面。
+    """
+    w = ok.astype(float)
+    n, sx, sy, sxx, sxy, syy, sz, sxz, syz, szz = np.zeros((10, *z.shape))
+    for di in range(-r, r + 1):
+        for dj in range(-r, r + 1):
+            x, y = di * res, dj * res
+            wk, zk = _moved(w, di, dj), _moved(z, di, dj)
+            n += wk
+            sx += wk * x
+            sy += wk * y
+            sxx += wk * x * x
+            sxy += wk * x * y
+            syy += wk * y * y
+            sz += zk
+            sxz += zk * x
+            syz += zk * y
+            szz += zk * zk
+    m = np.maximum(n, 1.0)
+    cxx, cxy, cyy = sxx - sx * sx / m, sxy - sx * sy / m, syy - sy * sy / m
+    cxz, cyz, czz = sxz - sx * sz / m, syz - sy * sz / m, szz - sz * sz / m
+    det = cxx * cyy - cxy * cxy
+    good = det > 1e-3 * (m * res * res) ** 2        # not all in one line
+    d = np.where(good, det, 1.0)
+    a, b = (cxz * cyy - cyz * cxy) / d, (cyz * cxx - cxz * cxy) / d
+    rms = np.sqrt(np.maximum(czz - a * cxz - b * cyz, 0.0) / m)
+    return a, b, (sz - a * sx - b * sy) / m, np.where(good, rms, np.inf), n
+
+
+def _moved(a: np.ndarray, di: int, dj: int) -> np.ndarray:
+    """Return a with the value from (i + di, j + dj) at (i, j); zero beyond the edge."""
+    out = np.zeros_like(a)
+    rows, cols = a.shape
+    i0, i1, j0, j1 = max(0, -di), min(rows, rows - di), max(0, -dj), min(cols, cols - dj)
+    if i0 < i1 and j0 < j1:
+        out[i0:i1, j0:j1] = a[i0 + di:i1 + di, j0 + dj:j1 + dj]
+    return out
+
+
+def _eroded(mask: np.ndarray, k: int) -> np.ndarray:
+    """Return the cells of mask whose whole (2k+1)^2 window is in it."""
+    out = mask.copy()
+    for di in range(-k, k + 1):
+        for dj in range(-k, k + 1):
+            out &= _moved(mask, di, dj)
+    return out
+
+
+def _beside(hm: HeightMap, roof: np.ndarray, raised: np.ndarray, reach: float = 0.6,
+            above: float = 0.5) -> np.ndarray:
+    """
+    Return roof and the raised cells within reach of it, no more than above over it.
+
+    The roof's edges, its gutters (and what lies in them), the wall under it.
+    屋面边缘、水槽（及其中的杂物）、屋面下的墙。
+    """
+    height = np.where(roof, np.nan_to_num(hm.top), -np.inf)
+    near = height
+    for _ in range(max(1, int(round(reach / hm.res)))):
+        near = _grey_dilate(near)
+    return raised & (np.nan_to_num(hm.top) <= near + above)
+
+
+def _through_unseen(hm: HeightMap, roof: np.ndarray, uphill: Tuple[np.ndarray, np.ndarray],
+                    reach: float,
+                    open_from: Optional[Callable[[float, float, float], float]],
+                    drop: float, cos_up: float = 0.87, flat: float = 0.1) -> np.ndarray:
+    """
+    Return the roof cells grown by up to reach m, up the roof's slope, through unseen cells.
+
+    What is out of view on a deep roof is its ridge, up from what was seen of
+    either side. Down from it is the eave, and across the gap beyond it a
+    neighbour's: two houses 3.5 m apart, the gap between them hidden by a tree,
+    were one building. So a cell is entered only within 30 deg (cos_up) of
+    uphill from the roof cell it was reached from (uphill: the slopes, m per m
+    along rows and columns), any way from a roof flatter than flat. Each unseen
+    cell takes the height of the highest roof next to it, and is not entered if
+    open_from shows it seen free from that height down to more than drop below
+    it. 只沿屋面的上坡方向穿过没看到的格子，最多长 reach 米：深屋顶没看到的是屋脊，在看到
+    部分的上坡方向；下坡方向是屋檐，再过去是邻居家（相隔 3.5 米、缝被树挡住的两栋房子曾被
+    连成一栋）。每个格子取旁边最高的屋面高度；从那个高度往下确认为空、一直到比它低 drop 米
+    以上的就不进入。
     """
     unseen = ~np.isfinite(hm.top)
-    height = np.where(raised, hm.top, -np.inf)
-    out = raised.copy()
-    blocked = np.zeros_like(raised)
+    height = np.where(roof, hm.top, -np.inf)
+    out = roof.copy()
+    blocked = np.zeros_like(roof)
+    rows, cols = roof.shape
+    source = np.full((rows, cols, 2), -1)            # the roof cell each was reached from
+    source[roof] = np.argwhere(roof)
+    edge = [tuple(c) for c in np.argwhere(roof & _dilate(unseen, 1))]
     for _ in range(int(round(reach / hm.res))):
-        roof = _grey_dilate(height)
-        front = unseen & ~out & ~blocked & np.isfinite(roof)
-        if open_from is not None:
-            for i, j in np.argwhere(front):
-                n, e = hm.center((int(i), int(j)))
-                h = float(roof[i, j])
-                if open_from(n, e, h + hm.ground_level) - hm.ground_level < h - drop:
-                    front[i, j] = False
-                    # The roof next to it only gets higher: it stays blocked.
-                    # 旁边的屋面只会变高，这个格子一直不能进入。
-                    blocked[i, j] = True
-        if not front.any():
+        tops = _grey_dilate(height)
+        nxt = []
+        for i, j in edge:
+            si, sj = source[i, j]
+            gi, gj = uphill[0][si, sj], uphill[1][si, sj]
+            slope = math.hypot(gi, gj)
+            if not math.isfinite(slope):
+                continue                                # no core of a roof near: no way up
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    a, b = i + di, j + dj
+                    if not (0 <= a < rows and 0 <= b < cols) or not unseen[a, b] \
+                            or out[a, b] or blocked[a, b]:
+                        continue
+                    run = math.hypot(a - si, b - sj)
+                    if slope > flat and gi * (a - si) + gj * (b - sj) < cos_up * slope * run:
+                        continue                       # not up the roof from there
+                    if open_from is not None:
+                        n, e = hm.center((a, b))
+                        h = float(tops[a, b])
+                        if open_from(n, e, h + hm.ground_level) - hm.ground_level < h - drop:
+                            # The roof next to it only gets higher: it stays blocked.
+                            # 旁边的屋面只会变高，这个格子一直不能进入。
+                            blocked[a, b] = True
+                            continue
+                    out[a, b] = True
+                    source[a, b] = si, sj
+                    nxt.append((a, b))
+        if not nxt:
             break
-        out |= front
-        height = np.where(front, roof, height)
+        for a, b in nxt:
+            height[a, b] = tops[a, b]
+        edge = nxt
     return out
 
 
