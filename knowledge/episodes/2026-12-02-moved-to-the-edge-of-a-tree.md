@@ -62,3 +62,14 @@ safe only if the obstacle is known whole. Things seen in part, such as a bare cr
 one side, need a further allowance at a moved point. Spending the allowance only where
 points are moved keeps the tighter margin elsewhere, where it is what the planner can
 afford.
+
+## Correction (2026-12-03)
+
+The last sentence of the lesson was wrong. A station that was never moved can lie at the
+edge of a margin too: the ring puts stations every 9 m whatever stands there. In a Gazebo
+flight of `tree_front` (`log/eval_m2/20261202-235457`), high ring station 11 lay 3.3 m
+from what had been seen of the bare crown, so it stayed where the ring put it, and
+hovered 2.7 m from twigs 2 cm thick. The allowance is for a crown seen in part, and a
+bare crown is seen in part all through the survey: now the survey keeps it from a bare
+crown everywhere, not only at a moved station. See
+[2026-12-03-twigs-by-a-ring-station](2026-12-03-twigs-by-a-ring-station.md).

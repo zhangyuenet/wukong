@@ -191,6 +191,34 @@ def crowns(hm: HeightMap, mask: np.ndarray, min_top: float = 2.5,
     a garden would fill the garden.
     """
     top = np.where(mask, hm.top, np.nan)
+    for _, inside, t in _crown_outlines(hm, mask, min_top, join):
+        # Never lower: another group's taller cells may lie in this outline.
+        top[inside] = np.fmax(top[inside], t)
+    return top
+
+
+def bare_crowns(hm: HeightMap, mask: np.ndarray, min_top: float = 2.5, join: float = 1.0,
+                max_seen: float = 0.4) -> np.ndarray:
+    """
+    Return the outlines of the bare crowns among mask's (as crowns fills them).
+
+    A crown is bare when under max_seen of its outline's cells hold a point:
+    branches with gaps, seen from above as lines across the outline. In
+    Gazebo, tree_front's deciduous crown held points in 22 to 27% of its
+    outline's cells, all through the flight; tree_corner's spruce in 87 to
+    94%, the conifer against its wall 78 to 100%. A bare crown's twigs, 2 or
+    3 cm thick, are too thin for the depth camera: more of it may stand past
+    what was seen.
+    """
+    out = np.zeros(mask.shape, dtype=bool)
+    for cells, inside, _ in _crown_outlines(hm, mask, min_top, join):
+        if cells.sum() < max_seen * inside.sum():
+            out |= inside
+    return out
+
+
+def _crown_outlines(hm: HeightMap, mask: np.ndarray, min_top: float, join: float):
+    """Yield each crown among mask's cells (crowns): its cells, its convex outline, its top."""
     labels, n = _label(_dilate(mask, max(1, int(round(join / hm.res)))))
     for lab in range(1, n + 1):
         cells = (labels == lab) & mask
@@ -199,10 +227,7 @@ def crowns(hm: HeightMap, mask: np.ndarray, min_top: float = 2.5,
         t = float(np.nanmax(hm.top[cells]))
         if t < min_top:
             continue
-        # Never lower: another group's taller cells may lie in this outline.
-        inside = _inside_hull(np.argwhere(cells), top.shape)
-        top[inside] = np.fmax(top[inside], t)
-    return top
+        yield cells, _inside_hull(np.argwhere(cells), mask.shape), t
 
 
 def _inside_hull(points: np.ndarray, shape: Tuple[int, int]) -> np.ndarray:

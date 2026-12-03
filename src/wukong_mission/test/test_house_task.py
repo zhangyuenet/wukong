@@ -732,6 +732,40 @@ def test_a_station_in_a_tree_s_margin_moves_aside_and_keeps_clear_of_it(monkeypa
     assert t._queue[0].face[0] == pytest.approx(15.0)             # faces the front wall
 
 
+def test_a_bare_crown_keeps_more_while_surveying():
+    """
+    Surveying, a bare crown keeps bare_clear more than tree_margin; a dense one does not.
+
+    tree_front in Gazebo: a high ring station 3.3 m from what had been seen of
+    the bare tree hovered 2.7 m from its twigs, 2 cm thick and never seen. The
+    photos, planned once the crown has been seen from all round, keep
+    tree_margin.
+    """
+    from wukong_mission.house_task import SEEN_BARE
+    from wukong_perception.heightmap import HeightMap
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', facing=0.0)
+    top = np.full((150, 150), np.nan)
+    hm = HeightMap((0.0, 0.0), 0.2, top, 0.0)
+    for deg in range(0, 360, 45):                    # a bare tree at (12, 12): eight branches
+        for r in np.arange(0.0, 4.2, 0.1):
+            a = math.radians(deg)
+            top[hm.cell(12.0 + r * math.cos(a), 12.0 + r * math.sin(a))] = 7.0 + 0.8 * r
+    for i in range(150):                             # a spruce at (24, 24), 4 m round
+        for j in range(150):
+            r = math.hypot((i + 0.5) * 0.2 - 24.0, (j + 0.5) * 0.2 - 24.0)
+            if r <= 4.0:
+                top[i, j] = 16.0 - 3.0 * r
+    tree, clear = t.world.limits.tree_margin, t.survey.bare_clear
+    surveying = t._seen_zones(hm, clear)
+    assert [z.margin for z in surveying if z.name == SEEN_BARE] == [tree + clear]
+    by_bare = (12.0 - 4.2 - 4.0, 12.0, 9.0)            # 4 m from the branch tip seen
+    by_spruce = (24.0 - 4.0 - 4.0, 24.0, 9.0)          # 4 m from the spruce
+    planner = Planner(t._limits(surveying), home=t.start)
+    assert not planner.free(by_bare) and planner.free(by_spruce)
+    assert Planner(t._limits(t._seen_zones(hm)), home=t.start).free(by_bare)
+
+
 def test_a_station_moved_aside_stays_within_a_townhouse_window():
     """At a party wall the ring stops; a station moved from there does not go on past it."""
     from wukong_mission.house_task import SEEN_OTHER

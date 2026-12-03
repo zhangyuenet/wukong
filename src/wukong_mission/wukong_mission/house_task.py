@@ -38,9 +38,9 @@ import numpy as np
 from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, Land, Limits,
                                   margin_of, ReturnHome, Scan, Skill, Takeoff, TakePhoto)
 from wukong_perception.geometry import compass, DEPTH_RANGE, Eave, merge
-from wukong_perception.heightmap import (building_rectangle, buildings, crowns, eave_lines,
-                                         edge_cells, FreeSpace, ground_height, HeightMap,
-                                         Rectangle)
+from wukong_perception.heightmap import (bare_crowns, building_rectangle, buildings, crowns,
+                                         eave_lines, edge_cells, FreeSpace, ground_height,
+                                         HeightMap, Rectangle)
 from wukong_perception.register import align_scans, Alignment
 from wukong_perception.voxels import Column, FREE, VoxelMap
 
@@ -67,6 +67,7 @@ ROOF_LOOK = 'roof look'
 UNSEEN_HOUSE = 'house (not seen yet)'   # no-fly zone of the building's unseen cells
 SEEN_BUILDINGS = 'buildings (seen)'      # no-fly zones of what was seen
 SEEN_OTHER = 'trees and the rest (seen)'
+SEEN_BARE = 'bare crowns (seen)'
 # What a way check costs, as metres of flight, when choosing between ways: in
 # Gazebo it takes about 8 s (turn, settle, scan, decide), some 20 m at the speeds
 # flown. 选路时一次 way check 折合的航程：Gazebo 中约 8 秒（转向、停稳、扫描、决定），
@@ -142,6 +143,15 @@ class SurveyConfig:
     # 1.8 m from twigs on its far side. So it keeps this much more from what is not
     # a building; buildings are seen whole.
     station_clear: float = 1.5          # m
+    # A bare crown (heightmap.bare_crowns) is seen in part all through the survey:
+    # its twigs, 2 or 3 cm thick, are too thin for the depth camera. In Gazebo, a
+    # ring station 3.3 m from what had been seen of tree_front's bare tree hovered
+    # 2.7 m from its twigs; offline, a way check on the way to a station came
+    # 2.8 m from them. So while surveying it keeps this much more than tree_margin.
+    # The photos are planned against every scan, the crown seen from all round:
+    # in the four recorded flights of tree_front with the tree margin, their
+    # viewpoints and legs kept 4.9 m or more from that tree.
+    bare_clear: float = 1.5             # m
     # Townhouse rows: survey only this far either side of the takeoff point's
     # position along the row (the target unit and its neighbours' boundaries).
     # 联排：只扫描起飞点沿房屋长轴的投影前后各这么远。
@@ -1622,13 +1632,13 @@ class HouseTask(GutterTask):
         obstacle. 外接矩形内没有任何数据的格子按地图允许的最高建筑高度禁飞，
         已看到的格子按实测高度：未知空间就是障碍。
         """
-        seen = self._seen_zones(hm)
+        seen = self._seen_zones(hm, self.survey.bare_clear)
         unknown = self._unknown_cells(hm, seen[0].res)
         return self._limits(seen + (unknown,))
 
-    def _seen_zones(self, hm: HeightMap) -> Tuple[HeightField, HeightField]:
+    def _seen_zones(self, hm: HeightMap, bare_clear: float = 0.0) -> Tuple[HeightField, ...]:
         """
-        Return everything seen as two no-fly zones: the buildings, and the rest.
+        Return everything seen as no-fly zones: the buildings, the rest, bare crowns if any.
 
         A building is told by its roofs (heightmap.buildings): the house and its
         neighbours keep the map's margin. So does a piece of roof of any size: a
@@ -1640,7 +1650,9 @@ class HouseTask(GutterTask):
         seen at all: rays pass between them, and in Gazebo photo legs came 1.4 m
         from the twigs of one, under its crown. A zone's cell stands from the
         ground up to the highest point seen in it, and a crown is filled out to
-        its outline and its top (heightmap.crowns): under a crown is crown.
+        its outline and its top (heightmap.crowns): under a crown is crown. Bare
+        crowns (heightmap.bare_crowns) are a zone of their own, keeping
+        bare_clear more (SurveyConfig.bare_clear).
         """
         s = self.survey
         # The voxel map as it stands: updating it here would take depth frames at
@@ -1660,9 +1672,17 @@ class HouseTask(GutterTask):
             built &= ~np.any(inside, axis=0)
             rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
         rest[built] = np.nan                 # a crown trimmed to a roof is not over it
-        return (surfaces_from_heightmap(hm, keep=built, name=SEEN_BUILDINGS),
-                surfaces_from_heightmap(HeightMap(hm.origin, hm.res, rest, hm.ground_level),
-                                        name=SEEN_OTHER, margin=self.world.limits.tree_margin))
+        bare = bare_crowns(hm, seen & ~built, min_top=s.min_building_height) & np.isfinite(rest)
+        margin = self.world.limits.tree_margin
+        zones = (surfaces_from_heightmap(hm, keep=built, name=SEEN_BUILDINGS),
+                 surfaces_from_heightmap(HeightMap(hm.origin, hm.res, np.where(bare, np.nan, rest),
+                                                   hm.ground_level),
+                                         name=SEEN_OTHER, margin=margin))
+        if not bare.any():
+            return zones
+        return zones + (surfaces_from_heightmap(
+            HeightMap(hm.origin, hm.res, np.where(bare, rest, np.nan), hm.ground_level),
+            name=SEEN_BARE, margin=margin + bare_clear),)
 
     def _unknown_cells(self, hm: HeightMap, res: float) -> HeightField:
         """
@@ -1903,7 +1923,11 @@ class HouseTask(GutterTask):
         return None if best is None else (best[1], best[2])
 
     def _wider(self, planner: Planner) -> Planner:
-        """Return planner with station_clear more margin round what is not a building."""
+        """
+        Return planner with station_clear more margin round what is not a building.
+
+        A bare crown keeps it already (SurveyConfig.bare_clear).
+        """
         lim, extra = planner.limits, self.survey.station_clear
         zones = tuple(HeightField(z.origin, z.res, z.cells, z.name, margin_of(z, lim) + extra)
                       if getattr(z, 'name', '') == SEEN_OTHER else z for z in lim.no_fly)
