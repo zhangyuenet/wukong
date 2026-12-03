@@ -36,7 +36,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, Land, Limits,
-                                  ReturnHome, Scan, Skill, Takeoff, TakePhoto)
+                                  margin_of, ReturnHome, Scan, Skill, Takeoff, TakePhoto)
 from wukong_perception.geometry import compass, DEPTH_RANGE, Eave, merge
 from wukong_perception.heightmap import (building_rectangle, buildings, crowns, eave_lines,
                                          edge_cells, FreeSpace, ground_height, HeightMap,
@@ -131,6 +131,17 @@ class SurveyConfig:
     depth_half_vfov_deg: float = 29.0
     spacing: float = 9.0                # m between stations along a ring
     min_step_deg: float = 15.0          # each new station at least this far round
+    # A station in a no-fly zone moves to the nearest free spot up to station_shift
+    # along the ring and station_inward nearer the outline (_station_near): on
+    # tree_front a bare tree and a street light refused every station in front of
+    # the house, though there was room between them.
+    station_shift: float = 4.5          # m
+    station_inward: float = 3.0         # m
+    # A moved station stands at the edge of a margin. Past the edge of a tree's may
+    # be twigs never seen: offline, one moved round tree_front's bare tree came
+    # 1.8 m from twigs on its far side. So it keeps this much more from what is not
+    # a building; buildings are seen whole.
+    station_clear: float = 1.5          # m
     # Townhouse rows: survey only this far either side of the takeoff point's
     # position along the row (the target unit and its neighbours' boundaries).
     # 联排：只扫描起飞点沿房屋长轴的投影前后各这么远。
@@ -1796,6 +1807,7 @@ class HouseTask(GutterTask):
         min_step = 0.0 if first else math.radians(s.min_step_deg)
         candidates = []
         keep_off = self.world.limits.margin + 1.0
+        wide = None                         # the planner for stations moved (_wider)
         for (n, e), face in ring_stations(self.rect, offset, s.spacing,
                                           self._ring_end_offsets(offset)):
             # Never a station over the building (a townhouse row continues past
@@ -1804,6 +1816,13 @@ class HouseTask(GutterTask):
             if (abs(u) < self.full_rect.length / 2 + keep_off
                     and abs(v) < self.full_rect.width / 2 + keep_off):
                 continue
+            if not planner.free((n, e, alt)):
+                if wide is None:
+                    wide = self._wider(planner)
+                moved = self._station_near(wide, (n, e), alt, offset)
+                if moved is None:
+                    continue
+                (n, e), face = moved
             if any(math.dist((n, e, alt), p) < 2.0 for p in self._skipped_stations):
                 continue                    # could not get there; 去不了的站点不再选
             d = (self._angle((n, e)) - a0) % (2 * math.pi)
@@ -1836,6 +1855,55 @@ class HouseTask(GutterTask):
         self.log(f'[house] survey done: {self.stations} stations'
                  + (f', {len(self._roof_looks)} roof look(s)' if self._roof_looks else ''))
         return self._after_survey(pose)
+
+    def _station_near(self, planner: Planner, at: Tuple[float, float], alt: float,
+                      offset: float, step: float = 0.5
+                      ) -> Optional[Tuple[Tuple[float, float], Tuple[float, float]]]:
+        """
+        Return the free spot nearest a station in a no-fly zone, and the point to face.
+
+        Within station_shift of it, no further out than the ring and at most
+        station_inward nearer the outline, never over the building, and not past
+        the ring's ends (a townhouse window's stop at its party walls,
+        _ring_end_offsets); it faces the nearest point of the outline, as a ring
+        station does. Free on planner,
+        which keeps station_clear more from what is not a building (_wider).
+        None if there is no such spot.
+        """
+        s, r, full = self.survey, self.rect, self.full_rect
+        keep_off = self.world.limits.margin + 1.0
+        u0, v0 = r.to_uv(at)
+        lo, hi = self._ring_end_offsets(offset)
+        k = int(s.station_shift / step)
+        best = None
+        for i in range(-k, k + 1):
+            for j in range(-k, k + 1):
+                d = math.hypot(i, j) * step
+                if d > s.station_shift or (best is not None and d >= best[0]):
+                    continue
+                u, v = u0 + i * step, v0 + j * step
+                if not -r.length / 2 - lo - 1e-6 <= u <= r.length / 2 + hi + 1e-6:
+                    continue
+                out = max(abs(u) - r.length / 2, abs(v) - r.width / 2)
+                if not offset - s.station_inward - 1e-6 <= out <= offset + 1e-6:
+                    continue
+                n, e = r.to_ne(u, v)
+                fu, fv = full.to_uv((n, e))
+                if abs(fu) < full.length / 2 + keep_off and abs(fv) < full.width / 2 + keep_off:
+                    continue
+                if not planner.free((n, e, alt)):
+                    continue
+                face = r.to_ne(max(-r.length / 2, min(r.length / 2, u)),
+                               max(-r.width / 2, min(r.width / 2, v)))
+                best = (d, (n, e), face)
+        return None if best is None else (best[1], best[2])
+
+    def _wider(self, planner: Planner) -> Planner:
+        """Return planner with station_clear more margin round what is not a building."""
+        lim, extra = planner.limits, self.survey.station_clear
+        zones = tuple(HeightField(z.origin, z.res, z.cells, z.name, margin_of(z, lim) + extra)
+                      if getattr(z, 'name', '') == SEEN_OTHER else z for z in lim.no_fly)
+        return Planner(dataclasses.replace(lim, no_fly=zones), home=planner.home)
 
     def _to_station(self, pose, here: Tuple[float, float, float], planner: Planner,
                     limits: Limits, goal: Sequence[float],
