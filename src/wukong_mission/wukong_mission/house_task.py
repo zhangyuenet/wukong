@@ -29,6 +29,7 @@ M3 水槽检查：地图不给房屋，或只给大概位置（一定包住房�
 
 import dataclasses
 from dataclasses import asdict, dataclass
+import heapq
 import json
 import math
 import os
@@ -292,6 +293,30 @@ def _dilate_mask(mask: np.ndarray, k: int) -> np.ndarray:
     return out
 
 
+def _nearest_along(seeds: List[Tuple[float, Tuple[int, int], int]], cells: set, reach: int,
+                   res: float) -> dict:
+    """
+    Return, per cell, the seed's label nearest it along cells within reach cells of each other.
+
+    seeds: (distance, cell, label). Cells no seed reaches are left out.
+    """
+    best: dict = {}
+    heap = list(seeds)
+    heapq.heapify(heap)
+    steps = [(di, dj, res * math.hypot(di, dj)) for di in range(-reach, reach + 1)
+             for dj in range(-reach, reach + 1) if di or dj]
+    while heap:
+        d, c, k = heapq.heappop(heap)
+        if c in best:
+            continue
+        best[c] = k
+        for di, dj, step in steps:
+            n = (c[0] + di, c[1] + dj)
+            if n in cells and n not in best:
+                heapq.heappush(heap, (d + step, n, k))
+    return best
+
+
 def ring_stations(rect: Rectangle, offset: float, spacing: float,
                   end_offsets: Optional[Tuple[float, float]] = None
                   ) -> List[Tuple[Tuple[float, float], Tuple[float, float]]]:
@@ -376,6 +401,7 @@ class HouseTask(GutterTask):
         # 三态体素地图，第一次用到时才建立。
         self.voxels: Optional[VoxelMap] = None
         self._voxel_rays = 0
+        self._ground: Optional[float] = None       # the latest height map's ground level
         self.explore = ExploreConfig()
         # Where the drone has flown, the first point above the takeoff point
         # (class A goes home this way), and the points of the skills just given.
@@ -450,7 +476,9 @@ class HouseTask(GutterTask):
         pts = merge(clouds)
         if pts is None:
             return None
-        return HeightMap.from_points(pts, res=0.2, ground_level=ground)
+        hm = HeightMap.from_points(pts, res=0.2, ground_level=ground)
+        self._ground = hm.ground_level
+        return hm
 
     def _survey_clouds(self, clouds: list) -> Optional[list]:
         """Return the survey's scans among clouds (one per scan), or None if under four."""
@@ -778,6 +806,10 @@ class HouseTask(GutterTask):
         """
         self._queue_limits = limits
         voxels = self._update_voxels()
+        # What the frames on the way here saw is in the way too. 来这里的路上看到的也算。
+        ground = self._ground if self._ground is not None else self._ground_level()
+        limits = dataclasses.replace(
+            limits, no_fly=tuple(limits.no_fly) + self._seen_in_flight(limits.no_fly, ground))
         planner = Planner(limits, home=self.start)
         x = self.explore
         cur = tuple(round(float(v), 2) for v in pose[:3])
@@ -1626,6 +1658,7 @@ class HouseTask(GutterTask):
         """
         Everything seen, plus the unseen parts of the building as tall as allowed.
 
+        Seen in the scans (_seen_zones) or only in flight (_seen_in_flight).
         Inside the building's outline (grown by a metre), cells with no data at
         all may hide anything up to the tallest building the map allows; cells
         already seen count at their measured height. Unknown space is an
@@ -1633,8 +1666,8 @@ class HouseTask(GutterTask):
         已看到的格子按实测高度：未知空间就是障碍。
         """
         seen = self._seen_zones(hm, self.survey.bare_clear)
-        unknown = self._unknown_cells(hm, seen[0].res)
-        return self._limits(seen + (unknown,))
+        zones = seen + (self._unknown_cells(hm, seen[0].res),)
+        return self._limits(zones + self._seen_in_flight(zones, hm.ground_level))
 
     def _seen_zones(self, hm: HeightMap, bare_clear: float = 0.0) -> Tuple[HeightField, ...]:
         """
@@ -1683,6 +1716,108 @@ class HouseTask(GutterTask):
         return zones + (surfaces_from_heightmap(
             HeightMap(hm.origin, hm.res, np.where(bare, rest, np.nan), hm.ground_level),
             name=SEEN_BARE, margin=margin + bare_clear),)
+
+    def _seen_in_flight(self, zones: Sequence, ground: float, min_height: float = 0.8,
+                        same: float = 0.5) -> Tuple[HeightField, ...]:
+        """
+        Return what the voxel map holds of a bare crown and no zone does, as zones of its own.
+
+        The zones are made of the scans (_seen_zones); the frames taken in flight
+        go to the voxel map only. Offline, tree_front flew south between two
+        stations along the bare crown's east side: the frames on the way saw its
+        branches ahead, the scans there all faced the house, and a way check then
+        came 2.5 m from the branches, 5.4 m from every zone. An occupied voxel
+        min_height above the ground and within `same` of a zone is what that
+        zone holds. The others are what the zone nearest them along what was
+        seen is: from the columns within a zone's margin on through columns
+        within `same` of each other. Those of a bare crown are zones of their
+        own, as tall as they are, with its margin and name.
+
+        The rest is left out, as it was: what is seen only in flight of a
+        building, of a dense crown, or of nothing seen in a scan. Taken in, in
+        Gazebo, tree_corner's neighbour's front roof, its walls 3.5 m from the
+        house and seen only in flight, kept the ring off it and round its far
+        side, where more of it, seen there, hemmed the drone in, and it landed.
+        Past a neighbour that close, the survey has yet to find its way
+        (OBSTACLE_AVOIDANCE.md, section 9). The voxel map as it stands: see
+        _seen_zones.
+        """
+        v = self.voxels
+        if v is None:
+            return ()
+        pts = v.occupied()
+        pts = pts[pts[:, 2] >= ground + min_height]
+        if not len(pts):
+            return ()
+        lim = self.world.limits
+        fields = [z for z in zones if isinstance(z, HeightField)]
+        held = np.zeros(len(pts), bool)
+        for z in zones:
+            if isinstance(z, HeightField):
+                held |= self._gaps(z, pts, same) <= same
+            else:
+                held |= np.array([z.inflated(same).contains(*p) for p in pts], bool)
+        pts = pts[~held]
+        if not len(pts):
+            return ()
+        cell = [tuple(c) for c in np.floor((pts[:, :2] - v.origin[:2]) / v.res).astype(int)]
+        tops: dict = {}
+        for c, z in zip(cell, pts[:, 2]):
+            tops[c] = max(tops.get(c, -math.inf), round(float(z) + v.res / 2, 3))
+        # Each column the kind of the zone nearest it along what was seen: from the
+        # columns within a zone's margin outwards through those within `same` of
+        # each other. 每列取沿着看到的东西最近的禁飞区的类别。
+        seeds = []
+        for k, z in enumerate(fields):
+            m = margin_of(z, lim)
+            gap: dict = {}
+            for c, g in zip(cell, self._gaps(z, pts, m)):
+                if g <= m:
+                    gap[c] = min(gap.get(c, math.inf), float(g))
+            seeds += [(g, c, k) for c, g in gap.items()]
+        kind = _nearest_along(seeds, set(tops), int(round(same / v.res)), v.res)
+        groups: dict = {}
+        for c, top in tops.items():
+            k = kind.get(c)
+            if k is not None and fields[k].name == SEEN_BARE:
+                groups.setdefault(fields[k].margin, {})[c] = top
+        return tuple(HeightField((float(v.origin[0]), float(v.origin[1])), v.res, cells,
+                                 SEEN_BARE, margin) for margin, cells in groups.items())
+
+    @staticmethod
+    def _gaps(z: HeightField, pts: np.ndarray, reach: float) -> np.ndarray:
+        """
+        Return how far each point is from the zone's cells, sideways and over their tops.
+
+        Only cells within reach sideways are looked at: inf where there is none.
+        """
+        out = np.full(len(pts), np.inf)
+        if not z.cells or not len(pts):
+            return out
+        ij = np.array(list(z.cells.keys()), np.int64)
+        k = int(math.ceil(reach / z.res)) + 1           # cells further are further than reach
+        lo = ij.min(axis=0) - k
+        top = np.full(tuple(ij.max(axis=0) - lo + k + 1), np.nan)
+        top[tuple((ij - lo).T)] = list(z.cells.values())
+        org = np.asarray(z.origin)
+        at = np.floor((pts[:, :2] - org) / z.res).astype(np.int64) - lo
+        near = np.all((at >= 0) & (at < np.array(top.shape)), axis=1)
+        at, p = at[near], pts[near]
+        best = np.full(len(p), np.inf)
+        for di in range(-k, k + 1):
+            for dj in range(-k, k + 1):
+                c = at + (di, dj)
+                ok = np.all((c >= 0) & (c < np.array(top.shape)), axis=1)
+                t = np.full(len(p), np.nan)
+                t[ok] = top[c[ok, 0], c[ok, 1]]
+                sw = org + (c + lo) * z.res                  # each cell's south-west corner
+                dn = np.maximum(np.maximum(sw[:, 0] - p[:, 0], 0.0), p[:, 0] - sw[:, 0] - z.res)
+                de = np.maximum(np.maximum(sw[:, 1] - p[:, 1], 0.0), p[:, 1] - sw[:, 1] - z.res)
+                dz = np.maximum(p[:, 2] - t, 0.0)
+                gap = np.sqrt(dn * dn + de * de + dz * dz)
+                best = np.where(np.isfinite(t) & (gap < best), gap, best)
+        out[near] = best
+        return out
 
     def _unknown_cells(self, hm: HeightMap, res: float) -> HeightField:
         """
@@ -2117,7 +2252,8 @@ class HouseTask(GutterTask):
         # What is in the way comes from every scan, not only those that measure
         # the house: on tree_front the scans after takeoff and on the way saw
         # most of a bare tree's crown, the survey scans little of it, and the
-        # photo legs passed 0.4 m from branches seen. What hides a gutter is
+        # photo legs passed 0.4 m from branches seen. And from the frames in
+        # flight (_seen_in_flight). What hides a gutter is
         # judged on the survey's map alone: scans taken before the pose settled
         # can show a roof a metre out, and a viewpoint is given up only for
         # what clearly hides the gutter (OBSTACLE_AVOIDANCE.md, L1).
@@ -2143,8 +2279,8 @@ class HouseTask(GutterTask):
         # them through unseen space ran along their walls.
         # 拍照阶段没看到的空间同样是障碍：联排的两端只在远处看过，
         # 穿过未知空间绕行的航线曾贴着它们的墙飞。
-        unknown = self._unknown_cells(hm, seen[0].res)
-        limits = self._limits(seen + (unknown,))
+        zones = seen + (self._unknown_cells(hm, seen[0].res),)
+        limits = self._limits(zones + self._seen_in_flight(zones, hm.ground_level))
         cfg = self.cfg
         if unit_rect is not None:
             # _unit_eaves has done the ends: past a party wall is the neighbour's.

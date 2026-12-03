@@ -320,6 +320,8 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   seen. A crown is bare when under 40% of its outline's cells hold a point
   (`heightmap.bare_crowns`): branches with gaps, seen from above as lines across the
   outline. The photos, planned once the crown has been seen from all round, keep 3 m.
+  What only the frames in flight saw of a bare crown keeps the crown's margin (L2,
+  2026-12-03).
 - **Getting out from inside a margin** (implemented 2026-11-28): with a short effective
   depth range, some things are seen only when the drone is right in front of them, and by
   then the drone may already be inside their margin. The plan must get out first: no leg
@@ -434,6 +436,18 @@ to fit the house. Extend this to:
 - L0's observation on arrival and the mapping in flight use the same grid. Return also
   finds its path in this grid ("One implementation" in section 3). Implementation:
   `wukong_perception/voxels.py`.
+- **What the frames in flight see of a bare crown is in the way too** (2026-12-03): the
+  no-fly zones L1 keeps its margins from are made of the scans alone, and the grid's
+  occupied cells only keep space from counting free. Offline, tree_front flew south
+  between two ring stations along the bare crown's east side; the frames on the way saw
+  its branches, the scans there faced the house, and a way check came 2.5 m from the
+  branches, 5.4 m from every zone. Now an occupied cell 0.8 m or more above the ground and
+  more than 0.5 m from every zone is what the zone nearest it along what was seen is:
+  from the cells within a zone's margin on through cells within 0.5 m of each other. Of
+  a bare crown, it is a zone of its own with the crown's margin
+  (`HouseTask._seen_in_flight`). The survey, the photo plan and each move, once the
+  frames of the way there are in the grid, plan against it. The rest seen only in flight
+  is left out, as before: tried, it stopped tree_corner (section 9).
 
 **No "free-ray capping"**: M3's `heightmap.FreeSpace` records, for each horizontal cell,
 the lowest height a ray crossed, and takes everything in the cell to be lower. This holds
@@ -1200,6 +1214,49 @@ review, and items 12–16 were added)
      a station comes 2.8 m from branches (2.5 m with this change, its ring a little
      different): a move must have its 1.5 m swept cylinder seen free, not the 3 m round
      it.
+   - Done (2026-12-03): what the frames in flight see of a bare crown is in the way too
+     (L2). The side of the crown in the bullet above had been seen: flying south along
+     it, the camera faced along it, and the frames taken in flight put its branches in the
+     voxel map, 2.4 m from the way check. The no-fly zones were made of the scans alone,
+     which faced the house there; the nearest was 5.4 m away. In the Gazebo flight that
+     passed (`20261203-110350`) the frames in flight held 77 voxels of that side no zone
+     held. Now what the voxel map holds of a bare crown, and no zone does, keeps the
+     crown's margin (`HouseTask._seen_in_flight`; there 48 columns keeping 4.5 m). Tried
+     and dropped, both on tree_corner, whose neighbour's front roof, 3.5 m from the house,
+     is seen only in flight: everything seen only in flight, each voxel with the margin of
+     the zone nearest it within that margin, or 3 m. Most of that roof kept 3 m, and in
+     three Gazebo flights the high ring skipped three or four stations by it, once
+     measuring the house's outline 25 degrees off and its south eave 3.6 m of 13
+     (`20261203-151421`, KEEP). Then each voxel taking the zone nearest it along what was
+     seen, buildings 2 m: the ring went round the neighbour's far side, the drone found
+     itself in the margin of more of it seen there, its way out along its trail came
+     within 2 m of the neighbour's corner, every plan was refused, and it landed
+     (a Gazebo flight whose log the clean-up took before it was marked). On main the drone came 1.6 and 1.7 m from that roof in two
+     flights (true poses): left as it is, for the survey to pass that neighbour first
+     (next, with the west gutter). Unit tests: a branch of a bare crown seen only in a
+     frame in flight, which the way to a photo passed 2.77 m from, is passed more than 3 m
+     off; of a roof edge seen in flight between a bare crown and a roof, the crown's end
+     keeps 4.5 m, the roof's end nothing new, nor a dense crown's side, a post or the
+     ground. Replayed, 40 of the 50 recorded flights make the same decisions with the same
+     waypoints: all 25 house flights, all 13 of tree_corner, 2 of tree_front. Offline the
+     six house scenes at both depth ranges and tree_corner make exactly the same
+     decisions; tree_front keeps 3 m from every branch (main: four legs at 2.5 m) and
+     photographs the garage's front gutter main left unexplained, but its new ring shows a
+     false 2.4 m piece of the east eave at its corner: a piece turned 12 degrees, measured
+     against the eave from its own direction, is not merged (a fault on main too, seen in
+     a recorded row_end flight). Gazebo at 10 m with Claude judging, tree_front only (the
+     other scenes make the same decisions): `20261203-173747` (KEEP) passed, 26 of 26
+     right, never nearer than 4.2 m to the tree. `20261203-175001` (KEEP), 24 of 24 right,
+     failed: the bare crown's west branches, 10.5 to 11 m up and seen only in flight,
+     counted down to the ground with 4.5 m and closed the way to the low ring's last
+     station, in front of the house; main's way there kept 7 m from the tree (replayed).
+     The south eave's east 4.3 m went unmeasured, the garage's front gutter unexplained.
+     `20261203-172647` (KEEP) landed where it was: the low ring had gone round the tree's
+     south-east side, and the way home along the trail came within 4.5 m of the crown
+     seen since, no other way seen free. main's code makes the same 42 decisions and
+     fails the same way: the 4.5 m kept from a bare crown while surveying (the bullet
+     above) can turn the trail home into a way that fails the check. Open: both, and the
+     eave merge.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the

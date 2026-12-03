@@ -766,6 +766,74 @@ def test_a_bare_crown_keeps_more_while_surveying():
     assert Planner(t._limits(t._seen_zones(hm)), home=t.start).free(by_bare)
 
 
+def _branch(at, cam=(0.0, 0.0, 6.0)):
+    """Return a depth frame from cam whose rays end on a short upright branch at (north, east)."""
+    ends = np.array([(at[0], at[1], z) for z in np.arange(5.6, 6.5, 0.2)])
+    return tuple(cam), ends, np.ones(len(ends), bool)
+
+
+def _bare(cells, margin=3.0):
+    from wukong_mission.house_task import SEEN_BARE
+    return HeightField((0.0, 0.0), 0.5, {c: 9.0 for c in cells}, SEEN_BARE, margin=margin)
+
+
+def test_a_bare_crown_s_side_seen_only_in_flight_keeps_its_margin():
+    """
+    A branch of a bare crown seen only in flight keeps its margin, though the 1.5 m swept is free.
+
+    tree_front offline: flying south between two stations along the bare
+    crown's east side, the frames on the way saw its branches; the scans there
+    faced the house, the no-fly zones were made of the scans, and a way check
+    came 2.5 m from the branches, 5.4 m from every zone.
+    """
+    from wukong_mission.house_task import SEEN_BARE
+    t = _class_a(_look_around((0.0, 0.0, 6.0)) + [_branch((4.5, 1.5))])
+    crown = _bare([(9, 8), (9, 9)])                           # N 4.5..5, E 4..5
+    limits = dataclasses.replace(world().limits, no_fly=(crown,))
+    t._queue = [_photo(t, 'a', (8.0, -1.0, 6.0), (14.0, -1.0))]
+    t._queue_kind = 'inspect'
+    skills, lim, _ = t._run_queue((0.0, 0.0, 6.0, 0.0), limits, 'photos')
+    assert TakePhoto('a') in skills
+    assert [(z.name, z.margin) for z in lim.no_fly] == [(SEEN_BARE, 3.0)] * 2
+    cur = (0.0, 0.0, 6.0)
+    for g in (s for s in skills if isinstance(s, GoTo)):
+        for k in range(21):                   # on main the way passed 2.77 m from it
+            p = [cur[i] + (getattr(g, a) - cur[i]) * k / 20
+                 for i, a in enumerate(('north', 'east', 'altitude'))]
+            assert math.hypot(p[0] - 4.5, p[1] - 1.5) > 3.0
+        cur = (g.north, g.east, g.altitude)
+    assert check_plan(skills, lim, initial=(0.0, 0.0, 6.0)).ok
+
+
+def test_only_a_bare_crown_s_part_seen_in_flight_is_taken_in():
+    """
+    What a bare crown nearest along what was seen is its; the rest is left out, as it was.
+
+    A roof edge seen only in flight, one end by the bare crown and one by a roof:
+    the crown's end keeps the crown's margin, the roof's end nothing new. A wall,
+    a post by itself, a dense crown's side, the ground: nothing new. In Gazebo,
+    tree_corner's neighbour's roof, seen only in flight, taken in, kept the ring
+    off it and round its far side, and the drone was hemmed in and landed.
+    """
+    from wukong_mission.house_task import SEEN_BARE, SEEN_BUILDINGS, SEEN_OTHER
+    from wukong_perception.voxels import VoxelMap
+    t = _class_a([])
+    roof = HeightField((0.0, 0.0), 0.5, {(i, j): 6.0 for i in range(20, 30)
+                                         for j in range(-6, 6)}, SEEN_BUILDINGS)  # N 10..15
+    bare = _bare([(8, 0)], margin=4.5)                        # N 4..4.5
+    spruce = HeightField((0.0, 0.0), 0.5, {(40, -20): 12.0}, SEEN_OTHER, margin=3.0)
+    t.voxels = VoxelMap(t.start)
+    hits = [(n, 0.1, 3.1) for n in np.arange(6.1, 9.0, 0.25)]  # N 6..9, between them
+    hits += [(20.1, -8.5, 8.0), (0.1, -9.0, 3.1), (0.1, -12.0, 0.3)]  # spruce, post, ground
+    for p in hits:
+        t.voxels.add_rays((0.0, 0.0, 6.0), np.array([p]), np.array([True]))
+    (side,) = t._seen_in_flight((roof, bare, spruce), ground=0.0)
+    north = [side.origin[0] + i * side.res for i, _ in side.cells]
+    assert (side.name, side.margin) == (SEEN_BARE, 4.5)
+    assert min(north) == pytest.approx(6.0) and max(north) < 8.0
+    assert t._seen_in_flight((roof, spruce), ground=0.0) == ()
+
+
 def test_a_station_moved_aside_stays_within_a_townhouse_window():
     """At a party wall the ring stops; a station moved from there does not go on past it."""
     from wukong_mission.house_task import SEEN_OTHER

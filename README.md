@@ -83,10 +83,11 @@ earlier 18.5 m cutoff all six scenarios pass. Two tree scenes were added on
 Both tree scenes now fly through in Gazebo, never under a crown, and an eave
 behind a crown is now photographed from further along it. Since a bare tree's
 crown, whose twigs the depth camera does not see, keeps 4.5 m during the survey,
-they keep 3 m from every branch in Gazebo; offline, a way check still comes
-2.5 m from the side of a crown the camera never faced. `tree_front` passed for
-the first time in one of two flights; in the other the report did not say that
-the garage's front gutter, behind the tree, could not be photographed.
+also where only the camera's frames on the way between stations saw it, they
+keep 3 m from every branch in Gazebo and offline. `tree_front` passes in about
+half its flights: in the others part of the front gutter behind the tree goes
+unmeasured, or the drone lands early when its way home comes too near the tree
+seen since.
 `tree_corner` does not pass yet: the gutter facing the neighbour across the gap
 is not inspected.
 Individual failures are documented in the roadmap. Reading the correct unit boundary from a photo is a
@@ -162,9 +163,9 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 场景全部通过。2026-12-01 新增了两个树木场景，用来测出飞行逻辑在树木贴近房屋时哪里
 失败。两个树木场景现在都能在 Gazebo 中飞完，不进树冠下方；树冠后面的屋檐现在会沿
 屋檐挪到旁边去拍。落叶树的细枝深度相机看不到，测绘时离这种光枝树冠改为保持 4.5 米之后，
-Gazebo 中都离每根枝条 3 米以外；离线时仍有一次沿途查看离相机从没对着过的那一侧树冠
-2.5 米。`tree_front` 两次飞行中第一次通过；另一次报告没有说明树后面车库正面那条水槽
-拍不到。`tree_corner` 还不能通过：隔着缝隙朝向邻居的那条水槽还没有检查。单次失败记录
+包括只在站点之间飞行时看到的部分，Gazebo 和离线时都离每根枝条 3 米以外。`tree_front`
+大约一半的飞行能通过：其余的或者树后面正面水槽有一部分没量到，或者回家路线离之后才看到
+的树冠太近，提前原地降落。`tree_corner` 还不能通过：隔着缝隙朝向邻居的那条水槽还没有检查。单次失败记录
 见路线图。如何从照片准确判断目标户的户界，
 是另一项仍在解决的问题。
 

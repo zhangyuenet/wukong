@@ -82,3 +82,13 @@ An allowance for what a sensor misses belongs to the kind of thing it misses, no
 kind of move. Twigs are missed on a bare crown wherever the drone is, at a station placed
 by rule or by chance. A dense crown is seen as it is. Where the camera has never looked,
 no allowance is enough: that needs looking, not a margin.
+
+## Correction (2026-12-03)
+
+The side of the crown under "Not fixed" had been seen. Flying south along it, the camera
+faced along the crown's east side, and the frames taken in flight put its branches in
+the voxel map, 2.4 m from the way check; the no-fly zones were made of the scans alone,
+which faced the house there. So the last sentence of the lesson does not come from this
+case: the camera had looked, and the plan did not use what it saw. What the voxel map
+holds of a bare crown, and no zone holds, is now a no-fly zone too. See
+[2026-12-03-seen-on-the-way](2026-12-03-seen-on-the-way.md).
