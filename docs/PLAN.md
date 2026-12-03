@@ -496,6 +496,14 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   change (none of five before). Still open: tree_corner's west gutter, facing the
   neighbour across the 3.5 m gap (next), and the report's silence on its middle; a
   tree_front survey station once came 2.7 m from twigs not yet seen.
+- Bare crowns (2026-12-03): a crown whose outline is mostly gaps, seen from above, is bare,
+  and while surveying it keeps 4.5 m rather than 3 m: its twigs are too thin for the depth
+  camera, and a ring station 3.3 m from what had been seen of tree_front's bare tree
+  hovered 2.7 m from them. In Gazebo tree_front passes for the first time
+  (`log/eval_m2/20261203-110350`, 25 of 25) and keeps 4.4 m or more from the tree in two
+  flights; tree_corner and the house scenes make the same decisions as before. Next, for
+  safety, before tree_corner's west gutter: the side of a crown the camera never faced,
+  which a way check came within 2.8 m of offline.
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,
   visual localization, wind and sensor noise.
 

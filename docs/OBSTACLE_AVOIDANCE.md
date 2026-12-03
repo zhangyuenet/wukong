@@ -314,7 +314,12 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   sharp, and fewer gutters can be inspected. Recognition is kept to what geometry shows:
   a building is told by its roofs, and everything else seen keeps the tree margin, a
   crown, a pole or what cannot be told alike. A no-fly zone may carry its own margin,
-  and the pre-flight check and the planner use it.
+  and the pre-flight check and the planner use it. One exception (2026-12-03): while
+  surveying, a bare crown keeps 1.5 m more (`SurveyConfig.bare_clear`). Its twigs, 2 or
+  3 cm thick, are too thin for the depth camera, so more of it may stand past what was
+  seen. A crown is bare when under 40% of its outline's cells hold a point
+  (`heightmap.bare_crowns`): branches with gaps, seen from above as lines across the
+  outline. The photos, planned once the crown has been seen from all round, keep 3 m.
 - **Getting out from inside a margin** (implemented 2026-11-28): with a short effective
   depth range, some things are seen only when the drone is right in front of them, and by
   then the drone may already be inside their margin. The plan must get out first: no leg
@@ -1163,6 +1168,38 @@ review, and items 12–16 were added)
      segment of it is now photographed from the side. As on main, the drone came 1.6 to
      1.9 m from a building at times, in tree_corner's high ring over the neighbour's
      unseen front and beside tree_front's garage: margins kept from what was seen.
+   - Done (2026-12-03): a bare crown keeps 1.5 m more while surveying. In a Gazebo flight
+     of tree_front (`log/eval_m2/20261202-235457`, KEEP) high ring station 11 lay 3.3 m
+     from what had been seen of the bare tree, outside the margin, and hovered 2.7 m from
+     twigs 2 cm thick, too thin for the depth camera; the same station came 3.3 to 3.6 m
+     from them in three other flights. Only a station moved out of a margin kept 1.5 m
+     more from a tree. Now a crown is bare when under 40% of its outline's cells hold a
+     point (`heightmap.bare_crowns`; in Gazebo tree_front's deciduous crown held points in
+     22 to 27% all through the flight, tree_corner's spruce in 87 to 94%, its conifer in
+     78 to 100%), and while surveying a bare crown keeps 4.5 m (`SurveyConfig.bare_clear`)
+     at stations and on the ways between them (L1, margins by type). The photos keep 3 m:
+     planned against every scan once the crown has been seen from all round, their
+     viewpoints and legs kept 4.9 m or more from the tree in the four tree_front flights
+     with the tree margin, replayed. Tried and dropped: every station keeping 1.5 m more
+     from whatever is not a building. On tree_corner the station in front of the gap
+     between the spruce and the neighbour moved next to the station before it and was
+     passed over; the high ring skipped four stations and, offline, the south eave's west
+     end went unphotographed again. A dense crown is seen whole. Replayed, the stopped
+     station moves 2 m west, 4.5 m from the twigs; the 25 recorded house flights and all
+     13 of tree_corner make the same decisions; offline the six house scenes at both depth
+     ranges and tree_corner fly exactly as before. Gazebo at 10 m with Claude judging:
+     tree_front (`log/eval_m2/20261203-110350`, KEEP) passed for the first time, 25 of 25
+     right, nothing missed or unexplained, never nearer than 4.4 m to the bare tree;
+     flown again (`20261203-113051`, KEEP) 25 of 25 right, 4.7 m at the nearest, the
+     garage's front gutter unexplained as on main. tree_corner (`20261203-110350`) failed
+     on what main does, its decisions the same with main's code: the east eave measured
+     3.0 m where the garage roof meets the wall, the south eave short at its east end,
+     the west gutter. Not fixed, next by the user's order: a crown's side the camera never
+     faced. Offline, tree_front flies south along the bare crown's east side with the
+     crown to its right, outside the camera's 73 degrees, and a way check on the way to
+     a station comes 2.8 m from branches (2.5 m with this change, its ring a little
+     different): a move must have its 1.5 m swept cylinder seen free, not the 3 m round
+     it.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the

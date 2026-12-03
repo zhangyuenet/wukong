@@ -425,6 +425,26 @@ def test_filling_a_crown_never_lowers_what_was_seen():
     assert out[hm.cell(12.0, 12.0)] == crown
 
 
+def test_a_crown_seen_as_branches_with_gaps_is_bare_and_a_dense_one_is_not():
+    """Eight branches across a crown's outline: bare. A cone of whorls, seen whole: not."""
+    from wukong_perception.heightmap import bare_crowns, HeightMap
+    top = np.full((150, 150), np.nan)
+    hm = HeightMap((0.0, 0.0), 0.2, top)
+    for deg in range(0, 360, 45):                       # a bare tree at (8, 8), 5 m round
+        for r in np.arange(0.0, 4.2, 0.1):
+            a = math.radians(deg)
+            top[hm.cell(8.0 + r * math.cos(a), 8.0 + r * math.sin(a))] = 7.0 + 0.8 * r
+    for i in range(150):                                # a spruce at (22, 22), 4 m round
+        for j in range(150):
+            r = math.hypot((i + 0.5) * 0.2 - 22.0, (j + 0.5) * 0.2 - 22.0)
+            if r <= 4.0:
+                top[i, j] = 16.0 - 3.0 * r
+    out = bare_crowns(hm, np.isfinite(top))
+    assert out[hm.cell(8.0 + 2.0, 8.0 + 1.0)]           # between two branches
+    assert not out[hm.cell(22.0, 22.0)] and not out[hm.cell(22.0 + 3.5, 22.0)]
+    assert not out[hm.cell(15.0, 15.0)]                 # between them
+
+
 def _house_behind_crowns(wing=False, hole=0.0):
     """
     tree_corner's house in a height map, its south eave behind two crowns near the corner.
