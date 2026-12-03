@@ -338,7 +338,16 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   0. **Front**: the standard viewpoint, 4.5 m from the eave, camera level.
   1. **Side**: move along the eave to outside the crown margin and shoot at an angle, or
      move further back and higher (the shooting distance still within what the camera
-     allows).
+     allows). Implemented 2026-12-03 (`pathplan.side_viewpoint`): when no front
+     viewpoint works, viewpoints 2 to 6 m along the eave at the front's distances and
+     heights; the one seeing most of seven points along the section, if it sees at least
+     3 of them, by the prediction below on the survey's points (`PointSight`). Only
+     where the space round it, out to the house margin, was seen free (L2): it goes
+     where less was looked at, and there a building never seen is neither a no-fly zone
+     nor in the way of the prediction. And a point counts as seen only if the line to it
+     keeps the margin from every other building: along the gap between two houses the
+     neighbour's gutter, facing ours, ends up in the photo and is judged as ours.
+     Gutters facing a close neighbour are left to a viewpoint of their own.
   2. **Telephoto from afar**: shoot down with a gimbal from further away and higher,
      relying on telephoto or zoom to see clearly. This needs a gimbal and a zoom camera:
      the current photo camera is fixed level, so the gutter can only be within 16° below
@@ -358,6 +367,12 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   prediction therefore excludes only what clearly will not work: **for the occlusion
   prediction, unknown cells count as transparent**. In the safety check, unknown always
   counts as an obstacle; the two uses are opposite and must not be mixed in the code.
+  For the side view this is a 0.25 m voxel grid of the points the survey saw: a ray is
+  blocked only by a voxel holding a point. The front view still uses the height map,
+  which stands everything from the ground up to the top seen: right for a roof, but under
+  a crown it hides what the gaps between branches show (on tree_corner it hid the south
+  eave's west end from every viewpoint clear of the spruce, where the scene's branches
+  hide little of it).
 
   After shooting, Claude judges whether the inside of the gutter can be seen clearly in
   the photo (the judgement gets one more result, "unclear"); if unclear, go up one level.
@@ -1104,6 +1119,50 @@ review, and items 12–16 were added)
      photographed. The low ring's station between the tree and the pole was not flown:
      the high ring had ended in front, and the low ring's first station must be 15
      degrees on. tree_corner 22 of 27, never within 3 m, missing what it missed before.
+   - Done (2026-12-03): eaves behind a crown against the wall. In every Gazebo flight of
+     tree_corner 1.4 to 3.5 m of the south eave's west end went unphotographed, behind a
+     narrow conifer against the wall that rises above the eave, with the spruce in front
+     of the corner. Three causes. The eave stopped at the conifer, where the roof's edge
+     shows no drop, 1.8 to 3.8 m short of its corner in four of five flights: an end is
+     now carried to the corner the next eave fixes, from up to 4 m, when the roof goes on
+     at the eave's height just inside (gaps in the data up to 1 m) and nothing of the
+     building stands just outside (`heightmap._hidden`). With the eave measured whole, no
+     viewpoint: those in front lay in the spruce's margin, and from further along the
+     height map closed the gaps between the spruce's whorls: now the ladder's side view
+     (L1 above). And the spruce past the corner counted as a taller wing, moving the last
+     photo 1.2 m round the corner: only the house itself counts now. The first side views
+     also reached the west gutter, across the 3.5 m gap from the neighbour: one stood in
+     front of the neighbour's never-seen front, 1.8 m from it (true poses), and from in
+     front of the houses the neighbour's gutter, close to the line of sight, was judged
+     as ours twice (`INTRUDED`); from behind, one clean segment was reported dirty. So a
+     side viewpoint must be seen free to the house margin and its lines of sight keep the
+     margin from other buildings; the west gutter is left to a viewpoint of its own.
+     Tried and dropped: unknown voxels hiding outside crowns (it changed nothing: those
+     lines of sight crossed space seen free). Every recorded house flight makes the same
+     decisions; offline the six house scenes at both depth ranges fly exactly as before.
+     Offline, tree_corner photographs the whole south eave (main: 1.27 m missed), the west
+     gutter as on main; tree_front nothing missed (main: 2.3 m of the south gutter), as
+     before one high ring station 2.8 m from twigs never seen. Gazebo at 10 m with Claude
+     judging: tree_front (`log/eval_m2/20261203-003824`, KEEP) 25 of 25 right, nothing
+     missed for the first time, the side view finding the south gutter's east part
+     behind the bare tree (only the garage's front gutter, never measured, unexplained as
+     on main). Its earlier flight with this branch (`20261202-235457`) came 2.7 m from a
+     branch at high ring station 11, in the survey, which this change does not touch.
+     tree_corner with the final code (`20261203-030739`, KEEP): the south eave measured
+     whole and all its segments right, 23 of 26, never within 3 m of a branch; left
+     the west gutter facing the neighbour and the report's silence on its middle. Over
+     eight flights at the stages of this change the south eave's west end was
+     photographed in four (none of five before), judged right in three; in the others
+     a 0.6 m gap in the roof data stopped the eave (allowed for since), the prediction
+     gave the best side view 3 of 7 points where the scene shows 6 (`20261203-023730`,
+     KEEP; the threshold was half, now 3 of 7), or the eave was not measured there (the
+     survey skipped five stations once; scans badly misaligned once, with a replay
+     competing for the processor). Once a view past the branches was judged dirty
+     where the gutter is clean. Same code: two_storey 26 of 26; of all recorded house
+     flights only one changes, one whose scan turned 10 degrees made a false eave: one
+     segment of it is now photographed from the side. As on main, the drone came 1.6 to
+     1.9 m from a building at times, in tree_corner's high ring over the neighbour's
+     unseen front and beside tree_front's garage: margins kept from what was seen.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the

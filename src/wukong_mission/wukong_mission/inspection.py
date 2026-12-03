@@ -11,7 +11,7 @@ seen. Geometry only; the plan still goes through check_plan().
 
 from dataclasses import dataclass
 import math
-from typing import Dict, List, Optional, Sequence, Tuple, TYPE_CHECKING
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 from wukong_flight.skills import GoTo, HeightField, Limits, Skill, TakePhoto
 from wukong_perception.geometry import Eave, segment_eave, segments_for
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     import numpy as np
     from wukong_perception.heightmap import HeightMap
 
-    from .pathplan import ViewConfig
+    from .pathplan import PointSight, ViewConfig
 
 Point = Tuple[float, float]
 
@@ -129,19 +129,29 @@ def runs_into_taller(e: Eave, at_end: bool, surfaces: Sequence[HeightField],
 def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                     here: Tuple[float, float, float], home: Point, limits: Limits,
                     cfg: InspectionConfig = InspectionConfig(),
-                    view: Optional['ViewConfig'] = None
+                    view: Optional['ViewConfig'] = None,
+                    points: Optional['PointSight'] = None,
+                    building: Optional[Sequence[HeightField]] = None,
+                    seen_free: Optional[Callable[[Tuple[float, float, float]], bool]] = None,
+                    others: Optional[HeightField] = None
                     ) -> Tuple[List[Skill], Dict[str, PhotoTarget], List[Skipped]]:
     """
     Photograph every segment of the given eaves, flying around whatever is there.
 
     surfaces: HeightFields of everything seen (for line of sight); limits must
-    already contain them as no-fly zones. A segment that cannot be photographed
-    is skipped, with the reason recorded. Ends at home's position at a safe
+    already contain them as no-fly zones. points, the points seen: where no
+    viewpoint in front of a segment works, one further along is looked for
+    (side_viewpoint), where seen_free says the space round it was seen free,
+    its view not passing near others (the other buildings, grown by the
+    margin). building: the house alone, for where an eave runs into a taller
+    part of it (default: surfaces). A segment that cannot be photographed is
+    skipped, with the reason recorded. Ends at home's position at a safe
     altitude, so a following ReturnHome only has to land.
     """
-    from .pathplan import choose_viewpoint, Planner, route_home, ViewConfig
+    from .pathplan import choose_viewpoint, Planner, route_home, side_viewpoint, ViewConfig
     planner = Planner(limits, home=home)
     view = view or ViewConfig()
+    building = surfaces if building is None else building
     skills: List[Skill] = []
     targets: Dict[str, PhotoTarget] = {}
     skipped: List[Skipped] = []
@@ -150,7 +160,7 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     plans = []
     for e in eaves:
         before, after = (max(cfg.end_margin, cfg.wall_margin)
-                         if cfg.wall_margin > 0 and runs_into_taller(e, at_end, surfaces)
+                         if cfg.wall_margin > 0 and runs_into_taller(e, at_end, building)
                          else cfg.end_margin for at_end in (False, True))
         e = _extended(e, before, after)
         n = segments_for(e, cfg.segment_length)
@@ -159,6 +169,9 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
             label = f'{e.name} segment {i} of {n}'
             mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
             vp = choose_viewpoint(planner, mid, e.height, e.outward, surfaces, view)
+            if vp is None and points is not None:
+                vp = side_viewpoint(planner, a, b, e.height, e.outward, points, view,
+                                    seen_free, others)
             if vp is None:
                 skipped.append(Skipped(label, e.name, i, a, b,
                                        'no safe viewpoint that can see it'))

@@ -616,8 +616,14 @@ def edge_cells(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: f
 
 
 def eave_lines(hm: HeightMap, cells: List[EdgeCell], min_length: float = 2.0,
-               height_tol: float = 0.35, angle_tol_deg: float = 20.0) -> List[Eave]:
-    """Group eave cells into straight eaves: same outward direction, height, and adjacency."""
+               height_tol: float = 0.35, angle_tol_deg: float = 20.0,
+               building: Optional[np.ndarray] = None) -> List[Eave]:
+    """
+    Group eave cells into straight eaves: same outward direction, height, and adjacency.
+
+    building, the mask the cells were found in: given, an eave that stops where
+    something else stands in front of it runs on to its corner (_snap_corners).
+    """
     eaves = [c for c in cells if c.kind == 'eave']
     used = [False] * len(eaves)
     index: Dict[Cell, int] = {c.cell: k for k, c in enumerate(eaves)}
@@ -700,7 +706,7 @@ def eave_lines(hm: HeightMap, cells: List[EdgeCell], min_length: float = 2.0,
     lines = _merge_collinear(lines)
     lines = [_extend(hm, e) for e in lines]
     lines = _merge_collinear(lines)       # extended pieces may now overlap
-    lines = _snap_corners(lines)
+    lines = _snap_corners(lines, hm=hm, building=building)
     # The rise test is only reliable enough for short lines, which is where the
     # false ones are (a gable apex is about 2 m); long eaves are kept as they are.
     # 屋面上升的检查只用于短线（假屋檐都短，山墙顶尖约 2 米），长屋檐不检查。
@@ -828,14 +834,27 @@ def _merge_collinear(lines: List[Eave], angle_deg: float = 10.0, offset: float =
     return lines
 
 
-def _snap_corners(lines: List[Eave], reach: float = 1.5, height_tol: float = 0.4) -> List[Eave]:
+def _snap_corners(lines: List[Eave], reach: float = 1.5, height_tol: float = 0.4,
+                  hm: Optional[HeightMap] = None, building: Optional[np.ndarray] = None,
+                  hidden_reach: float = 4.0) -> List[Eave]:
     """
     Where two eaves at the same height meet at a corner, end both exactly there.
 
     At hip corners the last metre is often unseen (grazing view), so eaves stop
     short; the true corner is where their lines intersect.
     四坡顶转角处最后一米常常看不清；两条屋檐直线的交点就是真正的转角。
+
+    An end further from the corner, up to hidden_reach, is carried there too
+    when something not of the building stands in front of the eave all the way
+    and the roof goes on behind it at the eave's height (_hidden). A crown
+    against the wall hides the roof's edge: on tree_corner the south eave
+    stopped at a narrow conifer, 1.8 to 3.8 m short of its corner.
     """
+    def reaches(e: Eave, end: np.ndarray, x: np.ndarray) -> bool:
+        d = float(np.linalg.norm(end - x))
+        return d <= reach or (d <= hidden_reach and hm is not None and building is not None
+                              and _hidden(hm, building, e, end, x))
+
     ends = [[np.array(e.start, float), np.array(e.end, float)] for e in lines]
     for a in range(len(lines)):
         for b in range(a + 1, len(lines)):
@@ -854,13 +873,46 @@ def _snap_corners(lines: List[Eave], reach: float = 1.5, height_tol: float = 0.4
             x = p + t * r
             ka = min((0, 1), key=lambda k: np.linalg.norm(ends[a][k] - x))
             kb = min((0, 1), key=lambda k: np.linalg.norm(ends[b][k] - x))
-            if (np.linalg.norm(ends[a][ka] - x) <= reach
-                    and np.linalg.norm(ends[b][kb] - x) <= reach):
+            if reaches(e, ends[a][ka], x) and reaches(f, ends[b][kb], x):
                 ends[a][ka] = x.copy()
                 ends[b][kb] = x.copy()
     return [Eave(e.name, (round(float(s0[0]), 3), round(float(s0[1]), 3)),
                  (round(float(s1[0]), 3), round(float(s1[1]), 3)), e.height, e.side_bearing_deg)
             for e, (s0, s1) in zip(lines, ends)]
+
+
+def _hidden(hm: HeightMap, building: np.ndarray, e: Eave, a: np.ndarray, b: np.ndarray,
+            gap: float = 1.0) -> bool:
+    """
+    Whether the eave e runs on from a to b hidden: roof at its height inside, not the building out.
+
+    Looked at every cell's length along the line: just inside (one of two cells
+    in, as _extend), the roof within 0.5 m of the eave's height, but for gaps
+    in the data up to `gap` long; 0.6 m out, a cell that is not of the
+    building, or not seen. Where the roof ends, or a wing of the house goes on
+    in front, it is not hidden. (In Gazebo, 0.6 m of the roof beside the
+    conifer held only ground points, from scans not quite lined up.)
+    """
+    o = np.array(e.outward)
+    h = e.height - hm.ground_level
+    rows, cols = hm.top.shape
+    n = max(1, int(math.ceil(float(np.linalg.norm(b - a)) / hm.res)))
+    step = float(np.linalg.norm(b - a)) / n
+    missing = 0.0
+    for k in range(n + 1):
+        p = a + (b - a) * k / n
+        inside = []
+        for q in (p - o * 0.15, p - o * (0.15 + hm.res)):
+            i, j = hm.cell(*q)
+            if 0 <= i < rows and 0 <= j < cols and np.isfinite(hm.top[i, j]):
+                inside.append(hm.top[i, j])
+        missing = 0.0 if any(abs(t - h) < 0.5 for t in inside) else missing + step
+        if missing > gap:
+            return False
+        i, j = hm.cell(*(p + o * 0.6))
+        if 0 <= i < rows and 0 <= j < cols and building[i, j]:
+            return False
+    return True
 
 
 def _extend(hm: HeightMap, e: Eave, max_extend: float = 3.0) -> Eave:

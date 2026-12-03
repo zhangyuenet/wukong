@@ -129,7 +129,7 @@ def check(name: str, png_dir: Optional[str] = None) -> bool:
     blds = buildings(hm, (0.0, 0.0))
     target = blds[0]
     cells = edge_cells(hm, target.cells)
-    eaves = eave_lines(hm, cells)
+    eaves = eave_lines(hm, cells, building=target.cells)
     t2 = time.time()
     tg = [g for g in truth['gutters'] if g.get('target', True)]
     if truth.get('version') == 2 and any(b['kind'] == 'row' and b['target']

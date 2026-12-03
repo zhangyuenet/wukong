@@ -50,7 +50,7 @@ from .gutter_task import GutterRequest, GutterTask, matching_gutters
 from .inspection import (InspectionConfig, plan_inspection, Skipped,
                          surfaces_from_heightmap)
 from .judge import Judge
-from .pathplan import Planner, route_home
+from .pathplan import Planner, PointSight, route_home
 from .world import RoughHouse, WorldMap
 
 DISCOVERY = 'discovery'
@@ -429,11 +429,10 @@ class HouseTask(GutterTask):
         clouds = list(self.depth.clouds)
         ground = None
         if survey_only:
-            survey = self._survey_scans()
             if self.register:
                 clouds = self._lined_up()
-            kept = [c for c, s in zip(clouds, survey) if s]
-            if len(kept) >= 4:
+            kept = self._survey_clouds(clouds)
+            if kept is not None:
                 everything = merge(clouds)
                 if everything is not None:
                     ground = ground_height(everything[:, 2])
@@ -442,6 +441,11 @@ class HouseTask(GutterTask):
         if pts is None:
             return None
         return HeightMap.from_points(pts, res=0.2, ground_level=ground)
+
+    def _survey_clouds(self, clouds: list) -> Optional[list]:
+        """Return the survey's scans among clouds (one per scan), or None if under four."""
+        kept = [c for c, s in zip(clouds, self._survey_scans()) if s]
+        return kept if len(kept) >= 4 else None
 
     def _survey_scans(self) -> List[bool]:
         """Return, per scan, whether it looked at the house (not on the way, nor around)."""
@@ -2058,8 +2062,9 @@ class HouseTask(GutterTask):
         # 算起：透过窗户的射线也会从屋顶下方的房间穿过（FreeSpace 取最低的空射线，Gazebo 中
         # 曾因此把 row_end 的一段屋檐拉歪 1 米），没看到的屋顶下面，最高的空体素就是它们。
         # Gazebo 10 米时，每条屋檐外侧从屋面以上到屋檐以下都确认为空（2026-11-29）。
-        eaves = eave_lines(hm, edge_cells(hm, target.cells,
-                                          clear_below=self._update_voxels().open_down_from))
+        voxels = self._update_voxels()
+        eaves = eave_lines(hm, edge_cells(hm, target.cells, clear_below=voxels.open_down_from),
+                           building=target.cells)
         if self.is_row:
             # Outside the survey window the row was only glimpsed past the target
             # unit: fragments seen from there are not reliable eaves.
@@ -2095,6 +2100,20 @@ class HouseTask(GutterTask):
         seen = self._seen_zones(HeightMap.from_points(merge(aligned), res=0.2,
                                                       ground_level=hm.ground_level))
         sight = surfaces_from_heightmap(hm)
+        # A side view, past a crown, is judged on the survey's points themselves
+        # (PointSight); where an eave runs into a taller part of the house, on
+        # the house alone: on tree_corner a spruce past the corner took the
+        # south eave's last photo 1.2 m round it.
+        points = PointSight(merge(self._survey_clouds(aligned) or aligned))
+        house = surfaces_from_heightmap(hm, keep=target.cells, name='the house')
+        s = self.survey
+        others = [b.cells for b in buildings(hm, self.start, min_height=s.min_building_height,
+                                             min_area=s.min_building_area,
+                                             unseen_gap=s.unseen_gap,
+                                             open_from=voxels.open_down_from)
+                  if not (b.cells & target.cells).any()]
+        apart = surfaces_from_heightmap(hm, keep=np.any(others, axis=0),
+                                        name='other buildings') if others else None
         # What has not been seen is still an obstacle while photographing: a
         # townhouse row's far ends were only glimpsed from afar, and a way round
         # them through unseen space ran along their walls.
@@ -2109,7 +2128,14 @@ class HouseTask(GutterTask):
             cfg = dataclasses.replace(cfg, end_margin=0.0, wall_margin=0.0)
         planner = Planner(limits, home=self.start)
         here, cur = self._plan_start(pose, planner), tuple(round(float(v), 2) for v in pose[:3])
-        skills, targets, skipped = plan_inspection(chosen, [sight], here, self.start, limits, cfg)
+
+        def seen_free(p: Tuple[float, float, float]) -> bool:
+            # Nothing unseen within the house margin of a side viewpoint.
+            return voxels.first_blocked(p, p, limits.margin) is None
+
+        skills, targets, skipped = plan_inspection(
+            chosen, [sight], here, self.start, limits, cfg, points=points, building=[house],
+            seen_free=seen_free, others=apart.inflated(limits.margin) if apart else None)
         skills.append(ReturnHome())          # ends at home already: replaces the rest
         if here != cur and not self.survey.seen_free_only:
             # Out of the margin first; seen_free_only, _run_queue does so.

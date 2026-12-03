@@ -5,7 +5,8 @@ Paths around buildings of any shape, and viewpoints that can see a gutter.
 
 Everything is checked against the inflated no-fly zones of a Limits (the same
 ones check_plan() uses), so a path found here also passes the check.
-Plain Python: grids here are at most a few hundred cells a side.
+Plain Python: grids here are at most a few hundred cells a side (but for
+PointSight, a voxel grid of the points seen).
 任意形状建筑周围的路径规划和视点选择；使用与 check_plan() 相同的禁飞区，
 所以这里找到的路径也能通过检查。
 """
@@ -13,7 +14,9 @@ Plain Python: grids here are at most a few hundred cells a side.
 from dataclasses import dataclass
 import heapq
 import math
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
 
 from wukong_flight.skills import HeightField, Limits, margin_of
 
@@ -225,6 +228,16 @@ class ViewConfig:
     aboves: Tuple[float, ...] = (0.9, 1.2, 1.6, 2.0)
     max_down_deg: float = 16.0      # camera half vertical FOV is ~21 deg; keep a margin
     shifts: Tuple[float, ...] = (0.0, 1.0, -1.0)          # m along the eave
+    # The viewpoint ladder's side view (OBSTACLE_AVOIDANCE.md, L1), when none
+    # of the above works: further along the eave, looking at the gutter at an
+    # angle past a crown in front of it. At 6 m along and 8 m out the camera is
+    # 10 m from the gutter, about 7 mm a pixel.
+    side_shifts: Tuple[float, ...] = (2.0, -2.0, 3.0, -3.0, 4.0, -4.0, 5.0, -5.0, 6.0, -6.0)
+    side_points: int = 7            # points along the segment a side view is judged by
+    # The share of them it must see: 3 of 7. The prediction is strict where a side
+    # view is used, by a crown's edge: any voxel holding a point blocks a ray. In
+    # Gazebo (tree_corner) the best side view it gave 3 of 7 saw 6 of 7 in the scene.
+    side_seen: float = 0.4
 
 
 def line_of_sight(cam: Point3, target: Point3, surfaces: Sequence[HeightField],
@@ -268,3 +281,92 @@ def choose_viewpoint(planner: Planner, mid: Tuple[float, float], height: float,
                 if line_of_sight(cam, target, surfaces):
                     return vp
     return None
+
+
+def _apart(cam: Point3, target: Point3, zone: HeightField, step: float = 0.2) -> bool:
+    """Return True if the line from cam to target stays out of zone."""
+    d = math.dist(cam, target)
+    n = max(1, int(d / step))
+    return not any(zone.contains(*(cam[k] + (target[k] - cam[k]) * i / n for k in range(3)))
+                   for i in range(n + 1))
+
+
+class PointSight:
+    """
+    What the points seen hide: a ray is blocked where it crosses a voxel holding one.
+
+    For the side view. A height map stands everything seen from the ground up
+    to its top: right for a roof, but under a crown it hides what the gaps
+    between branches show. On tree_corner it hid the south eave's west end from
+    every viewpoint clear of the trees; the scene's branches hide little of it.
+    Space without a point is transparent, unknown included: a viewpoint is
+    given up only for what clearly hides the gutter (OBSTACLE_AVOIDANCE.md, L1).
+    """
+
+    def __init__(self, points: np.ndarray, res: float = 0.25) -> None:
+        self.res = res
+        idx = np.floor(np.asarray(points, dtype=float)[:, :3] / res).astype(np.int64)
+        self.low = idx.min(axis=0)
+        self.grid = np.zeros(tuple(idx.max(axis=0) - self.low + 1), dtype=bool)
+        self.grid[tuple((idx - self.low).T)] = True
+
+    def clear(self, cam: Point3, target: Point3, stop_short: float = 0.6,
+              step: float = 0.1) -> bool:
+        """Return True if no point seen lies on the way from cam to target."""
+        d = math.dist(cam, target)
+        n = int((d - stop_short) / step)
+        if n < 1:
+            return True
+        c = np.array(cam, dtype=float)
+        p = c + (np.array(target, dtype=float) - c) * (np.arange(1, n + 1)[:, None] * step / d)
+        idx = np.floor(p / self.res).astype(np.int64) - self.low
+        inside = np.all((idx >= 0) & (idx < self.grid.shape), axis=1)
+        return not self.grid[tuple(idx[inside].T)].any()
+
+
+def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, float],
+                   height: float, outward: Tuple[float, float], sight: PointSight,
+                   cfg: ViewConfig = ViewConfig(),
+                   seen_free: Optional[Callable[[Point3], bool]] = None,
+                   others: Optional[HeightField] = None) -> Optional[Point3]:
+    """
+    Find the viewpoint further along the eave that sees most of the segment a -> b.
+
+    The ladder's next step when choose_viewpoint finds none. Each free
+    viewpoint is judged by side_points points from a to b, on the points seen
+    (PointSight); the one seeing most is taken if it sees side_seen of them,
+    the nearest and lowest of equals. seen_free(viewpoint), if given, must
+    hold too: a side view goes further from the house, where less was looked
+    at, and unknown space is transparent to the prediction and free to the
+    planner. On tree_corner one stood in front of the neighbour, whose front
+    was never seen, and came 1.8 m from it.
+
+    others: the other buildings seen, as a zone already grown by the margin
+    (HeightField.inflated). A point counts as seen only where the line to it
+    stays out of it: the judged part of the photo holds what passes that near
+    the line. On tree_corner a view along the 3.5 m gap between the houses
+    held the neighbour's gutter, facing ours across it, and it was judged as
+    ours.
+    """
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    along = (-outward[1], outward[0])
+    k = max(2, cfg.side_points)
+    targets = [(a[0] + (b[0] - a[0]) * i / (k - 1), a[1] + (b[1] - a[1]) * i / (k - 1),
+                height + 0.05) for i in range(k)]
+    best, most = None, 0
+    for s in cfg.standoffs:
+        for up in cfg.aboves:
+            if math.degrees(math.atan2(up + CAMERA_ABOVE_BODY, s)) > cfg.max_down_deg:
+                continue
+            for sh in cfg.side_shifts:
+                vp = (round(mid[0] + outward[0] * s + along[0] * sh, 2),
+                      round(mid[1] + outward[1] * s + along[1] * sh, 2),
+                      round(height + up, 2))
+                if not planner.free(vp) or (seen_free is not None and not seen_free(vp)):
+                    continue
+                cam = (vp[0], vp[1], vp[2] + CAMERA_ABOVE_BODY)
+                seen = sum(sight.clear(cam, t) and (others is None or _apart(cam, t, others))
+                           for t in targets)
+                if seen > most:
+                    best, most = vp, seen
+    return best if most >= cfg.side_seen * k else None
