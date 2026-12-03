@@ -184,7 +184,7 @@ def measure(clouds: Sequence[np.ndarray], labels: Sequence[str], truth: dict) ->
                               hm.origin[1] + (e + 0.5) * hm.res])
         return float(np.min(np.hypot(*(ne - aim).T)))
     target = min(found, key=dist)
-    eaves = eave_lines(hm, edge_cells(hm, target.cells))
+    eaves = eave_lines(hm, edge_cells(hm, target.cells), building=target.cells)
     window = _row_window(truth)
     if window is not None:
         eaves = clip_to_window(eaves, window, margin=1.0)

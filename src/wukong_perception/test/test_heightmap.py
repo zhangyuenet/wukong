@@ -423,3 +423,62 @@ def test_filling_a_crown_never_lowers_what_was_seen():
             top[hm.cell(12.0 + dn, 12.0 + de)] = 3.0       # 4 m from the branches seen
     out = crowns(hm, np.isfinite(top))
     assert out[hm.cell(12.0, 12.0)] == crown
+
+
+def _house_behind_crowns(wing=False, hole=0.0):
+    """
+    tree_corner's house in a height map, its south eave behind two crowns near the corner.
+
+    A hipped roof (north 12..22, east -6.5..6.5, eave 5.5 m). In front of the
+    south eave from east -5.5 to -3.7 a narrow conifer against the wall, 6.6 m
+    high; west of it to the corner a spruce's branches, 9 m. Seen as in
+    Gazebo: the crowns, not the roof's edge behind them. wing: instead of the
+    crowns, a wing of the house standing out there with its roof at the
+    eave's height and above. hole: this long a stretch of the roof just east
+    of the conifer seen only as ground, 1.2 m in from the eave.
+    """
+    res = 0.2
+    north, east = np.arange(5.0, 25.0, res) + res / 2, np.arange(-10.0, 10.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    inside = (nn > 12.0) & (nn < 22.0) & (ee > -6.5) & (ee < 6.5)
+    rise = np.minimum(np.minimum(nn - 12.0, 22.0 - nn), np.minimum(ee + 6.5, 6.5 - ee))
+    top = np.where(inside, 5.5 + rise * math.tan(math.radians(28)), 0.0)
+    front = (nn > 10.8) & (nn < 12.0)
+    top[front & (ee > -5.5) & (ee < -3.7)] = 6.6
+    top[(nn > 9.0) & (nn < 12.0) & (ee > -8.0) & (ee <= -5.5)] = 9.0
+    top[(nn > 12.0) & (nn < 13.2) & (ee > -3.7) & (ee < -3.7 + hole)] = 0.0
+    hm = HeightMap((5.0, -10.0), res, top)
+    building = inside.copy()
+    if wing:
+        building |= (nn > 9.0) & (nn < 12.0) & (ee > -8.0) & (ee < -3.7)
+    return hm, building
+
+
+def test_an_eave_behind_a_crown_against_the_wall_runs_on_to_its_corner():
+    # Gazebo, tree_corner: the south eave stopped at the narrow conifer, 1.8 to
+    # 3 m short of the corner, and its west end was never photographed.
+    hm, house = _house_behind_crowns()
+    cells = edge_cells(hm, house)
+
+    def south(eaves):
+        return [e for e in eaves if e.side_bearing_deg == pytest.approx(180.0, abs=5)]
+
+    before = south(eave_lines(hm, cells))
+    assert len(before) == 1 and min(before[0].start[1], before[0].end[1]) > -4.0
+    after = south(eave_lines(hm, cells, building=house))
+    assert len(after) == 1
+    assert min(after[0].start[1], after[0].end[1]) == pytest.approx(-6.5, abs=0.3)
+    assert max(after[0].start[1], after[0].end[1]) == pytest.approx(6.5, abs=0.3)
+    # A wing of the house standing out there is no crown: the eave turns there.
+    hm, house = _house_behind_crowns(wing=True)
+    found = south(eave_lines(hm, edge_cells(hm, house), building=house))
+    assert all(min(e.start[1], e.end[1]) > -4.0 for e in found)
+    # Roof seen as ground for 0.6 m on the way is a gap in the data (in Gazebo,
+    # from scans not quite lined up); for 1.4 m it may be where the roof ends.
+    hm, house = _house_behind_crowns(hole=0.6)
+    found = south(eave_lines(hm, edge_cells(hm, house), building=house))
+    assert len(found) == 1
+    assert min(found[0].start[1], found[0].end[1]) == pytest.approx(-6.5, abs=0.3)
+    hm, house = _house_behind_crowns(hole=1.4)
+    found = south(eave_lines(hm, edge_cells(hm, house), building=house))
+    assert len(found) == 1 and min(found[0].start[1], found[0].end[1]) > -2.4

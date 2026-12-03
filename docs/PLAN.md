@@ -398,7 +398,7 @@ not collide, does not enter the margin of any obstacle, and photographs every gu
 it is expected to be able to photograph (passing by refusing to enter everywhere does not
 count; see [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5).
 
-**Status (2026-12-02)**: in progress, sensor class A only. The details and measurements
+**Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
 - Done:
   - finding the house beyond the depth range;
@@ -486,6 +486,16 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   (2.4 m before) and finds the porch, 22 of 22 right, still missing the east part of the
   south gutter towards the tree; tree_corner 22 of 27; never within 3 m. Next: eaves
   behind a crown against the wall, a viewpoint for the west gutter's south end.
+- Eaves behind a crown (2026-12-03): an eave that stops at a crown against the wall runs
+  on to its corner; a segment with no viewpoint in front is photographed from 2 to 6 m
+  further along the eave, judged on the survey's points, where the space round the
+  viewpoint was seen free and the view does not pass near another building (the
+  viewpoint ladder's side view). In Gazebo tree_front misses nothing
+  (`log/eval_m2/20261203-003824`, 25 of 25), and tree_corner photographs its whole south
+  eave (`20261203-030739`, 23 of 26), in four of eight flights at the stages of this
+  change (none of five before). Still open: tree_corner's west gutter, facing the
+  neighbour across the 3.5 m gap (next), and the report's silence on its middle; a
+  tree_front survey station once came 2.7 m from twigs not yet seen.
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,
   visual localization, wind and sensor noise.
 

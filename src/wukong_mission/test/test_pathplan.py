@@ -4,12 +4,13 @@
 
 import math
 
+import numpy as np
 import pytest
 
 from wukong_flight.skills import (check_plan, GoTo, HeightField, Limits, ReturnHome, Takeoff,
                                   TakePhoto)
 from wukong_mission.inspection import InspectionConfig, plan_inspection, runs_into_taller
-from wukong_mission.pathplan import choose_viewpoint, line_of_sight, Planner
+from wukong_mission.pathplan import choose_viewpoint, line_of_sight, Planner, PointSight
 from wukong_perception.geometry import Eave
 
 
@@ -135,3 +136,97 @@ def test_a_rising_roof_is_not_a_taller_wall():
     eave = Eave('south gutter', (10.0, 2.0), (10.0, 8.0), 2.8, 180.0)
     assert not runs_into_taller(eave, False, [roof])
     assert not runs_into_taller(eave, True, [roof])
+
+
+def _disc(n, e, radius, z, step=0.1):
+    """Points filling a level disc, as a spruce's whorl of branches."""
+    return [(n + i * step, e + j * step, z)
+            for i in range(-int(radius / step), int(radius / step) + 1)
+            for j in range(-int(radius / step), int(radius / step) + 1)
+            if math.hypot(i * step, j * step) <= radius]
+
+
+def test_the_points_seen_hide_only_where_they_are():
+    # Two whorls of branches, 5 and 8 m up, 2 m round a trunk at (10, 0).
+    pts = np.array(_disc(10.0, 0.0, 2.0, 5.0) + _disc(10.0, 0.0, 2.0, 8.0)
+                   + [(10.0, 0.0, 0.2 * k) for k in range(50)])
+    sight = PointSight(pts)
+    between = ((4.0, 0.5, 6.5), (16.0, 0.5, 6.5))        # level, between the whorls
+    assert sight.clear(*between)
+    assert not sight.clear((4.0, 0.5, 5.0), (16.0, 0.5, 5.0))     # through the lower whorl
+    assert not sight.clear((4.0, 0.0, 6.5), (16.0, 0.0, 6.5))     # through the trunk
+    assert sight.clear((4.0, 5.0, 2.0), (16.0, 5.0, 2.0))         # nothing seen there
+    # A height map stands the crown from the ground to its top: no way under.
+    cells = {(int(n // 0.5), int(e // 0.5)): 8.0 for n, e, _ in pts}
+    assert not line_of_sight(*between, [HeightField((0.0, 0.0), 0.5, cells, 'crown')])
+
+
+def _house_and_crown(margin=3.0):
+    """Return a 6 m house (north 10..18, east -5..5) and a crown 1.5 m round (6, -4.5)."""
+    house = HeightField((0.0, 0.0), 0.5, {(i, j): 6.0 for i in range(20, 36)
+                                          for j in range(-10, 10)}, 'house')
+    crown = HeightField((0.0, 0.0), 0.5, {(i, j): 8.0 for i in range(9, 15)
+                                          for j in range(-12, -6)
+                                          if math.hypot(i * 0.5 + 0.25 - 6.0,
+                                                        j * 0.5 + 0.25 + 4.5) <= 1.5},
+                        'crown', margin)
+    return house, crown
+
+
+def test_an_eave_end_behind_a_crown_is_photographed_from_further_along():
+    house, crown = _house_and_crown()
+    lim = Limits(max_altitude=15, max_distance=45, max_skills=200, no_fly=(house, crown))
+    eave = Eave('south gutter', (10.0, -5.0), (10.0, 5.0), 5.8, 180.0)
+    cfg = InspectionConfig()
+    pts = np.array(_disc(6.0, -4.5, 1.5, 4.0) + _disc(6.0, -4.5, 1.2, 6.0)
+                   + [(n, e, 6.0) for n in np.arange(10.0, 18.0, 0.2)
+                      for e in np.arange(-5.0, 5.0, 0.2)])
+    # The crown's margin covers every viewpoint in front of the west end.
+    _, _, before = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg)
+    assert [s.label for s in before] == ['south gutter segment 1 of 4']
+    skills, targets, skipped = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4),
+                                               (0.0, 0.0), lim, cfg, points=PointSight(pts))
+    assert not skipped and len(targets) == 4
+    west = targets['south gutter segment 1 of 4']
+    assert west.start[1] == pytest.approx(-5.0 - cfg.end_margin, abs=0.01)
+    n, e, _ = west.viewpoint
+    assert e > west.end[1] + 1.5                       # further along, to the east
+    assert math.hypot(n - 6.0, e + 4.5) >= 1.5 + 3.0   # clear of the crown's margin
+    photo = [s for s in skills if isinstance(s, GoTo) and s.look_at is not None]
+    assert any(s.look_at == (10.0, round((west.start[1] + west.end[1]) / 2, 2)) for s in photo)
+    assert check_plan(skills + [ReturnHome()], lim, initial=(4.0, 4.0, 6.4)).ok
+    # Only where the space round it was seen free: east of 0.5 m, never looked at.
+    _, near, _ = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg,
+                                 points=PointSight(pts), seen_free=lambda p: p[1] < 0.5)
+    assert near['south gutter segment 1 of 4'].viewpoint[1] < 0.5
+    _, _, unseen = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg,
+                                   points=PointSight(pts), seen_free=lambda p: False)
+    assert [s.label for s in unseen] == ['south gutter segment 1 of 4']
+    # Not looking along another building: its gutter would be in the picture.
+    garage = HeightField((0.0, 0.0), 0.5, {(i, j): 5.5 for i in range(12, 18)
+                                           for j in range(0, 6)}, 'garage')
+    _, apart, _ = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg,
+                                  points=PointSight(pts), others=garage.inflated(2.0))
+    assert apart['south gutter segment 1 of 4'].viewpoint[1] < -6.0       # from the west
+    # With branches seen all along in front of it, from 0 to 8 m up, every
+    # view from further along is hidden too: given up, as before.
+    screen = [(n, e, z) for n in np.arange(8.0, 9.7, 0.2) for e in np.arange(-6.0, -1.0, 0.2)
+              for z in np.arange(0.0, 8.0, 0.2)]
+    _, _, hidden = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg,
+                                   points=PointSight(np.vstack([pts, screen])))
+    assert [s.label for s in hidden] == ['south gutter segment 1 of 4']
+
+
+def test_a_tall_crown_past_the_corner_is_no_taller_part_of_the_house():
+    # A 12 m crown just past the south eave's west end, as tree_corner's spruce.
+    house, _ = _house_and_crown()
+    crown = HeightField((0.0, 0.0), 0.5, {(i, j): 12.0 for i in range(17, 21)
+                                          for j in range(-14, -10)}, 'crown', 3.0)
+    eave = Eave('south gutter', (10.0, -5.0), (10.0, 5.0), 5.8, 180.0)
+    assert runs_into_taller(eave, False, [house, crown])
+    assert not runs_into_taller(eave, False, [house])
+    lim = Limits(max_altitude=15, max_distance=45, max_skills=200, no_fly=(house,))
+    cfg = InspectionConfig()
+    _, targets, _ = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim,
+                                    cfg, building=[house])
+    assert _stretch(targets, 'south gutter')[0] == pytest.approx(-5.0 - cfg.end_margin, abs=0.01)
