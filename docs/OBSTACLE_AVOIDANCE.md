@@ -1074,6 +1074,13 @@ review, and items 12–16 were added)
      stall). Next: survey stations
      in front of a tree (between the tree and the pole, lower or higher), then eaves
      behind a crown against the wall and a viewpoint for the west gutter's south end.
+   - Done (2026-12-02): a flat patch of branches is crown, not roof. Probing the stations
+     in front of tree_front's house showed 2.5 m^2 of the bare crown, 5.2 m up, taken for
+     a building: a piece of roof of any size counts as one, so it kept 2 m and was cut
+     out of the crown's filling. In the middle of the crown its neighbours' 3 m covered
+     it; at the crown's edge it would have left 2 m. Now a piece of roof lying mostly
+     within a crown's outline is the crown's. Every recorded flight replays as before, and
+     both tree scenes fly offline as before.
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the

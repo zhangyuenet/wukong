@@ -1619,7 +1619,8 @@ class HouseTask(GutterTask):
         neighbours keep the map's margin. So does a piece of roof of any size: a
         roof seen in parts is joined up only as more of it is seen, and with the
         tree margin one such piece of two_storey's back roof turned a ring station
-        away. The rest keeps tree_margin: a crown, a street light, anything that
+        away; but not one lying mostly within a crown's outline. The rest keeps
+        tree_margin: a crown, a street light, anything that
         cannot be told. Branches sway and droop, and a bare tree's twigs are not
         seen at all: rays pass between them, and in Gazebo photo legs came 1.4 m
         from the twigs of one, under its crown. A zone's cell stands from the
@@ -1627,16 +1628,22 @@ class HouseTask(GutterTask):
         its outline and its top (heightmap.crowns): under a crown is crown.
         """
         s = self.survey
-        built = np.zeros(hm.top.shape, dtype=bool)
         # The voxel map as it stands: updating it here would take depth frames at
         # another point of the decision than before, and replays compare those.
         v = self.voxels
-        for b in buildings(hm, self.start, min_height=s.min_building_height,
-                           min_area=0.0, unseen_gap=s.unseen_gap,
-                           open_from=v.open_down_from if v is not None else None):
-            built |= b.cells
-        rest = crowns(hm, (np.nan_to_num(hm.top, nan=-1.0) >= 0.8) & ~built,
-                      min_top=s.min_building_height)
+        pieces = [b.cells for b in buildings(
+            hm, self.start, min_height=s.min_building_height, min_area=0.0,
+            unseen_gap=s.unseen_gap, open_from=v.open_down_from if v is not None else None)]
+        seen = np.nan_to_num(hm.top, nan=-1.0) >= 0.8
+        built = np.any(pieces, axis=0) if pieces else np.zeros(hm.top.shape, dtype=bool)
+        rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
+        # Branches can lie flat enough to look like a small roof: in a Gazebo flight
+        # of tree_front, 2.5 m^2 of the bare crown did, and kept 2 m, cut out of the
+        # crown. A piece of roof mostly within a crown's outline is the crown's.
+        inside = [c for c in pieces if 2 * (c & np.isfinite(rest)).sum() > c.sum()]
+        if inside:
+            built &= ~np.any(inside, axis=0)
+            rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
         rest[built] = np.nan                 # a crown trimmed to a roof is not over it
         return (surfaces_from_heightmap(hm, keep=built, name=SEEN_BUILDINGS),
                 surfaces_from_heightmap(HeightMap(hm.origin, hm.res, rest, hm.ground_level),

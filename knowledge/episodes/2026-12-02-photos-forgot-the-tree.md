@@ -61,7 +61,9 @@ enough.
   would be (`heightmap.crowns`): a side of a bare crown can go unseen. Only what reaches
   2.5 m or more: a fence round a garden would otherwise fill the garden.
 - A piece of roof of any size counts as a building: with the tree margin, one piece of
-  two_storey's back roof not yet joined to the rest turned a ring station away.
+  two_storey's back roof not yet joined to the rest turned a ring station away. But
+  then 2.5 m^2 of branches lying flat in the bare crown counted too, and kept 2 m: a
+  piece of roof mostly within a crown's outline is now the crown's (a fix the same day).
 - A bigger margin makes more of the flown trail too near what was seen later. The first
   Gazebo flight with these changes went down a slope 2.8 m from a street light's lamp,
   seen only later; its way home then failed the check, every plan with it was refused,
