@@ -133,7 +133,7 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                     points: Optional['PointSight'] = None,
                     building: Optional[Sequence[HeightField]] = None,
                     seen_free: Optional[Callable[[Tuple[float, float, float]], bool]] = None,
-                    others: Optional[HeightField] = None
+                    others: Optional['np.ndarray'] = None
                     ) -> Tuple[List[Skill], Dict[str, PhotoTarget], List[Skipped]]:
     """
     Photograph every segment of the given eaves, flying around whatever is there.
@@ -142,9 +142,9 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     already contain them as no-fly zones. points, the points seen: where no
     viewpoint in front of a segment works, one further along is looked for
     (side_viewpoint), where seen_free says the space round it was seen free,
-    its view not passing near others (the other buildings, grown by the
-    margin). building: the house alone, for where an eave runs into a taller
-    part of it (default: surfaces). A segment that cannot be photographed is
+    its judged part showing nothing of others (points of the other buildings,
+    pathplan.shows_others). building: the house alone, for where an eave runs
+    into a taller part of it (default: surfaces). A segment that cannot be photographed is
     skipped, with the reason recorded. Ends at home's position at a safe
     altitude, so a following ReturnHome only has to land.
     """

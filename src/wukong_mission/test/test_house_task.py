@@ -7,9 +7,9 @@ import math
 
 import numpy as np
 import pytest
-from wukong_flight.skills import (Box, check_plan, Decide, GoTo, HeightField, margin_of,
+from wukong_flight.skills import (Box, check_plan, Decide, GoTo, HeightField, Land, margin_of,
                                   ReturnHome, Scan, Takeoff, TakePhoto)
-from wukong_mission.explore import Stop, too_steep
+from wukong_mission.explore import back_along, Stop, too_steep
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import (clip_to_window, CONTINUE, DISCOVERY, HouseTask, LOOK_AHEAD,
                                        ring_stations)
@@ -665,6 +665,41 @@ def test_class_a_backs_out_of_the_margin_of_something_seen_only_on_arrival():
     assert check_plan(skills, lim, initial=(8.0, 0.0, 6.0)).ok
 
 
+def test_class_a_steps_straight_out_where_the_way_back_passes_nearer():
+    """
+    A corner seen only on arrival, 1.4 m off; the way back passes 1 m from it: straight out.
+
+    tree_corner in Gazebo: round the neighbour's far side, more of it seen there
+    put the drone within its margin, and the way back along its trail came nearer
+    its corner, seen since: every plan was refused, and it landed. Gazebo 的
+    tree_corner：绕到邻居远侧，在那里看到更多的邻居，飞机落进其余量；沿来路退出又会更靠近
+    后来看到的墙角：所有计划都被拒绝，飞机降落。
+    """
+    t = _class_a(_look_around((4.0, 0.0, 6.0)) + _look_around((8.0, 0.0, 6.0))
+                 + _look_around((8.0, 4.0, 6.0)))               # seen on the way
+    for p in [(4.0, 0.0, 6.0), (8.0, 0.0, 6.0), (8.0, 4.0, 6.0)]:
+        t._record_trail(p)
+    corner = HeightField((0.0, 0.0), 0.5, {(i, j): 8.0 for i in range(18, 24)    # N 9..12
+                                           for j in range(0, 6)}, 'buildings (seen)')  # E 0..3
+    limits = dataclasses.replace(world().limits, no_fly=(corner,))
+    planner = Planner(limits, home=t.start)
+    back = back_along(t.trail, (8.0, 4.0, 6.0), planner.segment_free)
+    assert back[0] == (8.0, 0.0, 6.0)
+    assert not check_plan([GoTo(*p) for p in back] + [Land()], limits,
+                          initial=(8.0, 4.0, 6.0)).ok              # nearer the corner
+    t._queue = [_photo(t, 'a', (4.0, 8.0, 6.0), (4.0, 12.0))]
+    t._queue_kind = 'inspect'
+    skills, lim, note = t._run_queue((8.0, 4.0, 6.0, 0.0), limits, 'photos')
+    assert 'backing out' in note
+    moves = [(s.north, s.east, s.altitude) for s in skills if isinstance(s, GoTo)]
+    out = next(m for m in moves if m != (8.0, 4.0, 6.0))
+    assert math.dist(out, (8.0, 4.0, 6.0)) < 1.0 and out[2] == 6.0
+    assert not corner.inflated(2.0).contains(*out)
+    assert t.trail[-1] == out
+    assert TakePhoto('a') in skills
+    assert check_plan(skills, lim, initial=(8.0, 4.0, 6.0)).ok
+
+
 def test_class_a_goes_on_round_from_where_it_backs_out_of_a_margin(monkeypatch):
     """
     A roof seen only on arrival, 1.6 m below: the next station is planned from outside its margin.
@@ -805,33 +840,75 @@ def test_a_bare_crown_s_side_seen_only_in_flight_keeps_its_margin():
     assert check_plan(skills, lim, initial=(0.0, 0.0, 6.0)).ok
 
 
-def test_only_a_bare_crown_s_part_seen_in_flight_is_taken_in():
+def test_what_is_seen_in_flight_of_a_bare_crown_or_a_neighbour_is_taken_in():
     """
-    What a bare crown nearest along what was seen is its; the rest is left out, as it was.
+    What a bare crown or a building off the house nearest along what was seen is theirs.
 
-    A roof edge seen only in flight, one end by the bare crown and one by a roof:
-    the crown's end keeps the crown's margin, the roof's end nothing new. A wall,
-    a post by itself, a dense crown's side, the ground: nothing new. In Gazebo,
-    tree_corner's neighbour's roof, seen only in flight, taken in, kept the ring
-    off it and round its far side, and the drone was hemmed in and landed.
+    A roof edge seen only in flight, one end by the bare crown and one by the
+    house: the crown's end keeps the crown's margin; the house's end keeps 2 m from
+    a metre out, and within it nothing new (the frames in flight are not lined up
+    as the scans are). The neighbour's front, seen only in flight, keeps 2 m: in
+    Gazebo the way to a tree_corner station stopped over it, 1.6 m from it. A post
+    by itself, a dense crown's side, the ground: nothing new.
     """
     from wukong_mission.house_task import SEEN_BARE, SEEN_BUILDINGS, SEEN_OTHER
     from wukong_perception.voxels import VoxelMap
     t = _class_a([])
-    roof = HeightField((0.0, 0.0), 0.5, {(i, j): 6.0 for i in range(20, 30)
-                                         for j in range(-6, 6)}, SEEN_BUILDINGS)  # N 10..15
+    roofs = {(i, j): 6.0 for i in range(20, 30) for j in range(-6, 6)}          # N 10..15
+    roofs.update({(i, j): 6.0 for i in range(20, 30) for j in range(-18, -14)})  # E -9..-7
+    built = HeightField((0.0, 0.0), 0.5, roofs, SEEN_BUILDINGS)
+    t.full_rect = Rectangle((12.5, 0.0), 5.0, 6.0, 0.0)          # the house's outline
     bare = _bare([(8, 0)], margin=4.5)                        # N 4..4.5
     spruce = HeightField((0.0, 0.0), 0.5, {(40, -20): 12.0}, SEEN_OTHER, margin=3.0)
     t.voxels = VoxelMap(t.start)
-    hits = [(n, 0.1, 3.1) for n in np.arange(6.1, 9.0, 0.25)]  # N 6..9, between them
-    hits += [(20.1, -8.5, 8.0), (0.1, -9.0, 3.1), (0.1, -12.0, 0.3)]  # spruce, post, ground
+    hits = [(n, 0.1, 3.1) for n in np.arange(6.1, 9.6, 0.25)]  # N 6..9.6, between them
+    hits += [(n, -8.1, 5.1) for n in np.arange(6.6, 10.0, 0.25)]  # the neighbour's front
+    hits += [(20.1, -8.5, 8.0), (0.1, -11.0, 3.1), (0.1, -14.0, 0.3)]  # spruce, post, ground
     for p in hits:
         t.voxels.add_rays((0.0, 0.0, 6.0), np.array([p]), np.array([True]))
-    (side,) = t._seen_in_flight((roof, bare, spruce), ground=0.0)
+    zones = {z.name: z for z in t._seen_in_flight((built, bare, spruce), ground=0.0)}
+    assert set(zones) == {SEEN_BARE, SEEN_BUILDINGS}
+    side, front = zones[SEEN_BARE], zones[SEEN_BUILDINGS]
     north = [side.origin[0] + i * side.res for i, _ in side.cells]
-    assert (side.name, side.margin) == (SEEN_BARE, 4.5)
-    assert min(north) == pytest.approx(6.0) and max(north) < 8.0
-    assert t._seen_in_flight((roof, spruce), ground=0.0) == ()
+    assert side.margin == 4.5 and min(north) == pytest.approx(6.0) and max(north) < 8.0
+    assert front.margin is None                                   # the buildings' 2 m
+    at = [(front.origin[0] + i * front.res, front.origin[1] + j * front.res)
+          for i, j in front.cells]
+    assert {round(e, 2) for _, e in at} == {-8.25, 0.0}
+    assert min(n for n, e in at if e < -8.0) == pytest.approx(6.5)        # the neighbour's
+    house_end = [n for n, e in at if e == 0.0]
+    assert min(house_end) == pytest.approx(7.25) and max(house_end) < 9.0  # 1 m off the house
+    t.full_rect = None                                            # no house yet: no neighbour
+    assert [z.name for z in t._seen_in_flight((built, bare, spruce), ground=0.0)] == [SEEN_BARE]
+    assert t._seen_in_flight((built, spruce), ground=0.0) == ()
+
+
+def test_a_side_view_is_kept_from_the_edge_of_another_building_only():
+    """The survey's 0.5 m cells and the voxels' 0.25 m ones, side by side: their outline."""
+    from wukong_mission.house_task import _edges
+    survey = [(n * 0.5 + 0.25, e * 0.5 + 0.25, 5.0) for n in range(10) for e in range(10)]
+    flight = [(n * 0.25 + 0.125, 5.0 + e * 0.25 + 0.125, 5.5) for n in range(20)
+              for e in range(20)]
+    edge = _edges(np.array(survey + flight))
+    assert len(edge) == 2 * 10 + 2 * 20 - 4                  # round a 10 x 20 block of cells
+    assert not any(1.0 < n < 4.0 and 1.0 < e < 9.0 for n, e, _ in edge)
+    assert max(z for _, _, z in edge) == 5.5
+
+
+def test_a_crown_by_another_building_may_hide_its_edge():
+    """Within the tree margin of the neighbour's edge, a crown stands for it at its height."""
+    from wukong_mission.house_task import HouseTask, SEEN_OTHER
+    edge = np.array([(14.75, -8.75, 5.5), (15.25, -8.75, 5.6), (16.0, -12.0, 7.2)])
+    spruce = HeightField((0.0, 0.0), 0.5, {(i, j): 16.0 for i in range(14, 26)   # N 7..13
+                                           for j in range(-22, -10)}, SEEN_OTHER, 3.0)
+    house = HeightField((0.0, 0.0), 0.5, {(i, j): 8.0 for i in range(24, 44)     # N 12..22
+                                          for j in range(-13, 12)}, 'the house')
+    hidden = HouseTask._against(edge, [spruce], house.inflated(1.0))
+    assert len(hidden) and set(hidden[:, 2]) == {5.6}             # the edge's median height
+    near = np.hypot(hidden[:, None, 0] - edge[None, :, 0], hidden[:, None, 1] - edge[None, :, 1])
+    assert near.min(axis=1).max() <= 3.0                           # the tree margin
+    assert not any(house.inflated(1.0).contains(n, e, z) for n, e, z in hidden)
+    assert not len(HouseTask._against(edge[:0], [spruce], house.inflated(1.0)))  # no neighbour
 
 
 def test_a_station_moved_aside_stays_within_a_townhouse_window():

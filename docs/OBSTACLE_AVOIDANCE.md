@@ -320,8 +320,9 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   seen. A crown is bare when under 40% of its outline's cells hold a point
   (`heightmap.bare_crowns`): branches with gaps, seen from above as lines across the
   outline. The photos, planned once the crown has been seen from all round, keep 3 m.
-  What only the frames in flight saw of a bare crown keeps the crown's margin (L2,
-  2026-12-03).
+  What only the frames in flight saw of a bare crown keeps the crown's margin, and what
+  they saw of a neighbour, more than 1 m outside the house's outline, the buildings' 2 m
+  (L2, 2026-12-03).
 - **Getting out from inside a margin** (implemented 2026-11-28): with a short effective
   depth range, some things are seen only when the drone is right in front of them, and by
   then the drone may already be inside their margin. The plan must get out first: no leg
@@ -333,7 +334,13 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   deeper than the plan's start (tolerance 2 cm; depth is the distance to the nearest point
   outside the zone, sideways or upward); deeper than the margin, no plan is accepted
   (changed 2026-11-29 after code review: before, inside the body any direction was
-  allowed, so a plan could fly further in first and then come out).
+  allowed, so a plan could fly further in first and then come out). The way back may
+  itself come nearer something seen since than the drone is: a leg flown before, past a
+  corner seen only now. The check refuses it, and then the drone moves straight out, the
+  shortest level move that leaves every margin, goes nowhere nearer, and sweeps only
+  space seen free (`HouseTask._step_out`, 2026-12-03). On tree_corner, with the
+  neighbour's front in the way (L2), the drone went round the neighbour's far side, more
+  of it seen there put it within the margin, and with no way out but the trail it landed.
 - **Checking the route by sensor class**: the space each leg sweeps (body and rotor discs,
   plus margin) must lie in cells confirmed free (L2); class A also checks the slope of
   each leg, and vertical legs only above the takeoff point; classes B and C check the
@@ -351,10 +358,20 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
      3 of them, by the prediction below on the survey's points (`PointSight`). Only
      where the space round it, out to the house margin, was seen free (L2): it goes
      where less was looked at, and there a building never seen is neither a no-fly zone
-     nor in the way of the prediction. And a point counts as seen only if the line to it
-     keeps the margin from every other building: along the gap between two houses the
-     neighbour's gutter, facing ours, ends up in the photo and is judged as ours.
-     Gutters facing a close neighbour are left to a viewpoint of their own.
+     nor in the way of the prediction. And the part of the photo that is judged must
+     hold nothing of another building's roof edge, where its gutter is
+     (`pathplan.shows_others`): the crop the judge gets, from the viewpoint facing the
+     section, each edge point taken 0.45 m higher and lower too (the altitude estimate's
+     error in Gazebo; a gutter nearer than ours moves in the picture more than ours).
+     Along the gap between two houses the neighbour's gutter, facing ours and nearer the
+     camera, was in that part and judged as ours. A crown within the tree margin of
+     another building may hide some of that building, its edge too: there it counts as
+     the building's edge at the building's eave height (`HouseTask._against`; in Gazebo
+     the spruce trimmed to tree_corner's neighbour hid the neighbour's front corner, 2.6
+     m from the nearest part of it seen). Until 2026-12-03 a point counted as seen only if
+     the line to it kept the margin from every other building: that gave up every view
+     of a gutter facing a neighbour 3.5 m away, also those where the neighbour's gutter
+     is below or beside the part judged.
   2. **Telephoto from afar**: shoot down with a gimbal from further away and higher,
      relying on telephoto or zoom to see clearly. This needs a gimbal and a zoom camera:
      the current photo camera is fixed level, so the gutter can only be within 16° below
@@ -447,7 +464,16 @@ to fit the house. Extend this to:
   a bare crown, it is a zone of its own with the crown's margin
   (`HouseTask._seen_in_flight`). The survey, the photo plan and each move, once the
   frames of the way there are in the grid, plan against it. The rest seen only in flight
-  is left out, as before: tried, it stopped tree_corner (section 9).
+  was left out: taken in whole, it stopped tree_corner (section 9).
+- **And what they see of a neighbour** (2026-12-03): what is nearest a building along
+  what was seen and lies more than 1 m outside the house's outline as measured so far
+  keeps the buildings' 2 m (early in the survey that is some of the house's own roof as
+  well: a building all the same). In Gazebo the way to a tree_corner ring station stopped for a look over the
+  neighbour's front roof, seen only in flight, 1.6 m from it. Within 1 m of the outline
+  it is the house's own, left out: the frames in flight are not lined up as the scans
+  are, and a roof seen in them can stand a little off. A dense crown's is left out too:
+  the scans see it whole. Replayed, no recorded house flight makes another decision for
+  it.
 
 **No "free-ray capping"**: M3's `heightmap.FreeSpace` records, for each horizontal cell,
 the lowest height a ray crossed, and takes everything in the cell to be lower. This holds
@@ -1257,6 +1283,59 @@ review, and items 12–16 were added)
      fails the same way: the 4.5 m kept from a bare crown while surveying (the bullet
      above) can turn the trail home into a way that fails the check. Open: both, and the
      eave merge.
+   - Done (2026-12-03): past a close neighbour (L1, L2). In two Gazebo flights of
+     tree_corner with main's code (`20261203-030739`, `20261203-110350`, KEEP) the way to
+     high ring station 4 went over the neighbour's front roof and stopped there for a way
+     check, 1.6 and 1.7 m from it by the true poses, about 30 poses each within 2 m. That
+     roof was seen only by the frames in flight: replayed to the decision before, the
+     voxel map held 448 columns of it no zone held, the nearest 1.56 m from the way
+     check. Now what the frames in flight see of a building more than 1 m outside the
+     house's outline keeps 2 m (L2), and from within a margin, where the way back along
+     the trail would come nearer what was seen since, the drone moves straight out (L1):
+     with the neighbour taken in, the ring goes round its far side, where the first try
+     of the bullet above was hemmed in and landed. The gutter facing the neighbour: a
+     side view keeps another building's roof edge, or a crown within the tree margin of
+     one, out of the part of the photo judged, rather than its lines of sight 2 m from
+     other buildings (L1, viewpoint ladder). The eave merge: the shorter piece is measured
+     from the longer one's line, and the joined line weights the pieces' directions by
+     length squared and their places by length, facing the way it runs; the line along
+     the first piece with a bearing mixed by length had skewed a later join by up to 4
+     degrees. Measured again from the scans of the 175 kept Gazebo runs, 71 runs' eaves
+     change: 44 missed become 39, 26 extra 12, the worst offsets 3.2 m smaller in all,
+     larger by 0.11 to 0.26 m in three.
+     The first Gazebo flight took 3 s per decision at the median (main 0.8 to 1.5 s): the
+     zones seen in flight were worked out on top of the last ones at every move, and the
+     planner inflated new 0.25 m zones each time; the vehicle's state went stale 13 times
+     and PX4 left offboard mode in the low ring (`20261203-213647`, KEEP, never within
+     2.9 m of the neighbour). Now they are worked out from the scans' zones, and a zone
+     unchanged since the last decision is the same object, its inflation kept.
+     Replayed: 18 of the 55 recorded flights make the same decisions; every tree_corner
+     flight changes at the high ring station by the neighbour; the house flights change
+     only in the photo plan (the eave merge), basic, clean and rotated not at all.
+     Offline: the six house scenes at both depth ranges make the same decisions (row_middle
+     flies 4 m more for photos); tree_front passes (main fails on the false eave at its east
+     corner); tree_corner keeps 2 m from every building and photographs 23 sections (main
+     22): the west gutter's north end now, from behind the neighbour; for its south end
+     every view from before the neighbour holds the neighbour's gutter in the part judged
+     once the altitude is 0.45 m off, and it is left unphotographed, as on main.
+     Gazebo at 10 m with Claude judging, after the speed-up: in four tree_corner flights
+     the drone never came within 2.27 m of the neighbour by the true poses, nor within
+     3.89 m of a tree, and judged 21 of 21, 26 of 26, 23 of 24 and 21 of 22 right; the
+     west gutter's north end was photographed in all four (`20261203-220943`, `-230117`,
+     `-235016`, `20261204-000232`, KEEP). In `20261203-230117` the south end was
+     photographed from before the neighbour, the spruce having hidden the neighbour's
+     front corner, and the neighbour's gutter was in the part judged (`INTRUDED`): hence
+     the crown rule; replayed with it that view is given up, and the last two flights left
+     the south end unphotographed. In three of the four the east eave above the garage
+     roof was measured 3.6 m, 3.0 m or not at all, the high ring passing 17 m east rather
+     than 20 m (main: 4 of its last 11 flights). tree_front passed (26 of 26, never within
+     3.99 m of the pole or the tree), as did two_storey, row_middle and row_end, the house
+     scenes whose photo plans the eave merge changes. Twice the vehicle state went stale
+     while flying, not deciding, and a tree_front and a row_end flight landed early
+     (`20261203-220943`).
+     Open: the west gutter's south end (the scene expects a photo there: its check does
+     not ask what else the photo holds); the ring round the neighbour's far side, a long
+     way and a narrow one; the trail home within 4.5 m of a bare crown seen since (next).
 3. Class A observation on arrival and the 3D grid (L0, L2): evidence of confirmed free,
    occupied wins, transforming with the pose at imaging time; the scan changes to explore
    step by step only through space already confirmed free (for example crossing over the

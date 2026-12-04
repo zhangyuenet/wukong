@@ -283,12 +283,38 @@ def choose_viewpoint(planner: Planner, mid: Tuple[float, float], height: float,
     return None
 
 
-def _apart(cam: Point3, target: Point3, zone: HeightField, step: float = 0.2) -> bool:
-    """Return True if the line from cam to target stays out of zone."""
-    d = math.dist(cam, target)
-    n = max(1, int(d / step))
-    return not any(zone.contains(*(cam[k] + (target[k] - cam[k]) * i / n for k in range(3)))
-                   for i in range(n + 1))
+def shows_others(vp: Point3, a: Tuple[float, float], b: Tuple[float, float], height: float,
+                 others: np.ndarray, behind: float = 1.0, slack: float = 0.45) -> bool:
+    """
+    Return whether the judged part of a photo of a -> b from vp would hold any of others.
+
+    The part judged is the segment's crop (gutter_task.crop_box), taken facing
+    the segment's middle as the photo is. others: points of the other buildings
+    (north, east, altitude); those further than the segment's far end by more
+    than behind lie past the house and are hidden by it. Each point is also
+    taken slack higher and lower: the altitude estimate is up to ~0.45 m off in
+    Gazebo, and a gutter nearer than ours moves in the picture more than ours
+    does. The judge is told to judge the gutter right in front: one nearer in
+    the crop is the one judged. A segment out of the picture shows nothing
+    worth the flight: True.
+    """
+    from wukong_perception.geometry import project, RGB_X500_DEPTH
+    from .gutter_task import crop_box
+    from .inspection import PhotoTarget
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    pose = (vp[0], vp[1], vp[2], math.atan2(mid[1] - vp[1], mid[0] - vp[0]))
+    found = crop_box(PhotoTarget('', '', 1, 1, a, b, height, vp), pose)
+    if found is None:
+        return True
+    (left, top, right, bottom), _ = found
+    ends = project(np.array([[*a, height], [*b, height]]), RGB_X500_DEPTH, pose)
+    pts = np.asarray(others, dtype=float)
+    uvd = project(np.vstack([pts + (0.0, 0.0, dz) for dz in (-slack, 0.0, slack)]),
+                  RGB_X500_DEPTH, pose)
+    near = (uvd[:, 2] > 0.5) & (uvd[:, 2] <= ends[:, 2].max() + behind)
+    inside = ((uvd[:, 0] >= left) & (uvd[:, 0] <= right)
+              & (uvd[:, 1] >= top) & (uvd[:, 1] <= bottom))
+    return bool((near & inside).any())
 
 
 class PointSight:
@@ -328,7 +354,7 @@ def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, flo
                    height: float, outward: Tuple[float, float], sight: PointSight,
                    cfg: ViewConfig = ViewConfig(),
                    seen_free: Optional[Callable[[Point3], bool]] = None,
-                   others: Optional[HeightField] = None) -> Optional[Point3]:
+                   others: Optional[np.ndarray] = None) -> Optional[Point3]:
     """
     Find the viewpoint further along the eave that sees most of the segment a -> b.
 
@@ -341,12 +367,12 @@ def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, flo
     planner. On tree_corner one stood in front of the neighbour, whose front
     was never seen, and came 1.8 m from it.
 
-    others: the other buildings seen, as a zone already grown by the margin
-    (HeightField.inflated). A point counts as seen only where the line to it
-    stays out of it: the judged part of the photo holds what passes that near
-    the line. On tree_corner a view along the 3.5 m gap between the houses
-    held the neighbour's gutter, facing ours across it, and it was judged as
-    ours.
+    others: points of the other buildings seen (north, east, altitude). A
+    viewpoint whose judged part of the photo would hold any of them is given
+    up (shows_others): on tree_corner a view along the 3.5 m gap between the
+    houses held the neighbour's gutter, facing ours across it, and it was
+    judged as ours. A view may still pass near another building, its gutter
+    below the part judged or beside it.
     """
     mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     along = (-outward[1], outward[0])
@@ -365,8 +391,10 @@ def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, flo
                 if not planner.free(vp) or (seen_free is not None and not seen_free(vp)):
                     continue
                 cam = (vp[0], vp[1], vp[2] + CAMERA_ABOVE_BODY)
-                seen = sum(sight.clear(cam, t) and (others is None or _apart(cam, t, others))
-                           for t in targets)
+                seen = sum(sight.clear(cam, t) for t in targets)
+                if seen > most and others is not None and len(others) and shows_others(
+                        vp, a, b, height, others):
+                    continue
                 if seen > most:
                     best, most = vp, seen
     return best if most >= cfg.side_seen * k else None

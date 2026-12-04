@@ -10,7 +10,8 @@ import pytest
 from wukong_flight.skills import (check_plan, GoTo, HeightField, Limits, ReturnHome, Takeoff,
                                   TakePhoto)
 from wukong_mission.inspection import InspectionConfig, plan_inspection, runs_into_taller
-from wukong_mission.pathplan import choose_viewpoint, line_of_sight, Planner, PointSight
+from wukong_mission.pathplan import (CAMERA_ABOVE_BODY, choose_viewpoint, line_of_sight, Planner,
+                                     PointSight, shows_others)
 from wukong_perception.geometry import Eave
 
 
@@ -202,12 +203,6 @@ def test_an_eave_end_behind_a_crown_is_photographed_from_further_along():
     _, _, unseen = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg,
                                    points=PointSight(pts), seen_free=lambda p: False)
     assert [s.label for s in unseen] == ['south gutter segment 1 of 4']
-    # Not looking along another building: its gutter would be in the picture.
-    garage = HeightField((0.0, 0.0), 0.5, {(i, j): 5.5 for i in range(12, 18)
-                                           for j in range(0, 6)}, 'garage')
-    _, apart, _ = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg,
-                                  points=PointSight(pts), others=garage.inflated(2.0))
-    assert apart['south gutter segment 1 of 4'].viewpoint[1] < -6.0       # from the west
     # With branches seen all along in front of it, from 0 to 8 m up, every
     # view from further along is hidden too: given up, as before.
     screen = [(n, e, z) for n in np.arange(8.0, 9.7, 0.2) for e in np.arange(-6.0, -1.0, 0.2)
@@ -215,6 +210,53 @@ def test_an_eave_end_behind_a_crown_is_photographed_from_further_along():
     _, _, hidden = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg,
                                    points=PointSight(np.vstack([pts, screen])))
     assert [s.label for s in hidden] == ['south gutter segment 1 of 4']
+
+
+def _hip(n0, n1, e0, e1, eave, name, res=0.5):
+    """Return a hip roof over north n0..n1, east e0..e1, from eave up at 28 degrees."""
+    cells = {}
+    for i in range(int(round(n0 / res)), int(round(n1 / res))):
+        for j in range(int(round(e0 / res)), int(round(e1 / res))):
+            n, e = (i + 0.5) * res, (j + 0.5) * res
+            cells[(i, j)] = eave + 0.53 * min(n - n0, n1 - n, e - e0, e1 - e)
+    return HeightField((0.0, 0.0), res, cells, name)
+
+
+def test_a_side_view_keeps_the_neighbours_gutter_out_of_the_part_judged():
+    """
+    A gutter facing a neighbour 3.5 m away: seen from before the neighbour's front.
+
+    tree_corner: the house's west gutter faces the neighbour's east gutter across
+    the gap. In Gazebo a view from before the neighbour's front, 6.5 m up, held
+    their gutter in the part judged, nearer than ours: it was judged, ours not.
+    Higher, theirs is below the part judged. Lines of sight may pass near the
+    neighbour: what counts is what the photo's judged part holds.
+    """
+    house = _hip(10.0, 18.0, -5.0, 5.0, 5.8, 'house')
+    neighbour = _hip(10.0, 18.0, -18.0, -8.5, 5.5, 'neighbour')
+    others = np.array([((i + 0.5) * 0.5, (j + 0.5) * 0.5, t)
+                       for (i, j), t in neighbour.cells.items()])
+    pts = np.vstack([np.array([((i + 0.5) * 0.5, (j + 0.5) * 0.5, t)
+                               for (i, j), t in house.cells.items()]), others])
+    lim = Limits(max_altitude=15, max_distance=45, max_skills=200, no_fly=(house, neighbour))
+    eave = Eave('west gutter', (10.0, -5.0), (18.0, -5.0), 5.8, 270.0)
+    a, b = (9.7, -5.0), (12.57, -5.0)
+    assert shows_others((7.5, -14.0, 6.7), a, b, 5.8, others)          # theirs in the part judged
+    assert not shows_others((7.5, -14.0, 7.8), a, b, 5.8, others)      # below it
+    _, targets, skipped = plan_inspection([eave], [house, neighbour], (4.0, -4.0, 7.0),
+                                          (0.0, 0.0), lim, InspectionConfig(),
+                                          points=PointSight(pts), others=others)
+    south = targets['west gutter segment 1 of 3']
+    assert south.viewpoint[0] < 10.0 - 2.0                             # before their front
+    assert not shows_others(south.viewpoint, south.start, south.end, 5.8, others)
+    cam = np.array(south.viewpoint) + (0.0, 0.0, CAMERA_ABOVE_BODY)
+    mid = np.array([*((np.array(south.start) + south.end) / 2), 5.85])
+    near = neighbour.inflated(2.0)
+    assert any(near.contains(*(cam + (mid - cam) * k / 50)) for k in range(51))
+    # Nothing of theirs known: any view will do. 不知道邻居的情况时，任何视点都行。
+    _, alone, _ = plan_inspection([eave], [house, neighbour], (4.0, -4.0, 7.0), (0.0, 0.0), lim,
+                                  InspectionConfig(), points=PointSight(pts))
+    assert alone['west gutter segment 1 of 3'].viewpoint is not None
 
 
 def test_a_tall_crown_past_the_corner_is_no_taller_part_of_the_house():

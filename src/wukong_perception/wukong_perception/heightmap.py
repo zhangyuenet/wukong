@@ -833,20 +833,34 @@ def _merge_collinear(lines: List[Eave], angle_deg: float = 10.0, offset: float =
                 tol = angle_deg if min(e.length, f.length) >= 3.0 else 25.0
                 if d > tol or abs(e.height - f.height) > height_tol:
                     continue
+                # The shorter piece measured from the longer one's line: offline,
+                # tree_front's east eave and a 2 m piece of it at the corner, turned 12
+                # degrees, lay 0.2 m apart measured along the eave, 1.0 m along the
+                # piece. 从较长一段的直线量较短一段的偏移。
+                if f.length > e.length:
+                    e, f = f, e
                 o = np.array(e.outward)
-                along = np.array([-o[1], o[0]])
-                p0 = np.array(e.start)
-                if abs((np.array(f.point(0.5)) - p0) @ o) > offset:
+                if abs((np.array(f.point(0.5)) - np.array(e.start)) @ o) > offset:
                     continue
+                # Joined: a line through both, its direction weighted by length
+                # squared (a piece's direction is the better known the longer it is),
+                # its place by length. It faces the way it runs: a bearing mixed by
+                # length with the line along one piece skewed the next join by up to
+                # 4 degrees (two_storey in Gazebo). 合并：方向按长度平方加权（越长的段方向
+                # 越准），位置按长度加权；朝向与直线一致。
+                le, lf = e.length, f.length
+                w, wd = le / (le + lf), le * le / (le * le + lf * lf)
+                bearing = (e.side_bearing_deg + ((f.side_bearing_deg - e.side_bearing_deg + 180)
+                                                 % 360 - 180) * (1 - wd)) % 360
+                rad = math.radians(bearing)
+                o = np.array([math.cos(rad), math.sin(rad)])
+                along = np.array([-o[1], o[0]])
+                p0 = (w * np.array(e.point(0.5)) + (1 - w) * np.array(f.point(0.5)))
                 se = sorted(((np.array(e.start) - p0) @ along, (np.array(e.end) - p0) @ along))
                 sf = sorted(((np.array(f.start) - p0) @ along, (np.array(f.end) - p0) @ along))
                 if max(se[0], sf[0]) - min(se[1], sf[1]) > gap:
                     continue
                 lo, hi = min(se[0], sf[0]), max(se[1], sf[1])
-                le, lf = e.length, f.length
-                w = le / (le + lf)
-                bearing = (e.side_bearing_deg + ((f.side_bearing_deg - e.side_bearing_deg + 180)
-                                                 % 360 - 180) * (1 - w)) % 360
                 start, end = p0 + along * lo, p0 + along * hi
                 lines[a] = Eave(e.name, (round(float(start[0]), 3), round(float(start[1]), 3)),
                                 (round(float(end[0]), 3), round(float(end[1]), 3)),
