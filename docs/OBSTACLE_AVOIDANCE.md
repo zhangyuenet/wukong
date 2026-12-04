@@ -267,8 +267,10 @@ tree crown or under a porch roof are not.
 **How to observe**:
 
 - The operator confirms that the open column above the takeoff point is clear. Class A's
-  camera cannot see straight up, so this is the only step that relies on human judgement;
-  it is also the only place where class A may climb or descend straight up and down.
+  camera cannot see straight up, nor can class B's forward and down-looking cameras, so
+  this is the only step that relies on human judgement, a question before takeoff that zero
+  intervention allows (decision 17); it is also the only place where class A may climb or
+  descend straight up and down.
 - Extend M3's scan: first rise above the takeoff point and turn a full circle to look
   around (M3's existing look-around), then move only into space already seen, looking as
   it goes, high first, then low (the same as M3's layered scan). M3 looked only for the
@@ -649,9 +651,14 @@ In the cold the battery holds less; the budget counts it.
 
 **Where to land** (2026-12-04): an abort lands at the nearest spot known to be safe, not
 straight down wherever the drone is, which may be above a roof or beside a crown. Safe
-spots are the takeoff point (its open column is confirmed by placing the drone there) and
-open ground seen free from above, with nothing overhanging; the site map keeps them, with
-the time to reach each. How soon to land decides how far to go:
+spots are the takeoff point and open ground seen free from above, with nothing
+overhanging. Placing the drone does not show that the column above it is clear: the person
+who places it confirms that before takeoff (L0), and a site prior that shows a crown over
+the spot asks for another spot. Planned routes stay over the owner's lot; the owner agrees
+with the neighbours before the real flights that in an emergency the drone may cross their
+lots and land on open ground in their yards, so those count as safe spots only in the
+"Seconds" row below, or when home cannot be reached in time. The site map keeps the safe
+spots, with the time to reach each. How soon to land decides how far to go:
 
 | Situation | Time | What to do |
 |---|---|---|
@@ -915,7 +922,8 @@ review, and items 12–16 were added)
 (Added 2026-12-04, after an external review; [PLAN.md](PLAN.md) section 1 and M4)
 
 17. **No person in the loop from takeoff to landing**. Before takeoff a person may give
-    the instruction, answer questions and place the drone; nothing more. The safety pilot
+    the instruction, answer questions, place the drone and confirm that the column above it
+    is clear; nothing more. The safety pilot
     the law requires may still take over at any time, and every takeover is recorded.
 18. **Rules that tell what a thing is are frozen**: no new hand-written rules of that kind
     (a bare crown by its filled share, a roof by its plane fit, a crown standing for a
@@ -926,7 +934,9 @@ review, and items 12–16 were added)
     obstacle, widen a margin or choose a strategy, never make space free. Google Maps
     Platform content is not used (PLAN.md section 10).
 21. **An abort lands at the nearest spot known to be safe**, by how soon it must land
-    (L5); a safe abort is never a safety failure, and scoring never limits safety.
+    (L5); a safe abort is never a safety failure, and scoring never limits safety. Planned
+    routes stay over the owner's lot; only an emergency crosses a neighbour's lot or lands
+    in a neighbour's yard, as the owner agrees with the neighbours in advance.
 
 ## 8. Things to check during implementation
 

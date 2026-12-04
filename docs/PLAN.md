@@ -37,7 +37,8 @@ in [KNOWLEDGE.md](KNOWLEDGE.md).
 asks how far frontier models can be trusted in a physical closed loop, so the task must
 run with no human intervention, although industry practice still has an operator mark
 the house and its extent. Before takeoff a person may give the instruction (an address
-included), answer the system's questions, and put the drone down at a chosen spot. From
+included), answer the system's questions, put the drone down at a chosen spot, and confirm
+that the column above it is clear (the planned cameras look forward and down, not up). From
 takeoff to landing, unless a change in the surroundings or something people do causes an
 accident, the drone carries out the whole task with no intervention: no question to a
 person, no stick input, no trajectory or map collected by hand. Each run ends in one of
@@ -474,7 +475,10 @@ decisions are the owner's):
   depth may find nothing; when the gutters are under snow, the right decision before
   takeoff is not to inspect them.
 - **Landing**: an abort lands at the nearest spot known to be safe (the takeoff point, or
-  open ground seen free from above), not straight down wherever the drone is. Today a hold
+  open ground seen free from above), not straight down wherever the drone is. Planned
+  routes stay over the owner's lot; only in an emergency may the drone cross a
+  neighbour's lot or land in a neighbour's yard, which the owner agrees with the
+  neighbours before the real flights (section 8). Today a hold
   that nobody takes over ends by landing in place after 60 s
   (`MissionConfig.handover_wait`): a gap to close before the real drone.
 - **Order**: (1) this plan; (2) debris below the lip, and the current code's baseline
@@ -754,8 +758,11 @@ parallel.
   photo camera on a tilt gimbal; no lidar for now (2026-12-04)
 - [x] Site data: open data only; Google Maps Platform content is not used (2026-12-04)
 - [ ] Onboard computer and camera models (decided before M6)
-- [ ] Whether the drone may fly over the neighbours' yards and roofs (proposed: no; it
-  stays over the owner's lot and roof, which the photos from above need anyway)
+- [x] Neighbours' lots (2026-12-04): planned routes stay over the owner's lot and roof,
+  which the photos from above need anyway; today's survey rings still go round a close
+  neighbour, a goal to meet from M4 on. Before the real flights the owner agrees with the
+  neighbours that, in an emergency, the drone may cross their lots or land on open ground
+  in their yards, for safety
 
 ## 9. Main risks
 
