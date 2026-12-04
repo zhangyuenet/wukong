@@ -520,6 +520,20 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   west gutter and the survey past that neighbour (keeping 2 m from its roof), then the
   eave merge that leaves a short piece turned at a corner as a second eave (a false
   eave offline on tree_front, and once in a recorded row_end flight).
+- Past the neighbour (2026-12-03): what the depth frames in flight see of a building more
+  than 1 m outside the house keeps 2 m too, as a bare crown's keeps its margin; where the
+  way back out of a margin would pass nearer what was seen since, the drone moves
+  straight out; a side view is given up for what the judged part of its photo would
+  hold (another building's roof edge, or a crown by one), not for lines of sight near
+  another building; and pieces of one eave are joined measured from the longer one, on a
+  line weighted by length. In Gazebo tree_corner never comes within 2.27 m of the
+  neighbour in four flights (main 1.6 and 1.7 m) and photographs the west gutter's
+  north end; tree_front, two_storey and both rows pass; offline tree_front passes, its
+  false eave gone. The first flight was too slow to decide (3 s at the median) and PX4
+  left offboard mode: fixed. Not fixed: the west gutter's south end (every view from
+  before the neighbour holds its gutter), the east eave above the garage roof in three
+  of four flights (main: 4 of 11). Next: the way home within 4.5 m of a bare crown seen
+  since.
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,
   visual localization, wind and sensor noise.
 

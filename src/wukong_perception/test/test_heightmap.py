@@ -9,8 +9,9 @@ import pytest
 
 from test_geometry import synthetic_house  # noqa: I100 - sibling test module
 from wukong_perception.geometry import Eave
-from wukong_perception.heightmap import (_extend, building_rectangle, buildings, eave_lines,
-                                         edge_cells, ground_height, HeightMap, roof_cells)
+from wukong_perception.heightmap import (_extend, _merge_collinear, building_rectangle,
+                                         buildings, eave_lines, edge_cells, ground_height,
+                                         HeightMap, roof_cells)
 
 
 def _eaves(points, takeoff=(0.0, 0.0)):
@@ -502,3 +503,22 @@ def test_an_eave_behind_a_crown_against_the_wall_runs_on_to_its_corner():
     hm, house = _house_behind_crowns(hole=1.4)
     found = south(eave_lines(hm, edge_cells(hm, house), building=house))
     assert len(found) == 1 and min(found[0].start[1], found[0].end[1]) > -2.4
+
+
+def test_a_piece_of_an_eave_turned_at_its_corner_joins_it_measured_along_the_eave():
+    # Offline, tree_front: a 2.2 m piece of the east eave at its corner, turned 12
+    # degrees, lay 0.2 m from the eave measured along the eave, 1.0 m along itself, and
+    # was kept as a second eave. Either way round, it joins the eave, which keeps its
+    # line within 0.1 m: a direction counts by length squared. 无论顺序，都并入屋檐，
+    # 屋檐的位置变化不超过 0.1 米：方向按长度平方加权。
+    piece = Eave('east gutter', (14.205, 7.088), (12.065, 6.641), 5.57, 101.9)
+    eave = Eave('east gutter', (12.652, 6.701), (22.052, 6.701), 5.59, 90.0)
+    for lines in ([piece, eave], [eave, piece]):
+        (e,) = _merge_collinear(lines)
+        assert min(e.start[0], e.end[0]) == pytest.approx(12.065, abs=0.05)
+        assert max(e.start[0], e.end[0]) == pytest.approx(22.052, abs=0.05)
+        assert e.start[1] == pytest.approx(6.701, abs=0.1)
+        assert e.end[1] == pytest.approx(6.701, abs=0.1)
+        # It faces square to the way it runs. 朝向与走向垂直。
+        run = math.degrees(math.atan2(e.end[1] - e.start[1], e.end[0] - e.start[0]))
+        assert (run - e.side_bearing_deg) % 180 == pytest.approx(90.0, abs=0.2)

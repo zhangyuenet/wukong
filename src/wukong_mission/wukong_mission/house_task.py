@@ -34,6 +34,7 @@ import json
 import math
 import os
 from typing import Callable, List, Optional, Sequence, Tuple
+import weakref
 
 import numpy as np
 from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, Land, Limits,
@@ -284,6 +285,33 @@ def _along(r: Rectangle, a: Tuple[float, float], b: Tuple[float, float]) -> Rect
     return r
 
 
+def _cell_points(z: HeightField) -> List[Tuple[float, float, float]]:
+    """Return the middle of each of a zone's cells at its top (north, east, altitude)."""
+    return [(z.origin[0] + (i + 0.5) * z.res, z.origin[1] + (j + 0.5) * z.res, top)
+            for (i, j), top in z.cells.items()]
+
+
+def _edges(pts: np.ndarray, res: float = 0.5) -> np.ndarray:
+    """
+    Return the points of the columns at the edge of what pts cover, on a grid of res.
+
+    Each column at the highest of its points; an edge column has one of its four
+    sides empty. A roof's edge holds its gutter: what a photo must not show of
+    another building. res no finer than the points' own spacing (the survey's
+    zones are 0.5 m), or every column is an edge. 每列取最高点；四邻有空的列在边缘上。
+    屋面的边缘就是水槽所在。网格不能比点的间距更细（测绘的禁飞区是 0.5 米），否则每列都在边缘上。
+    """
+    if not len(pts):
+        return pts
+    ij = np.floor(pts[:, :2] / res).astype(np.int64)
+    tops: dict = {}
+    for c, z in zip(map(tuple, ij), pts[:, 2]):
+        tops[c] = max(tops.get(c, -math.inf), float(z))
+    out = [((i + 0.5) * res, (j + 0.5) * res, z) for (i, j), z in tops.items()
+           if any((i + di, j + dj) not in tops for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)))]
+    return np.array(out).reshape(-1, 3)
+
+
 def _dilate_mask(mask: np.ndarray, k: int) -> np.ndarray:
     out = mask.copy()
     for di in range(-k, k + 1):
@@ -402,6 +430,10 @@ class HouseTask(GutterTask):
         self.voxels: Optional[VoxelMap] = None
         self._voxel_rays = 0
         self._ground: Optional[float] = None       # the latest height map's ground level
+        # The zones _seen_in_flight made: worked out again from the others each time.
+        # _seen_in_flight 生成的禁飞区：每次都从其他禁飞区重新算出。
+        self._from_flight: 'weakref.WeakSet[HeightField]' = weakref.WeakSet()
+        self._flight_cache: dict = {}
         self.explore = ExploreConfig()
         # Where the drone has flown, the first point above the takeoff point
         # (class A goes home this way), and the points of the skills just given.
@@ -808,8 +840,8 @@ class HouseTask(GutterTask):
         voxels = self._update_voxels()
         # What the frames on the way here saw is in the way too. 来这里的路上看到的也算。
         ground = self._ground if self._ground is not None else self._ground_level()
-        limits = dataclasses.replace(
-            limits, no_fly=tuple(limits.no_fly) + self._seen_in_flight(limits.no_fly, ground))
+        base = tuple(z for z in limits.no_fly if z not in self._from_flight)
+        limits = dataclasses.replace(limits, no_fly=base + self._seen_in_flight(base, ground))
         planner = Planner(limits, home=self.start)
         x = self.explore
         cur = tuple(round(float(v), 2) for v in pose[:3])
@@ -942,12 +974,67 @@ class HouseTask(GutterTask):
 
     def _out_of_margin(self, cur: Tuple[float, float, float], planner: Planner
                        ) -> List[Tuple[float, float, float]]:
-        """Return the way back along the trail to its first point clear of every margin."""
-        way = back_along(self.trail, cur, planner.segment_free)
+        """
+        Return the way out of every margin: back along the trail, or straight out.
+
+        Back along the trail to its first point clear of every margin, if that
+        way passes the plan check; a leg of it flown before may pass within the
+        margin of what has been seen since, nearer than the drone is now. Then
+        the shortest level move straight out (_step_out), if there is one.
+        沿来路退到第一个不在任何余量以内的点，前提是这条路通过飞行检查：早先飞过的一段，可能
+        比飞机现在更靠近后来才看到的东西。否则取最短的水平直线退出（_step_out）。
+        """
+        way = [tuple(q) for q in back_along(self.trail, cur, planner.segment_free)]
         for k, p in enumerate(way):
             if not _in_margin(planner, p):
-                return [tuple(q) for q in way[:k + 1]]
-        return [tuple(q) for q in way]
+                way = way[:k + 1]
+                break
+        if not self._way_errors(cur, way, planner.limits):
+            return way
+        step = self._step_out(cur, planner)
+        return way if step is None else [step]
+
+    def _way_errors(self, cur: Tuple[float, float, float],
+                    way: Sequence[Tuple[float, float, float]], limits: Limits) -> List[str]:
+        """Return why flying way from cur fails the plan check, as Mission checks it."""
+        if not way:
+            return []
+        errors = check_plan([GoTo(*p) for p in way] + [Land()], self._flight_limits(limits),
+                            self.start, initial=tuple(cur[:3])).errors
+        return [e for e in errors
+                if e.startswith('skill ') and int(e.split()[1]) <= len(way)]
+
+    def _step_out(self, cur: Tuple[float, float, float], planner: Planner, step: float = 0.25,
+                  directions: int = 16) -> Optional[Tuple[float, float, float]]:
+        """
+        Return the nearest point level with cur out of every margin, flown to straight.
+
+        The leg must pass the plan check (from within a margin only out, never
+        nearer) and its swept volume be seen free in the voxel map, as any move
+        of class A. None if there is none within the widest margin and a step.
+        On tree_corner the drone went round the neighbour's far side, more of it
+        seen there put it within the margin, and the way back along its trail
+        came nearer the neighbour's corner, seen since: every plan was refused
+        and it landed. 与 cur 同高、直线飞到、不在任何余量以内的最近一点。这一段要通过飞行
+        检查（在余量内只能往外），扫过的空间要在体素地图里确认为空，和 A 级的任何移动一样。
+        """
+        v = self.voxels
+        if v is None:
+            return None
+        x, lim = self.explore, planner.limits
+        flight = self._flight_limits(lim)
+        widest = max((margin_of(z, lim) for z in lim.no_fly), default=lim.margin)
+        for k in range(1, int(math.ceil((widest + step) / step)) + 1):
+            d = k * step
+            for i in range(directions):
+                a = 2 * math.pi * i / directions
+                p = (round(cur[0] + d * math.cos(a), 2), round(cur[1] + d * math.sin(a), 2),
+                     round(float(cur[2]), 2))
+                if (planner.free(p)
+                        and v.first_blocked(cur, p, x.radius, x.half_height) is None
+                        and not _leg_errors(flight, self.start, cur, p)):
+                    return p
+        return None
 
     def _plan_start(self, pose: Sequence[float], planner: Planner
                     ) -> Tuple[float, float, float]:
@@ -982,9 +1069,13 @@ class HouseTask(GutterTask):
         way = self._out_of_margin(cur, planner)
         if way:
             end = tuple(way[-1])
-            last = max((i for i, q in enumerate(self.trail) if tuple(q) == end),
-                       default=len(self.trail) - 1)
-            del self.trail[last + 1:]
+            last = max((i for i, q in enumerate(self.trail) if tuple(q) == end), default=None)
+            if last is None:
+                # Straight out (_step_out): flown from where the drone is.
+                # 直线退出：从飞机所在处飞出。
+                self.trail.append(end)
+            else:
+                del self.trail[last + 1:]
         return [tuple(p) for p in way]
 
     def _route(self, planner: Planner, cur: Tuple[float, float, float],
@@ -1718,9 +1809,9 @@ class HouseTask(GutterTask):
             name=SEEN_BARE, margin=margin + bare_clear),)
 
     def _seen_in_flight(self, zones: Sequence, ground: float, min_height: float = 0.8,
-                        same: float = 0.5) -> Tuple[HeightField, ...]:
+                        same: float = 0.5, house_gap: float = 1.0) -> Tuple[HeightField, ...]:
         """
-        Return what the voxel map holds of a bare crown and no zone does, as zones of its own.
+        Return what the voxel map holds of a bare crown or a neighbour and no zone does, as zones.
 
         The zones are made of the scans (_seen_zones); the frames taken in flight
         go to the voxel map only. Offline, tree_front flew south between two
@@ -1731,15 +1822,19 @@ class HouseTask(GutterTask):
         zone holds. The others are what the zone nearest them along what was
         seen is: from the columns within a zone's margin on through columns
         within `same` of each other. Those of a bare crown are zones of their
-        own, as tall as they are, with its margin and name.
+        own, as tall as they are, with its margin and name. So are those of a
+        building more than house_gap outside the house's outline as measured so
+        far, with the buildings' margin: in Gazebo the way to a tree_corner
+        station stopped over the neighbour's front roof, seen only in flight,
+        1.6 m from it. Early in the survey some of the house's own roof is
+        taken in so: a building all the same.
 
-        The rest is left out, as it was: what is seen only in flight of a
-        building, of a dense crown, or of nothing seen in a scan. Taken in, in
-        Gazebo, tree_corner's neighbour's front roof, its walls 3.5 m from the
-        house and seen only in flight, kept the ring off it and round its far
-        side, where more of it, seen there, hemmed the drone in, and it landed.
-        Past a neighbour that close, the survey has yet to find its way
-        (OBSTACLE_AVOIDANCE.md, section 9). The voxel map as it stands: see
+        The rest is left out, as it was. The house's own, within house_gap: the
+        frames in flight are not lined up as the scans are (register.align_scans),
+        and a roof seen in them can stand a little off. A dense crown's: the
+        scans see it whole (87 to 94% of its outline's cells,
+        heightmap.bare_crowns). What no zone is nearest along what was seen. The
+        voxel map as it stands: see
         _seen_zones.
         """
         v = self.voxels
@@ -1750,6 +1845,7 @@ class HouseTask(GutterTask):
         if not len(pts):
             return ()
         lim = self.world.limits
+        zones = [z for z in zones if z not in self._from_flight]      # made of the others
         fields = [z for z in zones if isinstance(z, HeightField)]
         held = np.zeros(len(pts), bool)
         for z in zones:
@@ -1779,10 +1875,40 @@ class HouseTask(GutterTask):
         groups: dict = {}
         for c, top in tops.items():
             k = kind.get(c)
-            if k is not None and fields[k].name == SEEN_BARE:
-                groups.setdefault(fields[k].margin, {})[c] = top
-        return tuple(HeightField((float(v.origin[0]), float(v.origin[1])), v.res, cells,
-                                 SEEN_BARE, margin) for margin, cells in groups.items())
+            name = None if k is None else fields[k].name
+            if name in (SEEN_BUILDINGS, UNSEEN_HOUSE):
+                n = v.origin[0] + (c[0] + 0.5) * v.res
+                e = v.origin[1] + (c[1] + 0.5) * v.res
+                if not self._off_the_house((n, e), house_gap):
+                    continue
+                groups.setdefault((SEEN_BUILDINGS, None), {})[c] = top
+            elif name == SEEN_BARE:
+                groups.setdefault((SEEN_BARE, fields[k].margin), {})[c] = top
+        out = []
+        for (name, margin), cells in groups.items():
+            key = (name, margin, tuple(sorted(cells.items())))
+            z = self._flight_cache.get(key)
+            if z is None:
+                # The same zone as last time is the same object, so the planner's
+                # inflation of it (cached per zone) is not done again: in Gazebo a
+                # decision took 3 s at the median, and the vehicle's state went
+                # stale while it ran. 与上次相同的禁飞区沿用同一个对象，规划器对它的
+                # 膨胀（按禁飞区缓存）不必重算：Gazebo 中决策的中位数曾达 3 秒，其间
+                # 飞机状态过期。
+                z = HeightField((float(v.origin[0]), float(v.origin[1])), v.res, cells, name,
+                                margin)
+            out.append((key, z))
+        self._flight_cache = dict(out)
+        self._from_flight.update(z for _, z in out)
+        return tuple(z for _, z in out)
+
+    def _off_the_house(self, p: Tuple[float, float], gap: float) -> bool:
+        """Return whether p lies more than gap outside the house's outline (False if unknown)."""
+        r = self.full_rect
+        if r is None:
+            return False
+        u, w = r.to_uv(p)
+        return abs(u) > r.length / 2 + gap or abs(w) > r.width / 2 + gap
 
     @staticmethod
     def _gaps(z: HeightField, pts: np.ndarray, reach: float) -> np.ndarray:
@@ -2272,15 +2398,25 @@ class HouseTask(GutterTask):
                                              unseen_gap=s.unseen_gap,
                                              open_from=voxels.open_down_from)
                   if not (b.cells & target.cells).any()]
-        apart = surfaces_from_heightmap(hm, keep=np.any(others, axis=0),
-                                        name='other buildings') if others else None
         # What has not been seen is still an obstacle while photographing: a
         # townhouse row's far ends were only glimpsed from afar, and a way round
         # them through unseen space ran along their walls.
         # 拍照阶段没看到的空间同样是障碍：联排的两端只在远处看过，
         # 穿过未知空间绕行的航线曾贴着它们的墙飞。
         zones = seen + (self._unknown_cells(hm, seen[0].res),)
-        limits = self._limits(zones + self._seen_in_flight(zones, hm.ground_level))
+        flight = self._seen_in_flight(zones, hm.ground_level)
+        limits = self._limits(zones + flight)
+        # The other buildings, for what a side view must not show: what the
+        # survey's map holds of them, and what the frames in flight saw of
+        # buildings away from the house (tree_corner's neighbour's front).
+        # 别的建筑，侧面视角的照片里不能有：测绘地图里的，加上飞行中看到的、不挨着房屋的建筑。
+        apart = [_cell_points(surfaces_from_heightmap(hm, keep=np.any(others, axis=0)))
+                 ] if others else []
+        near_house = house.inflated(1.0)
+        apart += [[p for p in _cell_points(z) if not near_house.contains(*p)]
+                  for z in flight if z.name == SEEN_BUILDINGS]
+        apart_pts = _edges(np.array([p for ps in apart for p in ps]).reshape(-1, 3))
+        apart_pts = np.vstack([apart_pts, self._against(apart_pts, seen, near_house)])
         cfg = self.cfg
         if unit_rect is not None:
             # _unit_eaves has done the ends: past a party wall is the neighbour's.
@@ -2295,7 +2431,7 @@ class HouseTask(GutterTask):
 
         skills, targets, skipped = plan_inspection(
             chosen, [sight], here, self.start, limits, cfg, points=points, building=[house],
-            seen_free=seen_free, others=apart.inflated(limits.margin) if apart else None)
+            seen_free=seen_free, others=apart_pts)
         skills.append(ReturnHome())          # ends at home already: replaces the rest
         if here != cur and not self.survey.seen_free_only:
             # Out of the margin first; seen_free_only, _run_queue does so.
@@ -2312,6 +2448,38 @@ class HouseTask(GutterTask):
             self._queue, self._queue_kind = stops_of(skills), 'inspect'
             return self._run_queue(pose, limits, self.decide_note)
         return skills, limits, self.decide_note
+
+    @staticmethod
+    def _against(edge: np.ndarray, zones: Sequence, house: HeightField,
+                 reach: float = 3.0) -> np.ndarray:
+        """
+        Return where a crown stands near another building, at that building's eave height.
+
+        A crown by a building may hide some of it, its roof's edge too: on
+        tree_corner in Gazebo the spruce, trimmed to the neighbour, hid the
+        neighbour's front corner, 2.6 m from the nearest part of it seen, and a
+        side view of the west gutter from before the neighbour held their gutter,
+        nearer than ours, in the part judged. The middle of each crown cell within
+        reach (the tree margin) of an edge point, away from the house, at the
+        lowest of the edge points within reach of it: a roof's lowest edge is its
+        eave, and of neighbours of two heights the nearer is the one hidden.
+        树冠旁边的建筑可能有一部分被它挡住，包括屋面边缘：Gazebo 中 tree_corner 的云杉修剪到贴着
+        邻居，挡住了邻居的前角（离看到的最近部分 2.6 米），从邻居前方拍西檐的侧面照片判断区域里
+        有邻居的水槽，比我们的更近。离边缘点 reach（树的余量）以内、不挨着房屋的树冠格子，取它
+        reach 以内边缘点的最低高度：屋面最低的边就是屋檐；两栋高度不同的邻居，被挡住的是近的那栋。
+        """
+        if not len(edge):
+            return edge
+        cells = np.array([p for z in zones if getattr(z, 'name', '') in (SEEN_OTHER, SEEN_BARE)
+                          for p in _cell_points(z)]).reshape(-1, 3)
+        if not len(cells):
+            return cells
+        d = np.hypot(cells[:, None, 0] - edge[None, :, 0], cells[:, None, 1] - edge[None, :, 1])
+        near = d <= reach
+        low = np.where(near, edge[None, :, 2], np.inf).min(axis=1)
+        out = [(n, e, float(h)) for (n, e, _), h in zip(cells, low)
+               if np.isfinite(h) and not house.contains(n, e, h)]
+        return np.array(out).reshape(-1, 3)
 
     def _party_walls(self) -> List[Tuple[float, float]]:
         """
