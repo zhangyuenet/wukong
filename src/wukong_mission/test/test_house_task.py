@@ -896,15 +896,18 @@ def test_a_side_view_is_kept_from_the_edge_of_another_building_only():
 
 
 def test_a_crown_by_another_building_may_hide_its_edge():
-    """Within the tree margin of the neighbour's edge, a crown stands for it at its height."""
+    """Within the tree margin of a neighbour's edge, a crown stands for it, at its eave."""
     from wukong_mission.house_task import HouseTask, SEEN_OTHER
-    edge = np.array([(14.75, -8.75, 5.5), (15.25, -8.75, 5.6), (16.0, -12.0, 7.2)])
+    low = [(14.75, -8.75, 5.5), (15.25, -8.75, 5.6), (16.0, -12.0, 7.2)]    # by the crown
+    tall = [(n, -30.0, 11.5) for n in np.arange(5.0, 20.0, 0.5)]           # another, 17 m off
+    edge = np.array(low + tall)
     spruce = HeightField((0.0, 0.0), 0.5, {(i, j): 16.0 for i in range(14, 26)   # N 7..13
                                            for j in range(-22, -10)}, SEEN_OTHER, 3.0)
     house = HeightField((0.0, 0.0), 0.5, {(i, j): 8.0 for i in range(24, 44)     # N 12..22
                                           for j in range(-13, 12)}, 'the house')
     hidden = HouseTask._against(edge, [spruce], house.inflated(1.0))
-    assert len(hidden) and set(hidden[:, 2]) == {5.6}             # the edge's median height
+    assert len(hidden) and set(hidden[:, 2]) <= {5.5, 5.6, 7.2}   # the near one's, not 11.5
+    assert min(hidden[:, 2]) == 5.5                                # its eave
     near = np.hypot(hidden[:, None, 0] - edge[None, :, 0], hidden[:, None, 1] - edge[None, :, 1])
     assert near.min(axis=1).max() <= 3.0                           # the tree margin
     assert not any(house.inflated(1.0).contains(n, e, z) for n, e, z in hidden)

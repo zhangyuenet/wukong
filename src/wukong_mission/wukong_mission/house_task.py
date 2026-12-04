@@ -2461,22 +2461,24 @@ class HouseTask(GutterTask):
         side view of the west gutter from before the neighbour held their gutter,
         nearer than ours, in the part judged. The middle of each crown cell within
         reach (the tree margin) of an edge point, away from the house, at the
-        median height of the edge points.
+        lowest of the edge points within reach of it: a roof's lowest edge is its
+        eave, and of neighbours of two heights the nearer is the one hidden.
         树冠旁边的建筑可能有一部分被它挡住，包括屋面边缘：Gazebo 中 tree_corner 的云杉修剪到贴着
         邻居，挡住了邻居的前角（离看到的最近部分 2.6 米），从邻居前方拍西檐的侧面照片判断区域里
-        有邻居的水槽，比我们的更近。离边缘点 reach（树的余量）以内、不挨着房屋的树冠格子，取边缘
-        点高度的中位数。
+        有邻居的水槽，比我们的更近。离边缘点 reach（树的余量）以内、不挨着房屋的树冠格子，取它
+        reach 以内边缘点的最低高度：屋面最低的边就是屋檐；两栋高度不同的邻居，被挡住的是近的那栋。
         """
         if not len(edge):
             return edge
-        height = float(np.median(edge[:, 2]))
         cells = np.array([p for z in zones if getattr(z, 'name', '') in (SEEN_OTHER, SEEN_BARE)
                           for p in _cell_points(z)]).reshape(-1, 3)
         if not len(cells):
             return cells
         d = np.hypot(cells[:, None, 0] - edge[None, :, 0], cells[:, None, 1] - edge[None, :, 1])
-        out = [(n, e, height) for (n, e, _), near in zip(cells, d.min(axis=1) <= reach)
-               if near and not house.contains(n, e, height)]
+        near = d <= reach
+        low = np.where(near, edge[None, :, 2], np.inf).min(axis=1)
+        out = [(n, e, float(h)) for (n, e, _), h in zip(cells, low)
+               if np.isfinite(h) and not house.contains(n, e, h)]
         return np.array(out).reshape(-1, 3)
 
     def _party_walls(self) -> List[Tuple[float, float]]:

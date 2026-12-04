@@ -366,7 +366,7 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
      Along the gap between two houses the neighbour's gutter, facing ours and nearer the
      camera, was in that part and judged as ours. A crown within the tree margin of
      another building may hide some of that building, its edge too: there it counts as
-     the building's edge at the building's eave height (`HouseTask._against`; in Gazebo
+     the building's edge at the lowest edge near it (`HouseTask._against`; in Gazebo
      the spruce trimmed to tree_corner's neighbour hid the neighbour's front corner, 2.6
      m from the nearest part of it seen). Until 2026-12-03 a point counted as seen only if
      the line to it kept the margin from every other building: that gave up every view
