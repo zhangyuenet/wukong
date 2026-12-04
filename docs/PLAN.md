@@ -504,6 +504,22 @@ are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
   flights; tree_corner and the house scenes make the same decisions as before. Next, for
   safety, before tree_corner's west gutter: the side of a crown the camera never faced,
   which a way check came within 2.8 m of offline.
+- Seen on the way (2026-12-03): that side of the crown had been seen, by the depth frames
+  taken in flight, but the no-fly zones were made of the scans alone. What the voxel map
+  holds of a bare crown and no zone does is now a zone too, with the crown's margin.
+  Offline tree_front keeps 3 m from every branch; the house scenes and tree_corner make
+  the same decisions as before, offline and in all 38 of their recorded flights. In
+  Gazebo tree_front passed once (`log/eval_m2/20261203-173747`); once the crown's high
+  branches seen in flight, counted down to the ground, closed the way to a low station
+  7 m from the tree, and part of the front gutter went unmeasured; once it landed early,
+  as main's code would, its way home along its trail too near the bare crown seen since
+  (4.5 m kept while surveying). Tried and dropped: taking in everything seen only in flight. On
+  tree_corner the neighbour's front roof, 3.5 m from the house and seen only in flight,
+  kept the high ring off it, and once round its far side, where the drone was hemmed in
+  and landed; on main the drone comes 1.6 to 1.7 m from that roof. Next: tree_corner's
+  west gutter and the survey past that neighbour (keeping 2 m from its roof), then the
+  eave merge that leaves a short piece turned at a corner as a second eave (a false
+  eave offline on tree_front, and once in a recorded row_end flight).
 - Not started: real-time braking (L3), evacuation and the abnormal events, class B,
   visual localization, wind and sensor noise.
 

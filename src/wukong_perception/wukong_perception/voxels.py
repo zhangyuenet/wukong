@@ -186,6 +186,12 @@ class VoxelMap:
         flat, inside = self._index(np.atleast_2d(points))
         return np.where(inside, self._state(flat), UNKNOWN)
 
+    def occupied(self) -> np.ndarray:
+        """Return the centres of the occupied voxels (N, 3)."""
+        hit = np.flatnonzero(self.hits)
+        flat = hit[self._state(hit) == OCCUPIED]
+        return self.origin + (np.array(np.unravel_index(flat, self.shape)).T + 0.5) * self.res
+
     def open_down_from(self, north: float, east: float, height: float) -> float:
         """
         Return how far down from height the column over (north, east) is seen free; inf if not.
