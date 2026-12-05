@@ -745,7 +745,8 @@ Add to M2's scene generator:
   the cases once for each class. Class B's PX4 automatic return has its own acceptance
   test (L4). Class C is added when M6 leans towards lidar. From 2026-12-04 the next class
   is the planned real drone's, A+D: a forward and a down-looking depth camera; class B's
-  up-looking camera waits for the camera models.
+  up-looking camera waits for the camera models. Class A+D is simulated by `x500_wukong`
+  (`sim/vehicle.py`, `SIM_MODEL=gz_x500_wukong`), with the photo camera on a gimbal.
 - **Depth range changed to 10 m**, the simulation's clip value (section 3). The clipping
   is in perception (`geometry.DEPTH_RANGE`): the cameras in Gazebo and `sim/raycast.py`
   still output up to 19.1 m, and, as on the real drone, software discards readings beyond
@@ -2171,7 +2172,8 @@ gimbal, class B):
    debris below the lip was judged clean from level photos 7–15° down, where the debris
    shows from 20–40° (`log/eval_m2/20261204-202804`, `20261204-210533`).
 5. The gimbal photo camera and the down-looking depth camera in Gazebo (class A+D, as
-   planned for the real drone).
+   planned for the real drone). Done 2026-12-04 ([PLAN.md](PLAN.md) M4): both checked
+   against the scene's truth from the true pose; the mission does not use them yet.
 6. The viewpoint ladder from above (L1, level 0), and surveying from above the roof, on a
    generic scene with close neighbours on both long sides and woods behind.
 7. The site prior's interface; in simulation, priors made from the scene with errors

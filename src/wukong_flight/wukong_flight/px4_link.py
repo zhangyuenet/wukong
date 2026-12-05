@@ -11,9 +11,9 @@ rest of Wukong talks in terms of VehicleState / Setpoint / Command.
 import math
 from typing import Union
 
-from px4_msgs.msg import (OffboardControlMode, TimesyncStatus, TrajectorySetpoint,
-                          VehicleAttitude, VehicleCommand, VehicleLandDetected,
-                          VehicleLocalPosition, VehicleStatus)
+from px4_msgs.msg import (GimbalDeviceAttitudeStatus, OffboardControlMode, TimesyncStatus,
+                          TrajectorySetpoint, VehicleAttitude, VehicleCommand,
+                          VehicleLandDetected, VehicleLocalPosition, VehicleStatus)
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
@@ -31,6 +31,8 @@ PX4_QOS = QoSProfile(
 # PX4 sends position at ~100 Hz and status at >= 1 Hz; older than this means lost.
 POSITION_STALE_S = 0.5
 STATUS_STALE_S = 2.0
+# The gimbal reports its attitude at ~5 Hz (PX4's gz_bridge, MNT_MODE_OUT 2).
+GIMBAL_STALE_S = 1.0
 
 
 def px4_topic(direction: str, name: str, msg_type: type) -> str:
@@ -57,6 +59,8 @@ class Px4Link:
         self._pitch = 0.0
         self._status_t = -1.0
         self._position_t = -1.0
+        self._gimbal: tuple = (math.nan, math.nan)     # (pitch, roll), radians
+        self._gimbal_t = -1.0
         # Recent poses by time, for depth frames taken in flight. 最近的位姿，按时间，
         # 用于飞行中的深度帧。
         self.history = PoseHistory()
@@ -82,6 +86,10 @@ class Px4Link:
         node.create_subscription(
             TimesyncStatus, px4_topic('out', 'timesync_status', TimesyncStatus),
             self._on_timesync, PX4_QOS)
+        node.create_subscription(
+            GimbalDeviceAttitudeStatus,
+            px4_topic('out', 'gimbal_device_attitude_status', GimbalDeviceAttitudeStatus),
+            self._on_gimbal, PX4_QOS)
 
         self._mode_pub = node.create_publisher(
             OffboardControlMode,
@@ -122,6 +130,14 @@ class Px4Link:
     def _on_attitude(self, msg: VehicleAttitude) -> None:
         self._roll, self._pitch, _ = euler_from_quaternion(msg.q)   # Hamilton, FRD -> NED
         self.history.add_attitude(msg.timestamp_sample, msg.q, reset=msg.quat_reset_counter)
+
+    def _on_gimbal(self, msg: GimbalDeviceAttitudeStatus) -> None:
+        # The camera's attitude (FRD -> NED). Its yaw is not used: the gimbal
+        # follows the body's heading, and the simulated gimbal's yaw reference
+        # is not the vehicle's. 相机姿态；不用其偏航：云台跟随机体航向，仿真云台的偏航基准
+        # 也与飞机不同。
+        roll, pitch, _ = euler_from_quaternion(msg.q)
+        self._gimbal, self._gimbal_t = (pitch, roll), self._now()
 
     def _on_timesync(self, msg: TimesyncStatus) -> None:
         # Only the DDS link's own: a ground station's MAVLink time sync publishes
@@ -174,6 +190,8 @@ class Px4Link:
             preflight_ok=bool(st.pre_flight_checks_pass),
             roll=self._roll, pitch=self._pitch,
             resets_missed=self.frame.missed,
+            gimbal_pitch=self._gimbal[0] if t - self._gimbal_t < GIMBAL_STALE_S else math.nan,
+            gimbal_roll=self._gimbal[1] if t - self._gimbal_t < GIMBAL_STALE_S else math.nan,
         )
 
     # -- output -------------------------------------------------------------
@@ -209,11 +227,32 @@ class Px4Link:
         else:
             raise ValueError(command)
 
-    def _vehicle_command(self, command: int, param1: float = 0.0, param2: float = 0.0) -> None:
+    def point_gimbal(self, pitch_deg: float) -> None:
+        """
+        Turn the gimbal camera to pitch_deg (negative down), facing the body's heading.
+
+        Through PX4's gimbal manager (MAVLink gimbal protocol v2, MNT_MODE_IN 4):
+        first take control of the gimbal, then ask for the attitude. Both are sent
+        each time, so that a lost first message does no harm. 通过 PX4 的云台管理器：
+        先取得云台控制权，再设定姿态；每次两条都发，丢掉第一条也不要紧。
+        """
+        # Control by whoever sends this (-2 = the sender itself), primary and secondary.
+        self._vehicle_command(VehicleCommand.VEHICLE_CMD_DO_GIMBAL_MANAGER_CONFIGURE, -2.0, -2.0)
+        nan = float('nan')
+        # Pitch, yaw relative to the body (no lock flag), no rates, flags 0.
+        self._vehicle_command(VehicleCommand.VEHICLE_CMD_DO_GIMBAL_MANAGER_PITCHYAW,
+                              float(pitch_deg), 0.0, nan, nan, 0.0)
+
+    def _vehicle_command(self, command: int, param1: float = 0.0, param2: float = 0.0,
+                         param3: float = 0.0, param4: float = 0.0,
+                         param5: float = 0.0) -> None:
         msg = VehicleCommand()
         msg.command = command
         msg.param1 = param1
         msg.param2 = param2
+        msg.param3 = param3
+        msg.param4 = param4
+        msg.param5 = param5
         msg.target_system = 1
         msg.target_component = 1
         msg.source_system = 1

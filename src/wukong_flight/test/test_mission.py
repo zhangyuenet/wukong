@@ -230,6 +230,44 @@ def test_photo_timeout_does_not_stop_the_mission():
     assert m.photos == [('nothing answers', False)]
 
 
+def test_a_gimbal_photo_waits_for_the_gimbal_then_uses_its_camera():
+    # The gimbal turns 10 degrees a tick once asked; the photo is asked for only
+    # once it is measured at -80, and from the gimbal camera.
+    # 云台收到指令后每步转 10 度；实测到 -80 度后才拍，并用云台相机。
+    m = Mission([Takeoff(5), GoTo(5, 0, 5, look_at=(15, 0)),
+                 TakePhoto('from above', gimbal_pitch=-80.0), ReturnHome()])
+    v = FakeVehicle()
+    v.s = replace(v.s, gimbal_pitch=0.0, gimbal_roll=0.0)
+    asked, shots = [], []
+    for _ in range(3000):
+        out = m.step(v.s)
+        if out.gimbal is not None:
+            asked.append(out.gimbal)
+        if out.photo is not None:
+            shots.append((out.photo, out.photo_gimbal, math.degrees(v.s.gimbal_pitch)))
+            m.photo_done(True)
+        v.apply(out)
+        if asked and v.s.gimbal_pitch > math.radians(-80):
+            v.s = replace(v.s, gimbal_pitch=max(math.radians(-80),
+                                                v.s.gimbal_pitch - math.radians(10)))
+        if m.finished:
+            break
+    assert asked[0] == -80.0
+    assert shots == [('from above', True, pytest.approx(-80.0))]
+    assert m.photos == [('from above', True)] and m.phase == Phase.DONE
+
+
+def test_a_gimbal_that_never_gets_there_fails_the_photo_not_the_mission():
+    m = Mission([Takeoff(5), TakePhoto('from above', gimbal_pitch=-80.0), Land()],
+                MissionConfig(gimbal_timeout=1.0))
+    v = FakeVehicle()                              # no gimbal: its pitch stays NaN
+    asked = []
+    run(m, v, on_tick=lambda i, mission, vehicle: None,
+        on_photo=lambda *a: asked.append(a))
+    assert not asked
+    assert m.photos == [('from above', False)] and m.phase == Phase.DONE
+
+
 def test_return_home_flies_back_then_lands():
     m = Mission([Takeoff(5), GoTo(20, 0, 5), ReturnHome()])
     v = FakeVehicle()

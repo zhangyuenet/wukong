@@ -211,7 +211,9 @@ def box_distance(points: np.ndarray, boxes: Boxes) -> np.ndarray:
 
 def render_depth(tris: np.ndarray, pose: Sequence[float], stride: int = 4,
                  width: int = DEPTH_W, height: int = DEPTH_H, hfov: float = DEPTH_HFOV,
-                 far: float = DEPTH_FAR, boxes: Optional[Boxes] = None) -> np.ndarray:
+                 far: float = DEPTH_FAR, boxes: Optional[Boxes] = None,
+                 offset_frd: Sequence[float] = CAMERA_OFFSET_FRD,
+                 mount: Optional[np.ndarray] = None) -> np.ndarray:
     """
     Depth image (metres along the optical axis, inf = nothing) seen from pose.
 
@@ -219,15 +221,18 @@ def render_depth(tris: np.ndarray, pose: Sequence[float], stride: int = 4,
     drone's perception uses it. Only every `stride`-th pixel is cast; the result
     is full size with the other pixels set to inf (depth_to_points with the same
     stride reads exactly the cast pixels). Ground (z = 0) is included.
+    offset_frd, mount: the camera's place and mount (geometry; the forward
+    camera by default, DOWN_OFFSET_FRD and DOWN_MOUNT for the down-looking one).
     """
     f = (width / 2) / math.tan(hfov / 2)
     n0, e0, h0, yaw = pose[:4]
     roll, pitch = (pose[4], pose[5]) if len(pose) >= 6 else (0.0, 0.0)
     r_ned = _rot(roll, pitch, yaw)                      # body FRD -> NED
-    cam_ned = np.array([n0, e0, -h0]) + r_ned @ np.array(CAMERA_OFFSET_FRD)
+    cam_ned = np.array([n0, e0, -h0]) + r_ned @ np.asarray(offset_frd, dtype=float)
     v, u = np.mgrid[0:height:stride, 0:width:stride]
-    body = np.stack([np.ones_like(u, float), (u - width / 2) / f, (v - height / 2) / f], -1)
-    d_ned = body.reshape(-1, 3) @ r_ned.T              # ray directions, z-depth = 1 per unit
+    cam = np.stack([np.ones_like(u, float), (u - width / 2) / f, (v - height / 2) / f], -1)
+    body = cam.reshape(-1, 3) if mount is None else cam.reshape(-1, 3) @ np.asarray(mount).T
+    d_ned = body @ r_ned.T                             # ray directions, z-depth = 1 per unit
     # NED -> ENU for ray casting against the world triangles.
     o = np.array([cam_ned[1], cam_ned[0], -cam_ned[2]])
     d = np.column_stack([d_ned[:, 1], d_ned[:, 0], -d_ned[:, 2]])

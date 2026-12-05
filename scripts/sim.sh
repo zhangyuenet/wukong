@@ -10,6 +10,8 @@
 #   WORLD=default ./scripts/sim.sh    # PX4's empty world instead of the house
 #   SCENARIO=rotated ./scripts/sim.sh # house from sim/scenarios/rotated.yaml (M2),
 #                                     # depth camera model by default
+#   SIM_MODEL=gz_x500_wukong SCENARIO=basic ./scripts/sim.sh
+#                                     # class A+D: forward and down depth, gimbal camera
 #
 # Worlds come from sim/worlds/ in this repo (falling back to PX4's own worlds).
 # When the model has a camera, its image is bridged to the ROS 2 topic /camera/image_raw.
@@ -22,9 +24,9 @@ set -u
 
 SCENARIO="${SCENARIO:-}"
 if [ -n "$SCENARIO" ]; then
-    MODEL="${1:-gz_x500_depth}"
+    MODEL="${1:-${SIM_MODEL:-gz_x500_depth}}"
 else
-    MODEL="${1:-gz_x500_mono_cam}"
+    MODEL="${1:-${SIM_MODEL:-gz_x500_mono_cam}}"
 fi
 WORLD="${WORLD:-wukong_house}"
 
@@ -64,6 +66,21 @@ elif [ ! -f "$PX4_WORLDS/$WORLD.sdf" ]; then
 fi
 export PX4_GZ_WORLD="$WORLD"
 export GZ_SIM_RESOURCE_PATH="$WUKONG_ROOT/sim/models${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
+# Our own vehicle (sensor class A+D), generated from PX4's models (sim/vehicle.py).
+# PX4 spawns a model from its own models directory, so link it there; its parts are
+# found through GZ_SIM_RESOURCE_PATH. It flies with PX4's gimbal airframe (4019),
+# whose parameters let PX4 drive the gimbal; `make px4_sitl` has no target for it.
+# 自己的 A+D 类机型，由 PX4 的模型生成。PX4 只从自己的 models 目录加载机型，所以链接过去；
+# 使用 PX4 的云台机架参数（4019）。
+OWN_MODEL=""
+if [ "$MODEL" = gz_x500_wukong ]; then
+    OWN_MODEL=1
+    python3 "$WUKONG_ROOT/sim/vehicle.py" >/dev/null
+    ln -sfn "$WUKONG_ROOT/sim/generated/models/x500_wukong" \
+        "$PX4_DIR/Tools/simulation/gz/models/x500_wukong"
+    export GZ_SIM_RESOURCE_PATH="$WUKONG_ROOT/sim/generated/models:$GZ_SIM_RESOURCE_PATH"
+    export PX4_SYS_AUTOSTART=4019
+fi
 echo "[sim] model $MODEL, world $WORLD"
 
 # Trim old logs to their limits (see scripts/clean_logs.sh). 启动前把旧日志清理到上限以内。
@@ -117,13 +134,17 @@ fi
 #    default. NEVER copy this to a real drone, which needs the datalink failsafe.
 #    仅限仿真：v1.17 的 gz_x500 设置 NAV_DLL_ACT=2，没有地面站就不能解锁。
 #    仿真中由 ROS 2 节点控制，所以关掉它。真机绝不能这样做。
+#    Every call to PX4's client has a timeout: one that hung once stalled this loop for
+#    good, so the logger was never restarted and eval_m2.sh took the simulation for
+#    not started (2026-12-04). 每次调用 PX4 客户端都加超时：曾有一次调用卡住，整个循环停住，
+#    日志记录器没有重启，eval_m2.sh 判定仿真没有启动。
 (
     cd "$ROOTFS"
     for _ in $(seq 1 120); do
         sleep 1
-        "$BIN/px4-uxrce_dds_client" status >/dev/null 2>&1 || continue
-        if [ "$("$BIN/px4-param" show -q NAV_DLL_ACT 2>/dev/null)" != "0" ]; then
-            "$BIN/px4-param" set NAV_DLL_ACT 0 >/dev/null 2>&1 \
+        timeout 5 "$BIN/px4-uxrce_dds_client" status >/dev/null 2>&1 || continue
+        if [ "$(timeout 5 "$BIN/px4-param" show -q NAV_DLL_ACT 2>/dev/null)" != "0" ]; then
+            timeout 5 "$BIN/px4-param" set NAV_DLL_ACT 0 >/dev/null 2>&1 \
                 && echo "[sim] NAV_DLL_ACT set to 0 (sim only, no GCS needed to arm)"
         fi
         # Magnetometer: PX4 learns a bias in flight and saves it on disarm. Over
@@ -136,20 +157,20 @@ fi
         # 磁场被判为受干扰，航向无法对准，EKF 不接受 GPS。仿真传感器不需要校准：每次从零开始、
         # 不保存。仅限仿真，真机必须使用真实校准。
         for axis in X Y Z; do
-            "$BIN/px4-param" set "CAL_MAG0_${axis}OFF" 0 >/dev/null 2>&1 || true
+            timeout 5 "$BIN/px4-param" set "CAL_MAG0_${axis}OFF" 0 >/dev/null 2>&1 || true
         done
-        "$BIN/px4-param" set SENS_MAG_AUTOCAL 0 >/dev/null 2>&1 || true
+        timeout 5 "$BIN/px4-param" set SENS_MAG_AUTOCAL 0 >/dev/null 2>&1 || true
         # Log only while armed. PX4 SITL defaults to SDLOG_MODE=1 (from boot until
         # the first disarm), so a sim left idle logs forever: ~1 GB/hour with the
         # SITL profile, which once filled the disk (44 GB). The logger has already
         # started by now, so set the param and restart the logger without -e.
         # 只在解锁期间记录日志。SITL 默认从启动就开始记录、直到第一次上锁，
         # 仿真空转时会一直写下去（约 1 GB/小时），曾经写满过磁盘。
-        if [ "$("$BIN/px4-param" show -q SDLOG_MODE 2>/dev/null)" != "0" ]; then
-            "$BIN/px4-param" set SDLOG_MODE 0 >/dev/null 2>&1
+        if [ "$(timeout 5 "$BIN/px4-param" show -q SDLOG_MODE 2>/dev/null)" != "0" ]; then
+            timeout 5 "$BIN/px4-param" set SDLOG_MODE 0 >/dev/null 2>&1
         fi
-        "$BIN/px4-logger" stop >/dev/null 2>&1 || true
-        "$BIN/px4-logger" start -b 1000 -t -m all >/dev/null 2>&1 \
+        timeout 5 "$BIN/px4-logger" stop >/dev/null 2>&1 || true
+        timeout 5 "$BIN/px4-logger" start -b 1000 -t -m all >/dev/null 2>&1 \
             && echo "[sim] PX4 logger restarted: logging only while armed"
         break
     done
@@ -169,7 +190,7 @@ MIN_FREE_GB="${MIN_FREE_GB:-10}"
         newest=$(find log -name '*.ulg' -mmin -1 -printf '%s\n' 2>/dev/null | sort -n | tail -1)
         free_gb=$(df --block-size=1G --output=avail "$ROOTFS" | tail -1 | tr -d ' ')
         if [ "${newest:-0}" -gt $((ULG_MAX_MB * 1048576)) ] || [ "$free_gb" -lt "$MIN_FREE_GB" ]; then
-            "$BIN/px4-logger" stop >/dev/null 2>&1 || true
+            timeout 5 "$BIN/px4-logger" stop >/dev/null 2>&1 || true
             echo "[sim] WARNING: PX4 logger stopped (current log $((${newest:-0} / 1048576)) MB," \
                  "${free_gb} GB free). Free space, then restart the simulation." >&2
             break
@@ -184,22 +205,31 @@ pids+=($!)
 # Run the executables directly: killing a `ros2 run` wrapper leaves its child running.
 # 直接运行可执行文件：杀掉 ros2 run 包装进程时，子进程不会一起退出。
 GZ_MODEL="${MODEL#gz_}_0"   # PX4 names the first instance <model>_0
-GZ_SENSORS="/world/$WORLD/model/$GZ_MODEL/link/camera_link/sensor"
+GZ_LINKS="/world/$WORLD/model/$GZ_MODEL/link"
 GZ_COLOR=""
 case "$MODEL" in
-    *mono_cam*) GZ_COLOR="$GZ_SENSORS/imager/image" ;;
-    *x500_depth*) GZ_COLOR="$GZ_SENSORS/IMX214/image" ;;
+    *mono_cam*) GZ_COLOR="$GZ_LINKS/camera_link/sensor/imager/image" ;;
+    *x500_depth*) GZ_COLOR="$GZ_LINKS/camera_link/sensor/IMX214/image" ;;
+    *x500_wukong*) GZ_COLOR="$GZ_LINKS/depth_link/sensor/IMX214/image" ;;
 esac
 if [ -n "$GZ_COLOR" ]; then
     IMAGE_BRIDGE="$(ros2 pkg prefix ros_gz_image)/lib/ros_gz_image/image_bridge"
     remaps=(-r "$GZ_COLOR:=/camera/image_raw")
     topics=("$GZ_COLOR")
-    if [[ "$MODEL" == *x500_depth* ]]; then
+    if [[ "$MODEL" == *x500_depth* || -n "$OWN_MODEL" ]]; then
         topics+=(/depth_camera)
         remaps+=(-r "/depth_camera:=/depth/image")
-        "$(ros2 pkg prefix ros_gz_bridge)/lib/ros_gz_bridge/parameter_bridge" \
-            '/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo' \
-            --ros-args -r /camera_info:=/depth/camera_info > "$LOG_DIR/camera_info_bridge.log" 2>&1 &
+        infos=('/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo')
+        info_remaps=(-r /camera_info:=/depth/camera_info)
+        if [ -n "$OWN_MODEL" ]; then
+            # The down-looking depth camera keeps its name; the gimbal camera's
+            # photos go to /gimbal/image_raw. 下视深度相机话题名不变；云台照片发到 /gimbal/image_raw。
+            topics+=(/depth_down/image "$GZ_LINKS/camera_link/sensor/camera/image")
+            remaps+=(-r "$GZ_LINKS/camera_link/sensor/camera/image:=/gimbal/image_raw")
+            infos+=('/depth_down/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo')
+        fi
+        "$(ros2 pkg prefix ros_gz_bridge)/lib/ros_gz_bridge/parameter_bridge" "${infos[@]}" \
+            --ros-args "${info_remaps[@]}" > "$LOG_DIR/camera_info_bridge.log" 2>&1 &
         pids+=($!)
     fi
     "$IMAGE_BRIDGE" "${topics[@]}" --ros-args "${remaps[@]}" > "$LOG_DIR/camera_bridge.log" 2>&1 &
@@ -209,8 +239,10 @@ fi
 
 # 4. PX4 SITL + Gazebo (foreground)
 cd "$PX4_DIR"
-if [ -t 0 ]; then
+if [ -t 0 ] && [ -z "$OWN_MODEL" ]; then
     make px4_sitl "$MODEL"
+elif [ -t 0 ]; then
+    (cd "$ROOTFS" && PX4_SIM_MODEL="$MODEL" exec "$BIN/px4")
 else
     # No terminal: run without the interactive pxh shell, which would spin on EOF.
     # 没有终端时不启动交互 shell，否则它会在 EOF 上空转刷屏。

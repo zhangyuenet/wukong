@@ -102,7 +102,9 @@ bottom, where wet leaves and silt lie. The real drone gets a forward and a down-
 stereo camera. A site prior from open map data, fetched before takeoff, may only add
 caution, and from takeoff to landing nobody intervenes. No new rules that tell a roof from
 a tree are written. Simulated debris can now lie below the gutter's lip: there today's
-level photos called all 9 sections with debris clean, so the gimbal camera comes next.
+level photos called all 9 sections with debris clean. A simulated drone with the gimbal
+camera and a down-looking depth camera now flies in Gazebo: from 72° down its photo shows
+such debris, and Claude judged it right. The inspection does not use them yet.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
@@ -187,7 +189,9 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 俯拍：水平相机看不到湿叶和泥沙所在的槽底。真机配一个朝前、一个朝下的双目深度相机。
 起飞前从开放地图数据取得的场地先验只能让飞机更谨慎；从起飞到降落无人干预。不再
 手写区分屋顶和树的规则。仿真里的杂物现在可以低于水槽外沿：在这种场景中，现在的
-水平照片把 9 段有杂物的水槽全部判成了干净，所以下一步是云台相机。
+水平照片把 9 段有杂物的水槽全部判成了干净。带云台相机和下视深度相机的仿真无人机现在已经能在
+Gazebo 中飞行：从 72° 俯角拍的照片能看到这种杂物，Claude 也判断正确。巡检任务还没有用上
+这两个相机。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和

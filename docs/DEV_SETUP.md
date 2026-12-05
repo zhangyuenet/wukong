@@ -232,6 +232,23 @@ ros2 run wukong_mission run_task --scenario basic "Check the gutters on this hou
 python3 sim/evaluate.py log/missions/<timestamp>/report.json sim/generated/basic/truth.json
 ```
 
+**Sensor class A+D** (2026-12-04, docs/OBSTACLE_AVOIDANCE.md section 3): `x500_wukong`, a
+forward and a down-looking depth camera and a photo camera on PX4's three-axis gimbal,
+generated from PX4's own models by `sim/vehicle.py` (nothing of PX4's is copied into the
+repository). It flies with PX4's gimbal airframe (4019). The down-looking camera publishes
+`/depth_down/image`, the gimbal camera `/gimbal/image_raw`; a `TakePhoto` with
+`gimbal_pitch` turns the gimbal and waits until PX4 measures it there. The mission does not
+use the new sensors yet. `sensor_check` flies a route computed from the scene's truth to a
+piece of debris below the lip and checks both cameras; start it in a freshly started
+simulation, since the truth is relative to the spawn point:
+
+```bash
+SIM_MODEL=gz_x500_wukong SCENARIO=basic_below_lip ./scripts/sim.sh            # Terminal 1
+python3 sim/truth_pose.py /tmp/poses.jsonl &                                    # Terminal 2
+ros2 run wukong_mission sensor_check --scenario basic_below_lip --poses /tmp/poses.jsonl --judge
+SIM_MODEL=gz_x500_wukong ./scripts/eval_m2.sh basic                              # any scene
+```
+
 How a task runs:
 
 1. Claude only works out which house to inspect and the gutters on which sides; it does not
