@@ -272,3 +272,46 @@ def test_a_tall_crown_past_the_corner_is_no_taller_part_of_the_house():
     _, targets, _ = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim,
                                     cfg, building=[house])
     assert _stretch(targets, 'south gutter')[0] == pytest.approx(-5.0 - cfg.end_margin, abs=0.01)
+
+
+def test_a_gutter_is_photographed_from_above_clear_of_the_roofs_margin():
+    # A 28 deg hip roof, eave at 5.8 m, south gutter at north 10. The viewpoint is
+    # out of the margin (2 m round every roof cell, raised 2 m), the camera looks
+    # at least 60 deg down at the gutter, and the pitch aims it there.
+    # 28 度四坡屋顶，南檐在北 10 米。视点在余量之外，相机向下看水槽至少 60 度，俯仰角对准水槽。
+    from wukong_mission.pathplan import above_viewpoint, AboveConfig, GIMBAL_ABOVE_BODY
+    house = _hip(10.0, 18.0, -5.0, 5.0, 5.8, 'house')
+    lim = Limits(max_altitude=15, max_distance=45, no_fly=(house,))
+    found = above_viewpoint(Planner(lim), (10.0, 0.0), 5.8, (-1.0, 0.0), [house])
+    assert found is not None
+    vp, pitch = found
+    assert vp[0] < 10.0 and vp[1] == pytest.approx(0.0)            # out to the south
+    assert Planner(lim).free(vp)
+    cam_up = vp[2] + GIMBAL_ABOVE_BODY - (5.8 - AboveConfig().aim_below)
+    down = math.degrees(math.atan2(cam_up, 10.0 - vp[0]))
+    assert down >= AboveConfig().min_down_deg and pitch == pytest.approx(-down, abs=0.1)
+
+
+def test_no_viewpoint_from_above_where_something_tall_stands_by_the_gutter():
+    # A wall 6 m higher than the eave, 1 m out, all along: nothing above is free.
+    # 屋檐外 1 米处整段立着一堵比屋檐高 6 米的墙：上方没有可用的视点。
+    from wukong_mission.pathplan import above_viewpoint
+    house = _hip(10.0, 18.0, -5.0, 5.0, 5.8, 'house')
+    wall = HeightField((0.0, 0.0), 0.5, {(18, j): 11.8 for j in range(-20, 20)}, 'wall')
+    lim = Limits(max_altitude=15, max_distance=45, no_fly=(house, wall))
+    assert above_viewpoint(Planner(lim), (10.0, 0.0), 5.8, (-1.0, 0.0), [house, wall]) is None
+
+
+def test_with_a_gimbal_each_segment_is_photographed_from_above_first():
+    house = _hip(10.0, 18.0, -5.0, 5.0, 5.8, 'house')
+    lim = Limits(max_altitude=15, max_distance=45, max_skills=200, no_fly=(house,))
+    eave = Eave('south gutter', (10.0, -5.0), (10.0, 5.0), 5.8, 180.0)
+    skills, targets, skipped = plan_inspection([eave], [house], (4.0, 0.0, 6.4), (0.0, 0.0),
+                                               lim, gimbal=True)
+    photos = [s for s in skills if isinstance(s, TakePhoto)]
+    assert not skipped and photos and all(p.gimbal_pitch is not None for p in photos)
+    assert all(t.gimbal_pitch == p.gimbal_pitch for t, p in zip(targets.values(), photos))
+    assert check_plan(skills + [ReturnHome()], lim, initial=(4.0, 0.0, 6.4)).ok
+    # Without one, from the side as before. 没有云台时照旧从侧面拍。
+    skills, _, _ = plan_inspection([eave], [house], (4.0, 0.0, 6.4), (0.0, 0.0), lim)
+    assert all(s.gimbal_pitch is None for s in skills if isinstance(s, TakePhoto))

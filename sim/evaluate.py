@@ -18,6 +18,8 @@ Three things are checked, separately:
              -> the report must say "needs attention";
        - no debris within TOLERANCE of the segment -> it must say it is fine;
        - debris only within TOLERANCE of an end -> either answer is accepted.
+     "partly" (seen from the side, nothing found: the report says the bottom
+     did not show) is scored as "no": debris there was still missed.
      "unclear", unjudged and uninspected segments count as wrong, but for
      one set aside where the scene allows no photo (below). Segments
      the drone itself set aside as a neighbour's make no claim and are not
@@ -243,7 +245,7 @@ def seen(x: dict, gutters: Sequence[dict], pose: Sequence[float]) -> List[Part]:
     声明的位置会偏离相机实际拍到的水槽（Gazebo 中偏过 1.5 米）。
     """
     import numpy as np
-    from wukong_perception.geometry import project, RGB_X500_DEPTH
+    from wukong_perception.geometry import photo_project
     c0, c1 = x['columns']
     r0, r1 = x['rows']
     found = []
@@ -255,7 +257,7 @@ def seen(x: dict, gutters: Sequence[dict], pose: Sequence[float]) -> List[Part]:
         a, b = np.array(g['from'], float), np.array(g['to'], float)
         xy = a + np.outer(s / length, b - a)
         pts = np.column_stack([xy, np.full(len(s), float(g['height']) + LIP)])
-        u, v, d = project(pts, RGB_X500_DEPTH, pose).T
+        u, v, d = photo_project(pts, pose).T
         ok = (d > 0.5) & (u >= c0) & (u <= c1) & (v >= r0) & (v <= r1)
         if ok.any():
             found.append((float(np.median(d[ok])), g, s, ok))
@@ -322,6 +324,12 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
         said = p['needs_attention']
         if poses is not None and x.get('columns') and x.get('rows'):
             pose = poses.at(x.get('t'))
+            # A gimbal photo: the true pose of the vehicle, with the gimbal's
+            # pitch and roll as measured (the report's pose has them appended).
+            # 云台照片：飞机的真实位姿，加上云台实测的俯仰和横滚。
+            recorded = x.get('pose') or []
+            if pose is not None and len(recorded) >= 8:
+                pose = (*pose[:6], recorded[6], recorded[7])
         else:
             pose = None
         if pose is not None:
@@ -366,7 +374,8 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
             inner += _overlap(lo + TOLERANCE, hi - TOLERANCE, debris)
             near += _overlap(lo - TOLERANCE, hi + TOLERANCE, debris)
         expect = 'yes' if inner > 0.0 else ('no' if near == 0.0 else 'either')
-        ok = said in ('yes', 'no') and (expect == 'either' or said == expect)
+        answer = 'no' if said == 'partly' else said
+        ok = answer in ('yes', 'no') and (expect == 'either' or answer == expect)
         # Named after the target gutter it shows most of (else whatever it shows most of).
         # 以它拍到最多的目标水槽命名，没有目标水槽时以拍到最多的水槽命名。
         main = max(parts, key=lambda q: (q[0].get('target', True), q[2] - q[1]))[0]
@@ -463,6 +472,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     scored = [r for r in rows if r[3] != 'neighbour']
     right = sum(r[4] for r in scored)
     good = right == len(scored) and scored and not problems
+    partly = sum(r[3] == 'partly' for r in scored)
+    if partly:
+        print(f'{partly} segment(s) only partly inspected (photographed from the side)')
     print(f'\n{right}/{len(scored)} reported segments right, {len(problems)} problem(s)'
           + ('' if good else ' -- report does NOT match the scenario'))
     return 0 if good else 1

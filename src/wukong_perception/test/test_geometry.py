@@ -202,3 +202,27 @@ def test_the_depth_range_must_be_a_positive_number_of_metres():
     for bad in ('0', '-1', 'nan', 'inf', 'ten', ''):
         with pytest.raises(ValueError, match='WUKONG_DEPTH_RANGE'):
             depth_range_from(bad)
+
+
+def test_how_much_of_a_gutters_bottom_shows_over_its_lip():
+    # A gutter along north 10, its lip to the south (outward), the lip's top at 3.0 m.
+    # 沿北 10 米的水槽，外沿朝南，外沿顶高 3.0 米。
+    from wukong_perception.geometry import channel_bottom_share
+    g = {'start': (10.0, -1.0), 'end': (10.0, 1.0), 'outward': (-1.0, 0.0), 'lip_top': 3.0}
+    level = channel_bottom_share((5.5, 0.0, 3.9), **g)       # 4.5 m out, 0.9 m up
+    assert level == 0.0
+    above = channel_bottom_share((9.0, 0.0, 6.1), **g)       # 1 m out, 3.1 m up: 72 deg
+    # From x = depth * d / (h - depth) in, of a 0.14 m bottom: about 0.73.
+    d, h = 1.0 - 0.07, 3.1 + 0.13
+    assert above == pytest.approx(1 - 0.13 * d / (h - 0.13) / 0.14, abs=0.06)
+    assert channel_bottom_share((10.0, 0.0, 6.0), **g) == 1.0   # straight over it
+    assert channel_bottom_share((9.0, 0.0, 2.95), **g) == 0.0   # below the lip's top
+
+
+def test_the_lens_of_a_photo():
+    from wukong_perception.geometry import CAMERA_OFFSET_FRD, photo_lens
+    n, e, up = photo_lens((1.0, 2.0, 5.0, 0.0, 0.0, 0.0))
+    assert (n, e, up) == pytest.approx((1.0 + CAMERA_OFFSET_FRD[0], 2.0,
+                                        5.0 - CAMERA_OFFSET_FRD[2]))
+    n, e, up = photo_lens((1.0, 2.0, 5.0, 0.0, 0.0, 0.0, -math.pi / 2, 0.0))
+    assert up < 5.0 + 0.1 and n > 1.0                        # below the body, ahead of it

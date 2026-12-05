@@ -50,7 +50,7 @@ round the neighbour rather than between the houses, photographs each gutter
 section, lands, and writes a report: which sections need cleaning and which
 could not be inspected, and why. To watch it in Gazebo, drag with Shift held (or
 the middle button) to rotate, drag to pan and scroll to zoom; right-click
-`x500_depth_0` in the entity tree and choose Follow to keep the drone in view.
+`x500_wukong_0` in the entity tree and choose Follow to keep the drone in view.
 Score the report with the path the task prints in place of `RUN_DIR`:
 
 ```bash
@@ -102,9 +102,12 @@ bottom, where wet leaves and silt lie. The real drone gets a forward and a down-
 stereo camera. A site prior from open map data, fetched before takeoff, may only add
 caution, and from takeoff to landing nobody intervenes. No new rules that tell a roof from
 a tree are written. Simulated debris can now lie below the gutter's lip: there today's
-level photos called all 9 sections with debris clean. A simulated drone with the gimbal
-camera and a down-looking depth camera now flies in Gazebo: from 72° down its photo shows
-such debris, and Claude judged it right. The inspection does not use them yet.
+level photos called all 9 sections with debris clean. Since 2026-12-05 the drone, now with
+a gimbal camera and a down-looking depth camera, photographs each gutter section from above
+where it can: in Gazebo it found the debris below the lip in 8 of those 9 sections (the
+ninth can only be photographed from the side), and a section seen only from the side is
+reported as partly inspected, never as clean. Five of the ten scenes pass; in shade, a
+shadow in the gutter was sometimes taken for silt.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
@@ -152,7 +155,7 @@ ros2 run wukong_mission run_task "检查我旁边这栋房子的所有水槽，�
 离树 3 米，从不飞进树冠下方；
 它从邻居外侧绕过去，而不是从两栋房子之间穿过；最后逐段拍摄水槽、降落，并写出报告：
 哪些段需要清理，哪些段无法检查以及原因。在 Gazebo 窗口中，按住 Shift 拖动（或按住
-中键拖动）旋转视角，拖动平移，滚轮缩放；在实体列表中右键 `x500_depth_0` 选 Follow
+中键拖动）旋转视角，拖动平移，滚轮缩放；在实体列表中右键 `x500_wukong_0` 选 Follow
 可让视角跟随无人机。把下方命令中的 `RUN_DIR` 换成任务打印的路径，为报告评分：
 
 ```bash
@@ -189,9 +192,10 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 俯拍：水平相机看不到湿叶和泥沙所在的槽底。真机配一个朝前、一个朝下的双目深度相机。
 起飞前从开放地图数据取得的场地先验只能让飞机更谨慎；从起飞到降落无人干预。不再
 手写区分屋顶和树的规则。仿真里的杂物现在可以低于水槽外沿：在这种场景中，现在的
-水平照片把 9 段有杂物的水槽全部判成了干净。带云台相机和下视深度相机的仿真无人机现在已经能在
-Gazebo 中飞行：从 72° 俯角拍的照片能看到这种杂物，Claude 也判断正确。巡检任务还没有用上
-这两个相机。
+水平照片把 9 段有杂物的水槽全部判成了干净。2026-12-05 起，无人机配了云台相机和下视深度
+相机，尽量用云台相机从上方逐段拍水槽：在 Gazebo 中，这 9 段里找到了 8 段的杂物（第 9 段
+只能从侧面拍）；只从侧面拍过的段报告为“部分检查”，不再报“干净”。十个场景中五个通过；
+背阴处有时会把槽里的阴影当成泥沙。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和

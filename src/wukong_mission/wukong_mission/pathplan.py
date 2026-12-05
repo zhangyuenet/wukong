@@ -22,6 +22,7 @@ from wukong_flight.skills import HeightField, Limits, margin_of
 
 Point3 = Tuple[float, float, float]      # north, east, altitude
 CAMERA_ABOVE_BODY = 0.26                 # m, x500_depth camera mount
+GIMBAL_ABOVE_BODY = 0.07                 # m, the gimbal camera's lens (geometry.GIMBAL_PIVOT_FRD)
 
 
 class Planner:
@@ -238,6 +239,70 @@ class ViewConfig:
     # view is used, by a crown's edge: any voxel holding a point blocks a ray. In
     # Gazebo (tree_corner) the best side view it gave 3 of 7 saw 6 of 7 in the scene.
     side_seen: float = 0.4
+
+
+@dataclass(frozen=True)
+class AboveConfig:
+    """
+    Viewpoints for photos from above with the gimbal camera (OBSTACLE_AVOIDANCE.md L1, level 0).
+
+    Out from the gutter and up from its lip, nearest and lowest first. The camera
+    must look at least min_down_deg down into the gutter: over a lip 0.13 m above
+    a bottom 0.16 m wide, the bottom shows from 39 deg for the strip along the
+    house, 58 deg for half of it (docs/PLAN.md M4). Low and near is not free: the
+    house's margin is an upright cylinder of 2 m round every cell of the roof
+    seen, raised 2 m, so a viewpoint 1 m out needs to be 2.7 to 3.2 m above the
+    lip (28 to 42 deg roofs). 从上方拍照的视点：由近到低依次尝试，相机向下看水槽至少
+    min_down_deg 度。房屋的余量是每个屋面格子外扩 2 米、加高 2 米的竖直圆柱，离水槽 1 米时
+    要比外沿高 2.7 到 3.2 米。
+    """
+
+    outs: Tuple[float, ...] = (0.7, 1.0, 1.4, 2.0)       # m out from the gutter
+    aboves: Tuple[float, ...] = (2.7, 3.2, 3.7, 4.2, 4.7)    # m above the lip
+    # Straight out from the segment's middle only. Shifted 0.8 m along the eave,
+    # 1 m out, the camera faced the middle 40 to 60 deg off square: in Gazebo
+    # (two_storey_below_lip) the gutter ran across the picture diagonally, a hip
+    # corner and the wall below it came in and were taken for debris, ends of
+    # segments fell out of the part judged, and one view held mostly roof.
+    # 只取段中点的正外方。沿屋檐偏 0.8 米、离水槽 1 米时，相机朝段中点看要偏 40 到 60 度：
+    # Gazebo 中水槽斜穿画面，四坡屋顶的转角和下面的墙进了画面并被当成杂物，段的两端出了
+    # 判断范围，有一张几乎只有屋面。
+    shifts: Tuple[float, ...] = (0.0,)                    # m along the eave
+    min_down_deg: float = 60.0
+    aim_below: float = 0.05                              # m: aim at the channel, below the lip
+
+
+def above_viewpoint(planner: 'Planner', mid: Tuple[float, float], height: float,
+                    outward: Tuple[float, float], surfaces: Sequence[HeightField],
+                    cfg: AboveConfig = AboveConfig()) -> Optional[Tuple[Point3, float]]:
+    """
+    Find a viewpoint from above for a gutter segment: (viewpoint, gimbal pitch in degrees).
+
+    The first, nearest and lowest, free of every no-fly zone and with nothing seen
+    in the way, from which the gimbal camera looks at least min_down_deg down at
+    the segment's middle; the pitch aims it there (negative: down). None if none.
+    返回从上方拍某段水槽的视点和云台俯仰角（向下为负）；没有可用视点时返回 None。
+    """
+    along = (-outward[1], outward[0])
+    target = (mid[0], mid[1], height - cfg.aim_below)
+    for out in cfg.outs:
+        for up in cfg.aboves:
+            down = math.degrees(math.atan2(up + GIMBAL_ABOVE_BODY + cfg.aim_below, out))
+            if down < cfg.min_down_deg:
+                continue
+            for sh in cfg.shifts:
+                vp = (round(mid[0] + outward[0] * out + along[0] * sh, 2),
+                      round(mid[1] + outward[1] * out + along[1] * sh, 2),
+                      round(height + up, 2))
+                if not planner.free(vp):
+                    continue
+                cam = (vp[0], vp[1], vp[2] + GIMBAL_ABOVE_BODY)
+                if not line_of_sight(cam, target, surfaces):
+                    continue
+                pitch = -math.degrees(math.atan2(cam[2] - target[2], math.hypot(
+                    target[0] - cam[0], target[1] - cam[1])))
+                return vp, round(pitch, 1)
+    return None
 
 
 def line_of_sight(cam: Point3, target: Point3, surfaces: Sequence[HeightField],

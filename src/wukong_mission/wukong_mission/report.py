@@ -14,7 +14,8 @@ from .planner import Plan
 
 _ANSWER = {'yes': 'needs attention', 'no': 'OK', 'unclear': 'unclear',
            'error': 'not judged', 'pending': 'not judged (timed out)',
-           'skipped': 'not inspected', 'neighbour': "neighbour's home, not inspected"}
+           'skipped': 'not inspected', 'neighbour': "neighbour's home, not inspected",
+           'partly': 'nothing seen, partly inspected (from the side)'}
 
 
 def _segment_summary(verdicts: List[Verdict]) -> str:
@@ -22,12 +23,15 @@ def _segment_summary(verdicts: List[Verdict]) -> str:
     bad: dict = {}
     unknown: dict = {}
     theirs: dict = {}
+    partly: dict = {}
     for v in verdicts:
         g, i = v.extra['gutter'], v.extra['segment']
         if v.needs_attention == 'yes':
             bad.setdefault(g, []).append(i)
         elif v.needs_attention == 'neighbour':
             theirs.setdefault(g, []).append(i)
+        elif v.needs_attention == 'partly':
+            partly.setdefault(g, []).append(i)
         elif v.needs_attention != 'no':
             unknown.setdefault(g, []).append(i)
 
@@ -41,7 +45,13 @@ def _segment_summary(verdicts: List[Verdict]) -> str:
     if not bad and sum(map(len, unknown.values())) == ours:
         return (f'No segment could be judged: {fmt(unknown)}.' if unknown
                 else 'No segment of this home was inspected.') + left_out
-    parts = [f'Needs cleaning: {fmt(bad)}.' if bad else 'No gutter segment needs cleaning.']
+    parts = [f'Needs cleaning: {fmt(bad)}.' if bad else
+             'No gutter segment needs cleaning.' if not partly else
+             'No segment inspected in full needs cleaning.']
+    if partly:
+        # Seen from the side only: what lies on a gutter's bottom does not show.
+        # 只从侧面看过：槽底的东西看不到。
+        parts.append(f'Only partly inspected, from the side, nothing seen: {fmt(partly)}.')
     if unknown:
         parts.append(f'Could not tell: {fmt(unknown)}.')
     return ' '.join(parts) + left_out

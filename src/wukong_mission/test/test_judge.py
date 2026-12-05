@@ -79,6 +79,11 @@ def test_segment_summary():
                                'Could not tell: north gutter segment 3.')
     assert summary_line([seg('north gutter', 1, 'no')]) == 'No gutter segment needs cleaning.'
     assert summary_line([seg('north gutter', 1, 'unclear')]).startswith('No segment could')
+    # Seen from the side only: never "no segment needs cleaning".
+    # 只从侧面看过的段：不能说“没有需要清理的段”。
+    assert summary_line([seg('north gutter', 1, 'no'), seg('north gutter', 2, 'partly')]) == (
+        'No segment inspected in full needs cleaning. Only partly inspected, from the side, '
+        'nothing seen: north gutter segment 2.')
 
 
 def test_crop_box_covers_the_segment_from_the_viewpoint():
@@ -111,6 +116,23 @@ def test_crop_box_allows_for_the_altitude_estimate():
         assert top <= v <= bottom
 
 
+def test_a_crop_from_above_allows_for_the_position_and_altitude_estimates():
+    # From 1 m out and 3.2 m up, 72 deg down: the gutter stays inside the crop with
+    # the vehicle 0.45 m off in height or 0.5 m off across the gutter.
+    # 从外 1 米、高 3.2 米、向下 72 度拍：高度差 0.45 米或横向差 0.5 米时，水槽仍在裁剪框内。
+    import math
+    from wukong_mission.gutter_task import crop_box
+    from wukong_mission.inspection import PhotoTarget
+    from wukong_perception.geometry import photo_project
+    t = PhotoTarget('s', 'south gutter', 2, 4, (10.4, -2.75), (10.4, 0.0), 2.7,
+                    (9.4, -1.375, 5.9), gimbal_pitch=-72.0)
+    pose = (9.4, -1.375, 5.9, 0.0, 0.0, 0.0, math.radians(-72.0), 0.0)
+    (left, top, right, bottom), _ = crop_box(t, pose)
+    for dn, dz in ((0.0, -0.45), (0.0, 0.45), (-0.5, 0.0), (0.5, 0.0)):
+        _, v, _ = photo_project([[10.4 + dn, -1.375, 2.7 + dz]], pose)[0]
+        assert top <= v <= bottom
+
+
 def test_report_lists_segments_without_photo(tmp_path):
     extra = {'gutter': 'north gutter', 'segment': 2, 'segments': 3}
     v = [Verdict('north gutter segment 2 of 3', '', 'skipped', 'low',
@@ -120,3 +142,22 @@ def test_report_lists_segments_without_photo(tmp_path):
     text = open(md, encoding='utf-8').read()
     assert 'not inspected' in text and '![' not in text
     assert 'did not complete (skill 9 timed out)' in text
+
+
+def test_a_crop_from_above_holds_both_ends_of_a_gutter_seen_askew():
+    # Facing the middle from 0.8 m along the eave, 1 m out: the gutter runs across
+    # the picture at a slant, and both of its ends must be inside the rows.
+    # 沿屋檐偏 0.8 米、离水槽 1 米朝段中点看：水槽在画面中是斜的，两端都要在行范围内。
+    import math
+    from wukong_mission.gutter_task import crop_box
+    from wukong_mission.inspection import PhotoTarget
+    from wukong_perception.geometry import photo_project
+    vp = (9.4, -0.6, 5.9)
+    heading = math.atan2(-1.375 - vp[1], 10.4 - vp[0])
+    t = PhotoTarget('s', 'south gutter', 2, 4, (10.4, -2.75), (10.4, 0.0), 2.7, vp,
+                    gimbal_pitch=-72.0)
+    pose = (*vp, heading, 0.0, 0.0, math.radians(-72.0), 0.0)
+    (left, top, right, bottom), _ = crop_box(t, pose)
+    for end in ((10.4, -2.75), (10.4, 0.0)):
+        _, v, _ = photo_project([[*end, 2.7]], pose)[0]
+        assert top <= v <= bottom

@@ -53,7 +53,7 @@ from wukong_flight.skills import (check_plan, Decide, GoTo, Limits, ReturnHome, 
                                   Scan, Skill, Takeoff, TakePhoto)
 from wukong_mission.classify import TruthClassifier  # noqa: E402
 from wukong_mission.explore import too_steep  # noqa: E402
-from wukong_mission.gutter_task import GutterRequest  # noqa: E402
+from wukong_mission.gutter_task import crop_box, GutterRequest  # noqa: E402
 from wukong_mission.house_task import HouseTask, OVERVIEW  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
 from wukong_mission.replay import Recorder  # noqa: E402
@@ -189,6 +189,7 @@ class Flight:
     """What an ideal vehicle did with a plan."""
 
     photos: List[str] = field(default_factory=list)
+    above: int = 0                   # of them from above, with the gimbal camera
     problems: List[str] = field(default_factory=list)
     scans: int = 0
     flown: float = 0.0               # m
@@ -248,6 +249,15 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                 task.on_photo(s.label, '', (*pos, heading, 0.0, 0.0))
             else:
                 photos.append(s.label)
+                target = task.targets.get(s.label)
+                if s.gimbal_pitch is not None and target is not None:
+                    # From above: the segment must be in the picture at the planned
+                    # pose and pitch. 从上方拍：按计划的位姿和俯仰角，水槽段须在画面里。
+                    out.above += 1
+                    pose = (*pos, heading, 0.0, 0.0, math.radians(s.gimbal_pitch), 0.0)
+                    if crop_box(target, pose) is None:
+                        problems.append(f'photo {s.label} from above at {s.gimbal_pitch:.0f} deg: '
+                                        'the segment is not in the picture')
         elif isinstance(s, Decide):
             t0 = time.time()
             skills, new_limits, note = task.on_decide(s.label, (*pos, heading))
@@ -316,7 +326,8 @@ def task_ground(task: HouseTask) -> float:
 
 def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool = True,
           classify: bool = True, fly_unseen: bool = False, heading_drift: float = 0.0,
-          steep_seen_free: bool = False, record: Optional[str] = None) -> bool:
+          steep_seen_free: bool = False, record: Optional[str] = None,
+          gimbal: bool = True) -> bool:
     gen = os.path.join(HERE, 'generated', name)
     truth = json.load(open(os.path.join(gen, 'truth.json')))
     world = load_world(os.path.join(gen, 'map.yaml'))
@@ -330,6 +341,7 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
                      FakeJudge(), 'check all gutters', log=lambda m: print('  ', m),
                      facing=math.radians(truth.get('takeoff_facing_deg', 0.0)))
     world_sdf = os.path.join(gen, f'wukong_{name}.sdf')
+    task.gimbal = gimbal         # sensor class A+D by default, as scripts/sim.sh flies
     task.depth = RayCastDepth(tris, drift, heading_drift=heading_drift,
                               record=record is not None, boxes=raycast.load_boxes(world_sdf))
     trees_ = [(o['name'], raycast.boxes_from(o['boxes']), trees.envelope(o))
@@ -358,7 +370,8 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     eaves_json = os.path.join(out, 'eaves.json')
     task._ground = json.load(open(eaves_json))['ground_level'] if os.path.exists(eaves_json) else 0
     print(f'   {flight.scans} scans ({task.way_checks} way checks), {len(photos)} photos '
-          f'planned, {len(task.skipped)} skipped, {flight.flown:.0f} m flown, '
+          f'planned ({flight.above} from above), {len(task.skipped)} skipped, '
+          f'{flight.flown:.0f} m flown, '
           f'{len(flight.steep)} leg(s) steeper than {task.explore.max_slope_deg:.1f} deg '
           f'outside the column, '
           f'{time.time() - t0:.0f}s')
@@ -408,13 +421,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                          'outside the open column; this only measures what that costs)')
     ap.add_argument('--no-classify', action='store_true',
                     help='skip the house-type judgement (the drone must then refuse to inspect)')
+    ap.add_argument('--class-a', action='store_true',
+                    help='no gimbal camera: photograph from the side only (sensor class A)')
     ap.add_argument('--record', metavar='DIR',
                     help="record every decision's inputs in DIR/<scenario> for "
                          'sim/decision_replay.py, as run_task does in flight')
     args = ap.parse_args(argv)
     # Every scenario is checked, also after one fails. 一个场景失败后其余的照样检查。
     results = [check(n, args.verbose, args.drift, not args.no_register, not args.no_classify,
-                     args.fly_unseen, args.heading_drift, args.steep_seen_free, args.record)
+                     args.fly_unseen, args.heading_drift, args.steep_seen_free, args.record,
+                     not args.class_a)
                for n in args.scenarios]
     return 0 if all(results) else 1
 

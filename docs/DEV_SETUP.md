@@ -226,7 +226,7 @@ three things in `sim/generated/<scenario>/` (not committed):
   (with an error) and a radius that is sure to contain the house.
 
 ```bash
-SCENARIO=basic ./scripts/sim.sh          # Terminal 1; default model x500_depth (with depth camera)
+SCENARIO=basic ./scripts/sim.sh          # Terminal 1; default model x500_wukong (class A+D)
 
 ros2 run wukong_mission run_task --scenario basic "Check the gutters on this house and tell me which sections need cleaning"
 python3 sim/evaluate.py log/missions/<timestamp>/report.json sim/generated/basic/truth.json
@@ -238,7 +238,9 @@ generated from PX4's own models by `sim/vehicle.py` (nothing of PX4's is copied 
 repository). It flies with PX4's gimbal airframe (4019). The down-looking camera publishes
 `/depth_down/image`, the gimbal camera `/gimbal/image_raw`; a `TakePhoto` with
 `gimbal_pitch` turns the gimbal and waits until PX4 measures it there. The mission does not
-use the new sensors yet. `sensor_check` flies a route computed from the scene's truth to a
+use the down-looking camera yet; since 2026-12-05 it photographs each gutter section from
+above with the gimbal camera where a viewpoint above is free (`pathplan.above_viewpoint`),
+and from the side otherwise. `sensor_check` flies a route computed from the scene's truth to a
 piece of debris below the lip and checks both cameras; start it in a freshly started
 simulation, since the truth is relative to the spawn point:
 
