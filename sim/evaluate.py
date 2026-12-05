@@ -74,6 +74,10 @@ STEP = 0.05            # m between the points sampled along a gutter
 # behind the lip (sim/scenario.py). 从上方看到的是水槽外沿（和高出外沿的杂物）；
 # 真值高度是底板，比外沿低 0.13 米，被外沿挡住。
 LIP = 0.13
+# Debris lying on the bottom is this wide across the gutter (buildings.FLAT_WIDTH): its
+# top shows over the lip only from atan((LIP - top) / FLAT_WIDTH) down, across the gutter.
+# 平躺在槽底的杂物横向宽度；其顶面要从横向俯角 atan((LIP - 顶高) / 宽度) 以上才露出外沿。
+FLAT_WIDTH = 0.13
 NEAREST_BAND = 1.5     # m: gutters this much further than the nearest one are not judged
 NOT_INSPECTED = ('skipped', 'neighbour')
 
@@ -276,6 +280,33 @@ def seen(x: dict, gutters: Sequence[dict], pose: Sequence[float]) -> List[Part]:
     return out
 
 
+def below_lip(g: dict, lo: float, hi: float, pose: Sequence[float]) -> str:
+    """
+    Note the debris lying below the lip within lo..hi m of g, as seen from pose ('' if none).
+
+    How far the photo looked down across the gutter (in the plane square to it),
+    and how far down the highest such piece first shows over the lip. Debris above
+    the lip always shows, and is not noted. The score is not changed: debris the
+    photo could not show still had to be found (docs/PLAN.md M4, 2026-12-04).
+    照片横向俯角，与其中最高的低于外沿的杂物从多大俯角起才露出外沿。不改变评分。
+    """
+    tops = []
+    for d in g.get('debris', []):
+        a = _param(d['from'], g['from'], g['to'])[0]
+        b = _param(d['to'], g['from'], g['to'])[0]
+        if d.get('top', LIP) < LIP and min(hi, max(a, b)) > max(lo, min(a, b)):
+            tops.append(d['top'])
+    if not tops:
+        return ''
+    ux, uy = g['to'][0] - g['from'][0], g['to'][1] - g['from'][1]
+    n = math.hypot(ux, uy)
+    across = abs((pose[0] - g['from'][0]) * uy - (pose[1] - g['from'][1]) * ux) / n
+    down = math.degrees(math.atan2(pose[2] - g['height'] - LIP, across))
+    need = math.degrees(math.atan2(LIP - max(tops), FLAT_WIDTH))
+    return (f'[below the lip: seen {down:.0f} deg down, shows from {need:.0f}'
+            f'{"; hidden" if down < need else ""}] ')
+
+
 def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
              ) -> Tuple[List[tuple], List[str], str]:
     """Return (rows, problems, note): one row per judged segment, and what failed."""
@@ -340,7 +371,10 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
         # 以它拍到最多的目标水槽命名，没有目标水槽时以拍到最多的水槽命名。
         main = max(parts, key=lambda q: (q[0].get('target', True), q[2] - q[1]))[0]
         others = sorted({g['name'] for g, _, _ in parts} - {main['name']})
-        why = p.get('findings', '') + (f' [also shows {", ".join(others)}]' if others else '')
+        view = ''.join(below_lip(g, lo + TOLERANCE, hi - TOLERANCE, pose)
+                       for g, lo, hi in parts) if pose is not None else ''
+        why = (view + p.get('findings', '')
+               + (f' [also shows {", ".join(others)}]' if others else ''))
         rows.append((main['name'], x['segment'], f'{expect} ({inner:.2f} m inside)', said, ok,
                      why))
 

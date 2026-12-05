@@ -493,6 +493,18 @@ decisions are the owner's):
   home within 4.5 m of a bare crown seen since, `log/eval_m2/20261203-172647`, waits for
   it), safe landing spots, battery and wind, and the places where a model's judgement can
   be swapped, with the records of section 1.
+- **Debris below the lip** (2026-12-04, step 2): a scenario may set `debris: below_lip`,
+  which lays the same pieces of debris flat on the bottom, 0.02 to 0.09 m thick under the
+  0.13 m lip, and leaves the rest of the scene as it was; `basic_below_lip` and
+  `two_storey_below_lip` are such variants of their scenes (`base:`). For a wrong
+  judgement of such debris the score notes how far the photo looked down across the
+  gutter and how far the debris needs. Baseline of the current code, flown the same day
+  (`log/eval_m2/20261204-202804`, `20261204-210533`, kept): with the debris above the lip
+  basic 8/8 and two_storey 26/26; below it 6/8 and 19/26. Every one of the 9 sections
+  with debris was judged clean, none unclear: the photos looked 7–15° down, the debris
+  shows from 20–40°. The 25 clean sections were right only because they were clean. The
+  judgement is left as it is until the photos from above (step 4); a level view will then
+  report a section as partly inspected, never as clean.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

@@ -83,12 +83,14 @@ scenario truth. The offline smoke test intentionally leaves images unjudged,
 so its report should not be used as a scored inspection result.
 
 With any manually started simulator stopped, run an automated cloud-backed
-regression with `./scripts/eval_m2.sh basic`. Omit `basic` to run all eight
+regression with `./scripts/eval_m2.sh basic`. Omit `basic` to run all ten
 scenarios. The script starts a fresh simulation for each scenario and writes
 the report, scores and logs under `log/eval_m2/<timestamp>/<scenario>/`.
 Use `two_storey` for a detached house with garage and porch roofs,
 `row_middle` for a middle unit, `row_end` for an end unit, and `tree_corner`
-and `tree_front` for trees against the house.
+and `tree_front` for trees against the house. `basic_below_lip` and
+`two_storey_below_lip` are the same scenes with the same debris lying flat on
+the gutter's bottom, below its outer lip, as wet leaves and silt do.
 
 ### Project status
 
@@ -99,8 +101,9 @@ Snapshot of 2026-12-03, with 10 m as the default depth cutoff. The detailed hist
 |---|---|
 | M0–M2 | PX4, Gazebo and ROS 2 integration, a plain-language inspection loop, and multi-segment gutter reports demonstrated in simulation. |
 | M3 at the earlier 18.5 m cutoff | Six scenes passed in the retained Gazebo batch `20261130-191016`, as in `20261128-155419` and `20261128-163629`. Individual attempts have failed on a simulator startup, a garage-corner viewpoint and townhouse boundary errors. |
-| M4 at 10 m, the default | Every scene has passed in Gazebo: five in `20261130-175102`, `two_storey` twice in `20261130-184737` and `20261130-185856`. Townhouse rows are not yet reliable: each passed 4 of its last 6 runs; both passed in `20261201-093232` and `20261201-121700`. Those failures have been fixed since, but for one simulator flake: the way home (`20261130-202300`), an end unit judged a middle unit from the photo (`20261130-230746`), and a close-up judged on the neighbour's debris (`20261201-114002`). row_middle also skipped its far low ring for the slopes once in 8 runs (`20261130-202300`), still open. The offline raycast checker passes all six; it uses an idealized vehicle, synthetic depth and scenario truth in place of the cloud house classifier. |
+| M4 at 10 m, the default | Every scene with debris above the gutter's lip has passed in Gazebo: five in `20261130-175102`, `two_storey` twice in `20261130-184737` and `20261130-185856`. Townhouse rows are not yet reliable: each passed 4 of its last 6 runs; both passed in `20261201-093232` and `20261201-121700`. Those failures have been fixed since, but for one simulator flake: the way home (`20261130-202300`), an end unit judged a middle unit from the photo (`20261130-230746`), and a close-up judged on the neighbour's debris (`20261201-114002`). row_middle also skipped its far low ring for the slopes once in 8 runs (`20261130-202300`), still open. The offline raycast checker passes all six; it uses an idealized vehicle, synthetic depth and scenario truth in place of the cloud house classifier. |
 | M4 tree scenes | `tree_corner` (a spruce twice the ridge's height in front of a 3.5 m gap to the neighbour, a narrow conifer against the wall) and `tree_front` (a bare deciduous tree 9 m in front, a street light 12 m in front), added on 2026-12-01 with checks for keeping 3 m from every branch and for reporting what cannot be photographed. The baseline in `20261201-142710` took no photo in either. Since a tree's crown is no longer taken for part of the house, and plans start outside a margin the drone finds itself in, both fly through in `20261201-231247`: tree_corner 23 of 25 right, the corner behind the trees missed; tree_front 23 of 28 and, flown again in `20261202-002615`, 25 of 26, but it flew under the bare tree's crown and within 1.5 m of its branches. Since everything seen that is not a building keeps 3 m and a crown counts down to the ground, both keep 3 m from every branch and never go under a crown in `20261202-120732`: tree_corner 23 of 27; tree_front finds no room for survey stations in front of the house and misses most of its front gutter. Stations that fall in a margin now move aside: in `20261202-152746` tree_front finds most of its front gutter (22 of 22 right, 5 m behind the tree missed), tree_corner 22 of 27. An eave behind a crown now runs on to its corner, and a segment with no viewpoint in front is photographed from further along the eave: tree_front misses nothing in `20261203-003824` (25 of 25), tree_corner photographs its whole south eave in `20261203-030739` (23 of 26; the gutter facing the neighbour across the gap is left). In one tree_front flight (`20261202-235457`) a survey station came 2.7 m from twigs not yet seen. Since a bare crown keeps 4.5 m during the survey, tree_front passes for the first time in `20261203-110350` (25 of 25, never nearer than 4.4 m to the tree); flown again in `20261203-113051`, 25 of 25 but the garage's front gutter unexplained. A bare crown seen only by the frames taken on the way between stations now keeps that margin too (offline a way check had come 2.5 m from such a side): tree_front passes in `20261203-173747` (26 of 26); in `20261203-175001` the crown's high branches seen in flight close the way to a low station 7 m from the tree, and 4.3 m of the front gutter goes unmeasured; in `20261203-172647` it lands early, as main's code would, its way home along its trail too near the crown seen since. What those frames see of a neighbour now keeps 2 m too (main came 1.6 and 1.7 m from tree_corner's neighbour's roof): in `20261203-220943`, `20261203-230117`, `20261203-235016` and `20261204-000232` tree_corner never comes within 2.27 m of the neighbour, judges 21 of 21, 26 of 26, 23 of 24 and 21 of 22 right and photographs the north end of the gutter facing the neighbour; its south end has no view that keeps the neighbour's gutter out of the photo, and the east gutter above the garage roof was measured short in three of the four. tree_front passes in `20261203-230117` (26 of 26). tree_corner does not pass yet. |
+| M4 debris below the lip | `basic_below_lip` and `two_storey_below_lip` (added 2026-12-04) lay the same debris flat on the gutter's bottom, below its lip, as wet leaves and silt lie. Today's level photos look 7–15° down and cannot show it: in `20261204-202804` and `20261204-210533` every one of the 9 sections with debris was judged clean (6 of 8 and 19 of 26 right), where the same scenes with the debris above the lip scored 8 of 8 and 26 of 26. Photos from above with a gimbal camera come next. |
 | Remaining work | Validate real-time stopping and degraded-mode behavior, localization and longer inspection routes, plus real sensor performance. General exterior inspection and physical flight trials are later milestones. |
 
 **Townhouse geometry and unit selection.** A short depth range can hide the
@@ -236,10 +239,12 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 和仿真真值比较。离线试飞会保留照片为未判断，因此不适合用来验证水槽判断得分。
 
 停止手动启动的仿真后，可运行 `./scripts/eval_m2.sh basic` 自动执行联网回归；
-省略 `basic` 会运行全部八个场景。脚本为每个场景重新启动一次仿真，报告、得分和
+省略 `basic` 会运行全部十个场景。脚本为每个场景重新启动一次仿真，报告、得分和
 日志位于 `log/eval_m2/<时间>/<场景>/`。
 `two_storey` 是带车库和门廊屋顶的独立屋，`row_middle` 和 `row_end` 分别检查
 联排的中间户和端户，`tree_corner` 和 `tree_front` 是树木贴近房屋的场景。
+`basic_below_lip` 和 `two_storey_below_lip` 是同样的场景，同样的杂物像湿叶和泥沙
+那样平躺在槽底，低于水槽外沿。
 
 ### 项目进度
 
@@ -250,8 +255,9 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 |---|---|
 | M0–M2 | 仿真中已验证 PX4、Gazebo 和 ROS 2 连通，用户可以从一句话开始巡检并获得逐段报告。 |
 | M3 与之前的 18.5 米截断 | 保留的 Gazebo 结果 `20261130-191016` 六个场景通过，与 `20261128-155419`、`20261128-163629` 一致。单次运行出现过仿真启动失败、车库转角视点失败和联排户界误判。 |
-| M4 的 10 米（默认） | 每个场景都在 Gazebo 中通过过：五个在 `20261130-175102`，`two_storey` 在 `20261130-184737` 和 `20261130-185856` 各通过一次。联排还不稳定：最近 6 次中各通过 4 次，`20261201-093232` 和 `20261201-121700` 中两个都通过。这些失败除一次仿真偶发故障外都已修复：回家路线（`20261130-202300`）、照片把端户判成中间户（`20261130-230746`）、近照按邻居家的杂物做了判断（`20261201-114002`）。row_middle 另有 8 次中 1 次因坡度跳过远侧低圈（`20261130-202300`），仍未解决。离线射线检查六个场景全部通过；它使用理想化飞机、合成深度，并用场景真值代替云端房屋分类器。 |
+| M4 的 10 米（默认） | 杂物高出水槽外沿的每个场景都在 Gazebo 中通过过：五个在 `20261130-175102`，`two_storey` 在 `20261130-184737` 和 `20261130-185856` 各通过一次。联排还不稳定：最近 6 次中各通过 4 次，`20261201-093232` 和 `20261201-121700` 中两个都通过。这些失败除一次仿真偶发故障外都已修复：回家路线（`20261130-202300`）、照片把端户判成中间户（`20261130-230746`）、近照按邻居家的杂物做了判断（`20261201-114002`）。row_middle 另有 8 次中 1 次因坡度跳过远侧低圈（`20261130-202300`），仍未解决。离线射线检查六个场景全部通过；它使用理想化飞机、合成深度，并用场景真值代替云端房屋分类器。 |
 | M4 树木场景 | `tree_corner`（一棵约两倍屋脊高的云杉立在与邻居相隔 3.5 米的缝前，一棵窄柏贴墙）和 `tree_front`（前方 9 米一棵落叶树，12 米一根路灯杆），2026-12-01 新增，同时加了"离每根枝条至少 3 米"和"拍不到的段要在报告中说明"的检查。`20261201-142710` 的基线中都一张照片没拍。树冠不再被当作房子的一部分、且飞机发现自己在余量以内时从退出点开始规划之后，两个场景在 `20261201-231247` 中都飞完了：tree_corner 25 段中判对 23 段，树后的角漏掉了；tree_front 28 段中判对 23 段，在 `20261202-002615` 中重飞为 26 段中判对 25 段，但飞进了光枝落叶树的树冠下方，离枝条不到 1.5 米。看到的非建筑物一律保持 3 米、树冠一直算到地面之后，两个场景在 `20261202-120732` 中都离每根枝条 3 米以外、不进树冠下方：tree_corner 27 段中判对 23 段；tree_front 房前没有地方设测绘站点，正面水槽大部分漏掉。落在余量内的站点改为挪到旁边的空位之后，`20261202-152746` 中 tree_front 找到了正面水槽的大部分（22 段全对，树后 5 米漏掉），tree_corner 27 段中判对 22 段。树冠后面的屋檐现在会延伸到转角，正前方没有视点的段改为沿屋檐挪到旁边去拍：`20261203-003824` 中 tree_front 一段都没漏（25 段全对），`20261203-030739` 中 tree_corner 拍全了南檐（26 段中判对 23 段，隔着缝隙朝向邻居的那条水槽还没解决）。有一次 tree_front 飞行（`20261202-235457`）中，一个测绘站点离还没看到的细枝 2.7 米。测绘时离光枝树冠改为保持 4.5 米之后，tree_front 在 `20261203-110350` 中第一次通过（25 段全对，离树始终在 4.4 米以外）；在 `20261203-113051` 中重飞，25 段全对，但没有说明车库正面那条水槽拍不到。只在站点之间飞行时的深度帧看到的光枝树冠部分现在也保持这个余量（离线时曾有一次沿途查看离这样的一侧 2.5 米）：tree_front 在 `20261203-173747` 中通过（26 段全对）；在 `20261203-175001` 中，飞行时看到的高处枝条挡住了去一个离树 7 米的低处站点的路，正面水槽有 4.3 米没量到；在 `20261203-172647` 中提前降落，main 的代码也会这样：沿来路回家离之后才看到的树冠太近。这些深度帧看到的邻居部分现在也保持 2 米（main 离 tree_corner 邻居的屋面曾只有 1.6 米和 1.7 米）：在 `20261203-220943`、`20261203-230117`、`20261203-235016` 和 `20261204-000232` 中，tree_corner 离邻居都在 2.27 米以上，分别判对 21/21、26/26、23/24、21/22 段，并拍到了朝向邻居那条水槽的北端；南端找不到能让邻居的水槽不进照片的视点，车库屋顶上方的东檐四次中有三次量短。tree_front 在 `20261203-230117` 中通过（26 段全对）。tree_corner 还不能通过。 |
+| M4 杂物低于外沿 | `basic_below_lip` 和 `two_storey_below_lip`（2026-12-04 新增）把同样的杂物像湿叶和泥沙那样平放在槽底、低于外沿。现在的水平照片只向下 7–15°，拍不到这些杂物：在 `20261204-202804` 和 `20261204-210533` 中，9 段有杂物的水槽全部被判成干净（8 段对 6 段，26 段对 19 段），而杂物高出外沿的同样场景是 8/8 和 26/26。下一步是用云台相机从上方俯拍。 |
 | 后续工作 | 验证实时刹停、故障降级、定位、较长巡检航线和真实传感器表现。通用外立面巡检与真机飞行属于后续阶段。 |
 
 **联排几何与户界。** 短量程下，从两侧都可能看不到屋脊。现在测绘把只隔着未观测格子、

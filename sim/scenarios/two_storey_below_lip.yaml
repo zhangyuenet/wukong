@@ -1,0 +1,5 @@
+# two_storey, with the same debris lying flat on the gutter's bottom, below the outer lip:
+# wet leaves and silt, as real gutters are cleaned for (docs/PLAN.md M4, 2026-12-04).
+# two_storey 场景，同样的杂物平躺在槽底、低于外沿（湿叶和泥沙）。
+base: two_storey
+debris: below_lip

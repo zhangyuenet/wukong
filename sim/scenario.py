@@ -95,13 +95,18 @@ def _box(name, pose, size, rgb, collide=False):
     return out
 
 
-def _debris(rng, x0, x1, y, z, state):
+def _debris(rng, x0, x1, y, z, state, debris='above_lip'):
     """
-    Boxes standing in the gutter between x0 and x1, sticking out above the lip.
+    Boxes in the gutter between x0 and x1: standing above the lip, or lying below it.
 
-    The lip is 0.13 m above the gutter bottom. Viewed from ~15 degrees above,
-    it hides the bottom, so debris must stand above it to be visible at all.
-    外沿高 0.13 米；从约 15 度俯角看不到水槽底部，杂物必须高出外沿才看得见。
+    The lip is 0.13 m above the gutter bottom. Viewed from ~15 degrees above, it
+    hides the bottom. From M2 on, debris was made to stand above it so that the
+    level camera could see it at all: the scene was fitted to the camera. Real
+    gutters are cleaned for wet leaves and silt lying on the bottom, so a scene
+    may now put the same debris below the lip ("debris: below_lip",
+    buildings.lie_below_lip). 外沿高 0.13 米，从约 15 度俯角看不到水槽底部。从 M2 起杂物
+    被做成高出外沿，好让水平相机看见：这是让场景迁就相机。真实水槽要清的是平躺在槽底的
+    湿叶和泥沙，所以场景现在可以把同样的杂物放在外沿以下。
     """
     parts = []
     browns = [(0.40, 0.30, 0.10), (0.45, 0.32, 0.12), (0.30, 0.22, 0.08)]
@@ -120,6 +125,12 @@ def _debris(rng, x0, x1, y, z, state):
             parts.append((x + ln / 2, ln, h, rng.choice(browns + greens),
                           rng.uniform(-0.15, 0.15)))
             x += ln + rng.uniform(0.0, 0.1)
+    if debris == 'below_lip':
+        sys.path.insert(0, HERE)
+        import buildings
+        parts = buildings.lie_below_lip(parts, state)
+        return [(xc, y, z + h / 2, ln, buildings.FLAT_WIDTH, h, col, yw)
+                for xc, ln, h, col, yw in parts]
     return [(xc, y, z + h / 2, ln, 0.14, h, col, yw) for xc, ln, h, col, yw in parts]
 
 
@@ -190,10 +201,11 @@ def build(cfg: dict, name: str) -> Tuple[str, dict, dict]:
             x0 = -h.gutter_len / 2 + i * seg_len
             x1 = x0 + seg_len
             for j, (xc, yy, zz, ln, wd, ht, col, yw) in enumerate(
-                    _debris(rng, x0, x1, y, h.gutter_h, state)):
+                    _debris(rng, x0, x1, y, h.gutter_h, state, cfg.get('debris', 'above_lip'))):
                 v += _box(f'debris_{key}_{i}_{j}', (xc, yy, zz, 0, 0, yw), (ln, wd, ht), col)
                 g['debris'].append({'from': h.to_ne(xc - ln / 2, y),
-                                    'to': h.to_ne(xc + ln / 2, y), 'segment': i + 1})
+                                    'to': h.to_ne(xc + ln / 2, y), 'segment': i + 1,
+                                    'top': round(ht, 3)})
             g['segments'].append({'index': i + 1, 'state': state,
                                   'from': h.to_ne(x0, y), 'to': h.to_ne(x1, y)})
         truth['gutters'].append(g)
@@ -259,13 +271,42 @@ def expect_segments(truth: dict, world_path: str, limits: dict) -> None:
                 seg['expect_why'] = why
 
 
+def load(path: str) -> dict:
+    """
+    Read a scenario's settings; one with "base: <name>" varies <name>.yaml beside it.
+
+    The variant takes the base's settings and sets its own keys on top (top-level
+    keys only, one level of base). With the base's seed, everything not set again
+    comes out the same: "debris: below_lip" on its own moves the same pieces of
+    debris below the lip. 带 "base: <名称>" 的场景是同目录下另一场景的变体：沿用其设置，
+    只覆盖自己写出的顶层键；种子相同，未改的部分生成结果也相同。
+    """
+    with open(path, encoding='utf-8') as f:
+        cfg = yaml.safe_load(f) or {}
+    if 'base' in cfg:
+        base_path = os.path.join(os.path.dirname(os.path.abspath(path)), f"{cfg['base']}.yaml")
+        with open(base_path, encoding='utf-8') as f:
+            base = yaml.safe_load(f) or {}
+        if 'base' in base:
+            raise ValueError(f'{path}: its base {cfg["base"]} has a base itself')
+        cfg = {**base, **{k: v for k, v in cfg.items() if k != 'base'}}
+    sys.path.insert(0, HERE)
+    import buildings
+    if cfg.get('debris', 'above_lip') not in buildings.DEBRIS:
+        raise ValueError(f'{path}: unknown debris {cfg["debris"]!r}; use {buildings.DEBRIS}')
+    return cfg
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('scenario', help='scenario YAML file')
     ap.add_argument('--out', default=os.path.join(HERE, 'generated'))
     args = ap.parse_args(argv)
-    with open(args.scenario, encoding='utf-8') as f:
-        cfg = yaml.safe_load(f) or {}
+    try:
+        cfg = load(args.scenario)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     name = os.path.splitext(os.path.basename(args.scenario))[0]
     if not re.fullmatch(r'[A-Za-z0-9_]+', name):
         print(f'scenario file name must be letters, digits and _: {name}', file=sys.stderr)
@@ -278,6 +319,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         model, truth, rough = buildings.build(cfg, name, out)
     else:                       # M2: one gabled house
         model, truth, rough = build(cfg, name)
+    truth['debris'] = cfg.get('debris', 'above_lip')
     # The way the drone is set down facing, a compass bearing (default north):
     # the operator points it at the house, and discovery moves on that way when
     # the house is out of depth range. Gazebo's yaw turns anticlockwise from
