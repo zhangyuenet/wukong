@@ -95,6 +95,13 @@ roof is often measured short.
 Individual failures are documented in the roadmap. Reading the correct unit boundary from a photo is a
 separate open problem.
 
+On 2026-12-04, after an external review, the direction changed (roadmap, M4). The gutter
+will be photographed from above with a gimbal camera: a level camera cannot see the
+bottom, where wet leaves and silt lie. The real drone gets a forward and a down-looking
+stereo camera. A site prior from open map data, fetched before takeoff, may only add
+caution, and from takeoff to landing nobody intervenes. No new rules that tell a roof from
+a tree are written; next, simulated debris may lie below the gutter's lip.
+
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
 [detailed roadmap](docs/PLAN.md), [development notes](docs/DEV_SETUP.md), and
@@ -172,6 +179,11 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 的那条水槽南端还没有检查，车库屋顶上方的东檐也常常量短。单次失败记录
 见路线图。如何从照片准确判断目标户的户界，
 是另一项仍在解决的问题。
+
+2026-12-04 经过一次外部评审，方向做了调整（见路线图 M4）。水槽改由云台相机从上方
+俯拍：水平相机看不到湿叶和泥沙所在的槽底。真机配一个朝前、一个朝下的双目深度相机。
+起飞前从开放地图数据取得的场地先验只能让飞机更谨慎；从起飞到降落无人干预。不再
+手写区分屋顶和树的规则；下一步先让仿真里的杂物可以低于水槽外沿。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和

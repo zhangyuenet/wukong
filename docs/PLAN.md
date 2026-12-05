@@ -33,6 +33,32 @@ start from ours. This runs alongside the milestones and does not hold them up; h
 skills come out of it is secondary. The knowledge base is in `knowledge/`; the rules are
 in [KNOWLEDGE.md](KNOWLEDGE.md).
 
+**Zero intervention** (2026-12-04; the owner's goal, not open to trade-offs): the project
+asks how far frontier models can be trusted in a physical closed loop, so the task must
+run with no human intervention, although industry practice still has an operator mark
+the house and its extent. Before takeoff a person may give the instruction (an address
+included), answer the system's questions, put the drone down at a chosen spot, and confirm
+that the column above it is clear (the planned cameras look forward and down, not up). From
+takeoff to landing, unless a change in the surroundings or something people do causes an
+accident, the drone carries out the whole task with no intervention: no question to a
+person, no stick input, no trajectory or map collected by hand. Each run ends in one of
+four outcomes:
+
+| Outcome | Example | Counts as |
+|---|---|---|
+| Completed | Every section inspected, or reported with the reason; landed at home | Success |
+| Safe abort, outside cause | Wind, a storm, a battery fault, a person under the drone: it returned early or landed at the nearest safe spot | Not held against autonomy; recorded |
+| Safe abort, inside cause | The planner found no way on and the drone landed early | An autonomy failure, to fix; the behaviour itself was right |
+| Unsafe | Inside a margin, landed on a roof or in a tree, a takeover to avoid danger | The worst |
+
+Scoring never limits safety: the drone may always abort, and the safety pilot, whom the
+law requires, may take over at any time without hesitating. Whether an outside cause
+excuses a run is decided afterwards, from the log; in simulation the scene does not change
+and nothing is excused. Each run records the questions asked before takeoff, the
+interventions in flight, the safety takeovers, the outcome, and the model and prompt
+versions, so that the share of runs completed with no intervention can be followed across
+model versions.
+
 ## 2. Scope
 
 What the first scenario does:
@@ -45,10 +71,12 @@ What the first scenario does:
 
 What the first scenario does not do:
 
-- Reliable full autonomy on any unfamiliar house (the real-drone stage is first limited
-  to a known house)
-- Close-range flight near obstacles (stay above and outside the eaves, and photograph
-  with a high-resolution camera)
+- Reliable full autonomy on any unfamiliar house (the real drone first flies the owner's
+  house, with priors from open data and from its own earlier flights; no trajectory is
+  collected by hand)
+- Close-range flight near obstacles: the drone stays above and just outside the eaves and
+  photographs the gutter from above with a gimbal camera (from 2026-12-04; before, a
+  fixed level camera 4.5–8 m out)
 - Any action that touches or manipulates objects
 - Flight beyond visual line of sight
 
@@ -67,11 +95,22 @@ What the first scenario does not do:
    time.
 5. **Privacy by default**: real coordinates, flight logs, images and keys do not go into
    the repository.
+6. **A prior only adds caution** (2026-12-04): map data fetched before takeoff, the
+   drone's earlier flights and a model's labels may add an obstacle, widen a margin or
+   choose a strategy. None of them can make space free, and a margin is narrowed only
+   where measured geometry agrees. On site, what the drone measures wins.
+7. **Check simulated assumptions on real data** (2026-12-04): what decides success in
+   the real world (valid depth on leaves, twigs, sky and snow, the error at range, the
+   position near houses) is measured with real sensors before more is built on the
+   simulation's ideal sensors (M6).
 
 ## 4. System architecture
 
 ```
-One sentence from the user
+One sentence from the user (an address may be included)
+     │
+     ▼
+Site prior (open data, before takeoff)   footprints, heights of roofs, trees and neighbours, weather: hints, strategy, go or no-go
      │
      ▼
 Task planning (large model, cloud)       breaks the instruction into a sequence of skill calls
@@ -106,7 +145,8 @@ Time scales of the layers:
 | Development environment | Ubuntu (ARM64 virtual machine) | Runs in VMware Fusion on a MacBook Air M2 (24GB); the same ARM64 architecture as the later onboard computer |
 | License | Apache-2.0 | Compatible with ROS 2 (Apache-2.0) and PX4 (BSD-3), includes a patent grant clause |
 | Large model | Cloud API | Use an existing vision-language model first; evaluate small onboard models later |
-| Real drone (from M6) | Holybro X500 v2 + onboard computer + depth camera | Exact models decided in M6 |
+| Real drone (from M6) | Holybro X500 v2 + onboard computer + two stereo depth cameras (forward and down) + a photo camera on a tilt gimbal | Sensor class A+D ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 3), no lidar for now (2026-12-04); exact models decided in M6 |
+| Site data | Open data only: Ontario's airborne lidar, Statistics Canada's building footprints, OpenStreetMap | Google Maps Platform content is not used (section 10) |
 
 ## 6. Milestones
 
@@ -385,7 +425,7 @@ The obstacle avoidance design is in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.m
 - Obstacle avoidance with the depth camera: observe the site on arrival, and derive the
   site map and the way out by itself (class B also derives a safe height); choose the
   obstacle avoidance and return home strategy by the class of sensor capability (first the
-  fixed forward-looking class A, then class B, which can look up and down); avoidance of
+  fixed forward-looking class A, then class A+D, which also looks down); avoidance of
   trees, and the viewpoint ladder; the simulated depth range changes to 10 m
 - Add visual localization to reduce the dependence on GPS
 - Complete handling of abnormal events: low battery, lost cloud connection, lost
@@ -397,6 +437,62 @@ in every case the drone can hover safely or return home. In the tree scenarios i
 not collide, does not enter the margin of any obstacle, and photographs every gutter that
 it is expected to be able to photograph (passing by refusing to enter everywhere does not
 count; see [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5).
+
+**Revised on 2026-12-04**, after an external review of the project's direction (the
+decisions are the owner's):
+
+- **Rules that tell what a thing is are frozen.** No more hand-written rules such as a
+  bare crown told by its share of filled cells, a roof by its plane fit, or a crown
+  standing for a building's hidden edge. They describe Gazebo's box trees and noise-free
+  depth, and a real stereo camera's error at 8 m (up to about 0.5 m by one maker's
+  figures) is several times the thresholds. Telling a roof from a tree goes to models
+  later, under principle 6. The safety geometry (margins, flying only through space seen
+  free, the plan check, the ways out and home) stays and keeps being fixed.
+- **The problem was defined to fit the camera.** The fixed level camera sees a gutter at
+  most 16° from above: its outer face and what stands above the lip. The simulated debris
+  was made to stand above the lip for that reason (`sim/scenario.py`), while real gutters
+  are cleaned for wet leaves, silt and water lying below it. Over the simulated lip (0.13 m
+  above a bottom 0.16 m wide) the bottom shows from about 40° above for the strip along
+  the house, about 58° for half of it, and nearly straight down for most of it. Now debris may lie below
+  the lip, and the photo camera is on a tilt gimbal, shooting from above as level 0 of the
+  viewpoint ladder ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L1). The gimbal had
+  been decided for M4 on 2026-11-23 (decision 10 there) and left behind the tree work.
+- **Sensors, class A+D**: a forward and a down-looking stereo depth camera, no lidar for
+  now, and the photo camera on its gimbal. It sees below but not above, so it returns the
+  way it came, as class A; an up-looking camera would make it class B, weighed with the
+  camera models. Class A stays as the degraded mode.
+- **The owner's house, compared with `tree_corner`**: close neighbours on both long sides,
+  the steep roof faces sloping down towards them, so the two longest gutters face narrow
+  gaps no drone fits in; tall woods behind the back yards, where an 8 m survey ring would
+  be; a small pavilion with its own gutters at the back. A ring round the house does not
+  work there; the survey and the photos have to be made mostly from above the roof.
+- **A site prior from open data** (principle 6): footprints, the heights of roofs, trees
+  and neighbours, and the weather, fetched for the address before takeoff, to choose the
+  strategy (from above the roof rather than a ring, which side is open) and to seed the
+  survey. Ontario's open airborne lidar covers the owner's town twice (flown in May 2023,
+  about 31 points per square metre in a sample tile, and in spring 2018, leaves off,
+  about 13), as classified point clouds in 1 km tiles. Google Maps Platform content is not used (section 10).
+- **Seasons**: snow on roofs and ground, bare trees, a pool cover seen from above. A prior,
+  and even the drone's last flight, can be wrong for the season; on smooth snow stereo
+  depth may find nothing; when the gutters are under snow, the right decision before
+  takeoff is not to inspect them.
+- **Landing**: an abort lands at the nearest spot known to be safe (the takeoff point, or
+  open ground seen free from above), not straight down wherever the drone is. Planned
+  routes stay over the owner's lot; only in an emergency may the drone cross a
+  neighbour's lot or land in a neighbour's yard, which the owner agrees with the
+  neighbours before the real flights (section 8). Today a hold
+  that nobody takes over ends by landing in place after 60 s
+  (`MissionConfig.handover_wait`): a gap to close before the real drone.
+- **Order**: (1) this plan; (2) debris below the lip, and the current code's baseline
+  against it; (3) the gimbal photo camera and the down-looking depth camera in Gazebo;
+  (4) photos from above and surveying from above the roof, on a generic scene with close
+  neighbours on both long sides and woods behind; (5) the site prior's interface, with
+  priors made from the scene with errors (offset, trees grown, a structure missing, snow);
+  (6) reading the lidar point clouds, and a private scene of the owner's house, never
+  committed. Then depth noise measured on real data, the way home under noise (the trail
+  home within 4.5 m of a bare crown seen since, `log/eval_m2/20261203-172647`, waits for
+  it), safe landing spots, battery and wind, and the places where a model's judgement can
+  be swapped, with the records of section 1.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
@@ -604,8 +700,14 @@ reason.
 
 ### M6 Real drone preparation
 
+- Real depth data first (from 2026-12, before buying the drone): one or two candidate
+  stereo cameras, carried by hand around the owner's house. Measure the valid range and
+  the missing pixels on leaves, twigs, sky, white walls and snow, the plane-fit error at
+  8–10 m, and whether a pixel with no return can count as free; replay the perception
+  code on it. Poses come from the camera's own visual-inertial odometry, which is also
+  the first test of the localization the real drone needs. The data stays in `private/`
 - Get the Canadian basic operations pilot certificate, and register the drone
-- Choose and buy the hardware, and assemble it
+- Choose and buy the hardware (class A+D, section 5), and assemble it
 - Bench tests: communication between the flight controller and the onboard computer,
   camera, RC takeover
 - Manual test flights, then the simplest autonomous takeoff and landing
@@ -615,18 +717,22 @@ return home in an open field, and RC takeover is reliable.
 
 ### M7 Real drone scenario (known house)
 
-- Collect the eave trajectory of a known house in advance
-- Fly autonomously along the trajectory, photograph, judge and report
-- A safety pilot is ready to take over at all times
+- The agent fetches the site prior from open data by itself; nobody collects a trajectory
+  or a map by hand (section 1). Until 2026-12-04 this read "collect the eave trajectory
+  of a known house in advance"
+- Fly autonomously, photograph from above, judge and report
+- A safety pilot is present, as the law requires, and may take over at any time; every
+  takeover is recorded
 - Record the differences between simulation and the real drone, and go back to improve the
   simulation
 
-**Completion criteria**: in good weather, complete the full task on the known house several
-times in a row with no human takeover.
+**Completion criteria**: in good weather, complete the full task on the owner's house
+several times in a row with no intervention (section 1).
 
 ### M8 Extensions
 
-- Reduce the dependence on pre-collected trajectories; try on-site recognition and planning
+- Houses never flown before; on-site recognition by models where hand-written geometry
+  decides today
 - Evaluate moving some of the models onboard
 - Explore a second scenario beyond houses, to verify that the platform is general
 
@@ -637,7 +743,9 @@ estimate was three to four months for the simulation stages M0 to M5. In practic
 M3 took eight days (2026-11-17 to 2026-11-24); M4 started on 2026-11-25. The pace is now
 set more by Gazebo runs and by finding the causes of failures than by writing code. There
 is no new estimate for M4 and M5. The certificate and hardware purchase of M6 can run in
-parallel with M4 and M5.
+parallel with M4 and M5. On 2026-12-04 development paused for an external review of the
+direction, and M4 was revised (section 6); the real depth data of M6 starts now, in
+parallel.
 
 ## 8. Open decisions
 
@@ -648,14 +756,25 @@ parallel with M4 and M5.
   performance-sensitive perception parts, see [CONVENTIONS.md](CONVENTIONS.md)
 - [x] Cloud large model: Claude (`claude-opus-5-5`), called through the Anthropic Python SDK
 - [x] Open-source license: Apache-2.0
+- [x] Real drone sensors: class A+D, a forward and a down-looking stereo depth camera and a
+  photo camera on a tilt gimbal; no lidar for now (2026-12-04)
+- [x] Site data: open data only; Google Maps Platform content is not used (2026-12-04)
 - [ ] Onboard computer and camera models (decided before M6)
+- [x] Neighbours' lots (2026-12-04): planned routes stay over the owner's lot and roof,
+  which the photos from above need anyway; today's survey rings still go round a close
+  neighbour, a goal to meet from M4 on. Before the real flights the owner agrees with the
+  neighbours that, in an emergency, the drone may cross their lots or land on open ground
+  in their yards, for safety
 
 ## 9. Main risks
 
 | Risk | Response |
 |---|---|
 | The Mac virtual machine is too slow to run simulation with cameras | Keep control development on the Mac; for vision simulation, evaluate a cloud GPU or a computer with a discrete graphics card when the time comes |
-| GPS is unreliable near houses | Add visual localization in M4, and keep a distance from buildings |
+| GPS is unreliable near houses | Visual-inertial odometry from the stereo cameras (no lidar for now), first tested on the real depth data of M6; keep a distance from buildings |
+| Priors are stale or wrong for the season (trees grow, structures change, snow, covers) | A prior only adds caution (principle 6); each item carries its date; on site the measurement wins |
+| Snow and cold: stereo depth finds nothing on smooth snow, gutters under snow, icicles, less battery | Measured in the real depth data this winter; the go or no-go before takeoff declines a gutter inspection under snow |
+| Map data whose terms forbid the use | Read each source's terms before using it (section 10) |
 | Obstacles that are hard to detect, such as power lines and thin branches | Leave enough margin in flight height and distance; in the real-drone stage, limit flights to houses that have been surveyed; for now, do not fly at sites with overhead power lines near the house (see [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md)) |
 | In a residential area, the distance from bystanders does not meet the basic certificate requirements | Check the regulations and airspace before test flights; if needed, get the advanced certificate or change sites |
 | Large differences between simulation and the real drone | Keep recording the differences in M7 and go back to correct the simulation |
@@ -677,6 +796,14 @@ knowledge base (`knowledge/`) are cut from simulation runs only; real-world case
 `private/knowledge/` until a way to publish them safely is decided
 ([KNOWLEDGE.md](KNOWLEDGE.md) section 3). Configuration of a real site goes in
 `config/local/`, which is ignored too.
+
+Map data is used only within its terms (2026-12-04). Google Maps Platform content is not
+used: the Solar API may be used only to assess, design or install energy systems, its
+data may not be kept beyond 30 days, and the platform's terms appear to count drone
+control as a high-risk activity. Open data may be kept: Ontario's lidar (Open Government
+Licence – Ontario), Statistics Canada's building footprints (Open Government Licence –
+Canada), OpenStreetMap (ODbL). Even so, what is fetched for the owner's address, and any
+scene made from it, stays in `private/`.
 
 The directory layout is in [CONVENTIONS.md](CONVENTIONS.md) section 1.
 
