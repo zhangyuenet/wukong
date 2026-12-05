@@ -257,6 +257,26 @@ def test_a_gimbal_photo_waits_for_the_gimbal_then_uses_its_camera():
     assert m.photos == [('from above', True)] and m.phase == Phase.DONE
 
 
+def test_a_gimbal_already_there_is_not_turned_but_its_camera_still_takes_the_photo():
+    # The node must then subscribe to the gimbal camera at the photo (Codex, PR 17).
+    # 此时节点要在拍照时订阅云台相机。
+    m = Mission([Takeoff(5), TakePhoto('level', gimbal_pitch=0.0), Land()])
+    v = FakeVehicle()
+    v.s = replace(v.s, gimbal_pitch=math.radians(0.5), gimbal_roll=0.0)
+    turned, shots = [], []
+    for _ in range(3000):
+        out = m.step(v.s)
+        turned += [out.gimbal] if out.gimbal is not None else []
+        if out.photo is not None:
+            shots.append(out.photo_gimbal)
+            m.photo_done(True)
+        v.apply(out)
+        if m.finished:
+            break
+    assert turned == [] and shots == [True]
+    assert m.photos == [('level', True)]
+
+
 def test_a_gimbal_that_never_gets_there_fails_the_photo_not_the_mission():
     m = Mission([Takeoff(5), TakePhoto('from above', gimbal_pitch=-80.0), Land()],
                 MissionConfig(gimbal_timeout=1.0))

@@ -151,13 +151,22 @@ class MissionNode(Node):
         self._decide_thread = threading.Thread(target=work, name='decide', daemon=True)
         self._decide_thread.start()
 
-    def _point_gimbal(self, pitch_deg: float) -> None:
+    def _gimbal_camera(self):
+        """
+        Return the gimbal camera, subscribing to it at the first use.
+
+        Not before: 1920 x 1080 frames cost to receive. When the gimbal has to
+        turn first, frames arrive by the time it is there; when it is there
+        already, the photo waits for the first frame. 首次使用时才订阅，不提前订阅，
+        因为接收大图有开销。云台需要转动时，到位前画面已经到达；已经到位时，照片等第一帧。
+        """
         if self.gimbal_camera is None:
-            # Subscribe now, so that frames arrive by the time the gimbal is there:
-            # not before, as 1920 x 1080 frames cost to receive. 现在才订阅，云台到位时
-            # 已有画面；不提前订阅，因为接收大图有开销。
             from .camera import Camera
             self.gimbal_camera = Camera(self, '/gimbal/image_raw')
+        return self.gimbal_camera
+
+    def _point_gimbal(self, pitch_deg: float) -> None:
+        self._gimbal_camera()
         self.get_logger().info(f'gimbal to {pitch_deg:.0f} deg')
         self.link.point_gimbal(pitch_deg)
 
@@ -165,8 +174,10 @@ class MissionNode(Node):
         pose = self._pose(state)
         camera = self.camera
         if gimbal:
+            # Also when the gimbal was there already and never had to turn (Codex,
+            # PR 17). 云台本来就在该角度、无需转动时也要有相机。
             pose = (*pose, state.gimbal_pitch, state.gimbal_roll)
-            camera = self.gimbal_camera
+            camera = self._gimbal_camera()
         if camera is None:
             self.mission.photo_done(False)
             return
