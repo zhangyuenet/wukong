@@ -2,6 +2,7 @@
 id: 2026-11-30-scan-alignment-robust-kernel
 date: 2026-11-30
 kind: fix
+topic: scan-alignment
 skills: []
 conditions:
   data: simulation (Gazebo runs replayed offline)

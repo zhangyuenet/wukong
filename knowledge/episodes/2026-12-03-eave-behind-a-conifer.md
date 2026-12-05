@@ -2,6 +2,7 @@
 id: 2026-12-03-eave-behind-a-conifer
 date: 2026-12-03
 kind: fix
+topic: what-a-view-shows
 skills: []
 conditions:
   data: simulation (Gazebo runs and their decisions replayed, offline raycast runs)

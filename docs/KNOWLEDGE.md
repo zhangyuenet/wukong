@@ -26,6 +26,7 @@ make distilling them possible, as a by-product of the main work.
 ```
 knowledge/
 ├── README.md                    for readers: what is here, what the levels mean
+├── topics.yaml                  the problems episodes belong to (section 2)
 ├── episodes/
 │   └── <date>-<slug>.md         one episode
 └── skills/
@@ -65,6 +66,7 @@ commits produce no episode, and a commit may produce two.
 id: <date>-<slug>              # same as the file name
 date: 2026-11-29               # when it happened
 kind: fix                      # fix | validation | dead-end
+topic: <topic>                 # the problem it belongs to: one of knowledge/topics.yaml
 skills: [<skill-name>, ...]    # skills it supports; may be empty
 conditions:                    # what was specific to this case
   data: simulation | real
@@ -92,6 +94,23 @@ special case; the lesson is what another project can use.
 An episode is a record and is not rewritten. When a later look shows it was wrong, add a
 dated **Correction** section; the ground episode has one.
 
+**Topics: from episodes to skills** (2026-12-05). By then wukong had 19 episodes and one
+skill. The episodes fell into a few problems that came back again and again, but nothing
+gathered them, and the runs behind them had been cleaned away, so no skill could be tested.
+So:
+
+- Each episode names its `topic`, the problem it belongs to, from `knowledge/topics.yaml`.
+  Use an existing topic where one fits; add a topic, with one line on what it covers,
+  only for a problem none covers.
+- When a topic has a second episode, put a `KEEP` file in the runs of both (naming the
+  topic), or cut their cases at once: the third episode is likely to need them.
+- When a topic has three, draft a skill for it (E0 or better), or say in `topics.yaml`
+  why not yet (`no_skill_yet`), for example because its lessons rest on a simulator's
+  assumptions still to be checked on real data.
+
+`scripts/check_knowledge.py` checks that every topic exists and that a topic with three
+episodes has a skill or a reason.
+
 ## 3. Cases: the data a skill is tested on
 
 A case is what an implementation would be given at one moment, together with the right
@@ -110,6 +129,8 @@ answer. Cases make a lesson checkable; without them a skill is only an opinion.
   committed). It is listed in `cases.json` with `"private": true`, and `evaluate.py`
   skips it when the file is absent. The evaluation result on it may be written in the
   skill.
+- **Small cases inline.** A case whose data are a few numbers (a camera's position, a
+  line) keeps them in `cases.json` itself, marked `"inline": true`, with no `npz`.
 - **Fields.** Each case in `cases.json` has:
   - `id`, the truth, the conditions it was taken under, its source run, and a one-line
     note on why it is there;

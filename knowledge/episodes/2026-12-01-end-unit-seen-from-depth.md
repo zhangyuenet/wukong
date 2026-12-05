@@ -2,6 +2,7 @@
 id: 2026-12-01-end-unit-seen-from-depth
 date: 2026-12-01
 kind: fix
+topic: what-a-view-shows
 skills: []
 conditions:
   data: simulation (Gazebo run, offline mission check)

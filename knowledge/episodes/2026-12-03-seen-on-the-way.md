@@ -2,6 +2,7 @@
 id: 2026-12-03-seen-on-the-way
 date: 2026-12-03
 kind: fix
+topic: planning-on-a-changing-map
 skills: []
 conditions:
   data: simulation (offline raycast runs, Gazebo runs and their decisions replayed)

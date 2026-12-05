@@ -2,6 +2,7 @@
 id: 2026-12-03-twigs-by-a-ring-station
 date: 2026-12-03
 kind: fix
+topic: planning-on-a-changing-map
 skills: []
 conditions:
   data: simulation (Gazebo runs and their decisions replayed, offline raycast runs)

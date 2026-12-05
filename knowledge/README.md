@@ -20,6 +20,7 @@ vision to recognition to action. The goal is to save them the exploration it cos
 | Skill | Version | Evidence | Status | In short |
 |---|---|---|---|---|
 | [ground-height-from-histogram](skills/ground-height-from-histogram/SKILL.md) | 1.0 | E1 | candidate | The ground's height from 3D points, and when the ground is not in view |
+| [channel-bottom-in-view](skills/channel-bottom-in-view/SKILL.md) | 1.0 | E1 | candidate | How much of a gutter's bottom a camera sees over its lip, before judging a photo |
 
 Each skill's `CHANGELOG.md` says what changed between versions and on what evidence.
 
