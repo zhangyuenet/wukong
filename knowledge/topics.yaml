@@ -1,0 +1,55 @@
+# The problems episodes belong to (docs/KNOWLEDGE.md, section 2). Every episode names
+# one in its `topic`. A topic with three or more episodes has a skill, or says here why
+# it has none yet; scripts/check_knowledge.py checks both.
+# 每条 episode 的 topic 必须是这里的一项；攒到三条及以上的 topic 要么已有 skill，要么在这里写明暂不提炼的理由。
+
+ground-height:
+  about: The height of the open ground, from the robot's own 3D points.
+  skills: [ground-height-from-histogram]
+
+eave-measurement:
+  about: Finding a roof's eaves, and their heights, in depth points.
+  skills: []
+
+scan-alignment:
+  about: Lining up depth scans taken from different places.
+  skills: []
+
+planning-on-a-changing-map:
+  about: >-
+    Flying only through space known to be free while the map grows in flight: margins,
+    plans made on an older map, the way home, what a sensor misses.
+  skills: []
+  no_skill_yet: >-
+    Every lesson here rests on sensor class A's single level camera and on depth without
+    noise. It is distilled once depth noise is measured on real data and class A+D flies
+    its own rules (docs/PLAN.md, M4), so that the skill is not a description of Gazebo.
+
+telling-things-apart:
+  about: >-
+    Telling a roof from a crown, one building from another, by hand-written rules on
+    depth points.
+  skills: []
+  no_skill_yet: >-
+    Frozen on 2026-12-04 (docs/OBSTACLE_AVOIDANCE.md, decision 18): the rules describe
+    Gazebo's box trees and noise-free depth; no new ones are written.
+
+what-a-view-shows:
+  about: >-
+    Whether a picture, or a view still to be flown to, can show what is asked about,
+    before a model judges it or a measurement relies on it.
+  skills: [channel-bottom-in-view]
+
+replaying-decisions:
+  about: Making a decision from the robot's flight again, offline, from what it recorded.
+  skills: []
+
+sensor-calibration:
+  about: Checking where a sensor sits and which way it looks.
+  skills: []
+
+software-under-load:
+  about: >-
+    How the onboard software behaves when it is busy: callbacks held back, messages
+    late, timeouts, and what then still holds.
+  skills: []

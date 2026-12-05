@@ -2,6 +2,7 @@
 id: 2026-12-01-replaying-a-decision-from-gazebo
 date: 2026-12-01
 kind: validation
+topic: replaying-decisions
 skills: []
 conditions:
   data: simulation (Gazebo runs, offline mission check)

@@ -2,6 +2,7 @@
 id: 2026-12-01-crown-joined-to-the-house
 date: 2026-12-01
 kind: fix
+topic: telling-things-apart
 skills: []
 conditions:
   data: simulation (a Gazebo run replayed offline, and the offline raycast checker)

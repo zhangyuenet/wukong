@@ -167,3 +167,33 @@ def test_debris_below_the_lip_is_noted_with_the_angle_it_needs():
     assert evaluate.below_lip(g, 0.0, 6.0, pose) == ''
     g['debris'][0]['top'] = 0.03
     assert evaluate.below_lip(g, 0.0, 2.0, pose) == ''
+
+
+def test_partly_inspected_is_scored_as_a_no():
+    # Seen from the side, nothing found: right where there is no debris, wrong
+    # where there is. 从侧面看、没发现问题：没有杂物时算对，有杂物时算错。
+    assert _score(_seg(1, -3.0, 3.0, said='partly'))[0]
+    truth = json.loads(json.dumps(TRUTH))
+    truth['gutters'][0]['debris'] = [{'from': [10.5, 0.0], 'to': [10.5, 0.5], 'segment': 1}]
+    rows, _, _ = evaluate.evaluate({'flight_ok': True,
+                                    'photos': [_seg(1, -3.0, 3.0, said='partly')]}, truth)
+    assert not rows[0][4]
+
+
+def test_a_gimbal_photo_is_checked_with_the_gimbals_pitch(tmp_path):
+    # The report's pose has the gimbal's pitch and roll appended: the true pose
+    # gets them too, or the gutter, 72 deg below level, is far below the picture.
+    # 报告的位姿后面有云台俯仰和横滚，真实位姿也要加上；否则向下 72 度的水槽远在画面下方。
+    import math
+    pose = (9.5, 0.0, 8.5, 0.0, 0.0, 0.0, math.radians(-72.0), 0.0)
+    photo = _seg(1, -1.5, 1.5, t=100.0, columns=[0.0, 1920.0], rows=[300, 900],
+                 pose=list(pose))
+    path = tmp_path / 'truth_poses.jsonl'
+    path.write_text(json.dumps({'t': 100.0, 'n': 9.5, 'e': 0.0, 'alt': 8.5, 'heading': 0.0,
+                                'roll': 0.0, 'pitch': 0.0}) + '\n')
+    rows, problems, note = evaluate.evaluate({'flight_ok': True, 'photos': [photo]}, TRUTH,
+                                             evaluate.TruePoses(str(path)))
+    assert rows[0][4] and rows[0][2].startswith('no') and 'checked with true poses' in note
+    level = evaluate.seen(photo['extra'], TRUTH['gutters'], pose[:6])
+    above = evaluate.seen(photo['extra'], TRUTH['gutters'], pose)
+    assert not level and above and above[0][2] - above[0][1] > 3.0

@@ -2,7 +2,8 @@
 id: 2026-12-04-a-gutter-seen-from-the-side
 date: 2026-12-04
 kind: fix
-skills: []
+topic: what-a-view-shows
+skills: [channel-bottom-in-view]
 conditions:
   data: simulation (the scene generator and the viewpoint code read again; no flight)
   platform: X500 quadcopter, PX4 SITL

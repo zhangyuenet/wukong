@@ -61,7 +61,8 @@ class MissionNode(Node):
         self.on_decide = on_decide
         self._decide_thread: Optional[threading.Thread] = None
         self.camera = None
-        self.gimbal_camera = None      # subscribed when the gimbal is first turned
+        self.gimbal_camera = None      # made when the gimbal is first turned
+        self._photo: Optional[str] = None   # label of the photo a camera is taking
         # A Decide skill may add photos later, so have the camera ready.
         if any(isinstance(s, (TakePhoto, Decide)) for s in plan):
             from .camera import Camera   # Pillow only needed when taking photos
@@ -73,6 +74,7 @@ class MissionNode(Node):
     def _tick(self) -> None:
         if self.mission.finished:
             return
+        self._tidy_cameras()
         state = self.link.state()
         if self._had_contact and not (state.connected and state.position_valid):
             # Say which messages stopped, to find out why. 记录哪些消息停了，便于查原因。
@@ -90,6 +92,10 @@ class MissionNode(Node):
         for command in out.commands:
             self.get_logger().info(f'command: {command.value}')
             self.link.send_command(command)
+        if out.photo_soon is not None:
+            cam = self._gimbal_camera() if out.photo_soon else self.camera
+            if cam is not None:
+                cam.warm()
         if out.gimbal is not None:
             self._point_gimbal(out.gimbal)
         if out.photo is not None:
@@ -165,8 +171,28 @@ class MissionNode(Node):
             self.gimbal_camera = Camera(self, '/gimbal/image_raw')
         return self.gimbal_camera
 
+    def _tidy_cameras(self) -> None:
+        """
+        Forget a photo the mission no longer waits for, and unsubscribe idle cameras.
+
+        A frame that came after its photo timed out was once saved as that photo:
+        the drone had turned towards the next viewpoint, and the photo showed
+        something else, judged as the gutter. 照片超时后才到的画面曾被存成这张照片：
+        飞机已经转向下一个视点，照片拍的是别处，却被当成水槽判断了。
+        """
+        cams = [c for c in (self.camera, self.gimbal_camera) if c is not None]
+        if self._photo is not None and not self.mission.photo_pending(self._photo):
+            for c in cams:
+                if c.pending:
+                    c.cancel()
+                    self.get_logger().warn(f'photo "{self._photo}": no frame in time, '
+                                           'dropped')
+            self._photo = None
+        for c in cams:
+            c.tidy()
+
     def _point_gimbal(self, pitch_deg: float) -> None:
-        self._gimbal_camera()
+        self._gimbal_camera().warm()       # frames flowing by the time it is there
         self.get_logger().info(f'gimbal to {pitch_deg:.0f} deg')
         self.link.point_gimbal(pitch_deg)
 
@@ -185,6 +211,10 @@ class MissionNode(Node):
         path = os.path.join(self.output_dir, f'photo_{n:02d}_{_slug(label)}.jpg')
 
         def done(ok: bool, info: str) -> None:
+            self._photo = None
+            if not self.mission.photo_pending(label):
+                self.get_logger().warn(f'photo "{label}" came after its time: dropped')
+                return
             if ok:
                 self.get_logger().info(f'photo "{label}" saved: {info}')
                 if self.on_photo is not None:
@@ -193,6 +223,7 @@ class MissionNode(Node):
                 self.get_logger().error(f'photo "{label}" failed: {info}')
             self.mission.photo_done(ok)
 
+        self._photo = label
         camera.capture(path, done)
 
 

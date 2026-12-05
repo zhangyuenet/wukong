@@ -524,6 +524,32 @@ decisions are the owner's):
   The mission does not use the new sensors yet; on the new vehicle basic and two_storey
   still score 8/8 and 26/26 (`log/eval_m2/20261204-221503`, `-215759`, kept). Gazebo renders
   the down camera at about 3 frames a second in the VM, not the 10 asked for.
+- **Photos from above** (2026-12-05, step 4a; surveying from above the roof is 4b): with
+  the gimbal camera, each section is photographed from above first, straight out from its
+  middle, 0.7 to 2 m out and 2.7 to 4.7 m above the lip, the camera at least 60° down
+  (`pathplan.above_viewpoint`), and judged with a question for that view
+  (`gutter_task.ABOVE_QUESTION`); where no such viewpoint is free, from the side as before.
+  - A section whose photo shows less than a third of the gutter's bottom
+    (`geometry.channel_bottom_share`, the skill `knowledge/skills/channel-bottom-in-view`)
+    and finds nothing is reported as partly inspected, never as clean; a level photo shows
+    none of it.
+  - A townhouse unit is still photographed from the side: its party walls are read on the
+    wall below the gutter, which a view from above does not show.
+  - `x500_wukong` is the default vehicle for the scenes (`SIM_MODEL=gz_x500_depth` for
+    class A).
+  - Four evaluations on the way each found a problem, now fixed (knowledge episodes of
+    2026-12-05): viewpoints shifted along the eave gave views askew; a gimbal whose last
+    report was late was taken as absent; photos timed out while two image streams were
+    deserialised in Python, and late frames were saved as the photos; the simulated gutter
+    had no back, and an upper window showed through.
+  - Final evaluation (`log/eval_m2/20261205-025820`, kept): basic_below_lip, clean,
+    rotated, row_end and row_middle pass; 148 of 151 judgements right; the debris below the
+    lip found in 8 of 9 sections (the ninth only seen from the side), where level photos
+    had found none; no photo timed out.
+  - Open: in shade, the shadow of the lip and the roof on a clean gutter's bottom was taken
+    for silt (basic's north gutter, 3 of 7 flights of that house); eaves measured short by
+    the survey (two_storey's south, two_storey_below_lip's east, tree_front's south);
+    tree_corner's gutter facing the neighbour, its south end within the spruce's margin.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

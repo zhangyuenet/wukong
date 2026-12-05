@@ -2,6 +2,7 @@
 id: 2026-12-04-a-calibration-checked-against-the-estimate
 date: 2026-12-04
 kind: fix
+topic: sensor-calibration
 skills: []
 conditions:
   data: simulation

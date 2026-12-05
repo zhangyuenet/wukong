@@ -2,6 +2,7 @@
 id: 2026-11-29-ground-window-edge
 date: 2026-11-29
 kind: fix
+topic: ground-height
 skills: [ground-height-from-histogram]
 conditions:
   data: simulation (Gazebo Harmonic, PX4 SITL)

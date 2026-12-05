@@ -2,6 +2,7 @@
 id: 2026-12-02-moved-to-the-edge-of-a-tree
 date: 2026-12-02
 kind: fix
+topic: planning-on-a-changing-map
 skills: []
 conditions:
   data: simulation (offline raycast runs, Gazebo runs and their decisions replayed)

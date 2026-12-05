@@ -2,6 +2,7 @@
 id: 2026-11-30-way-home-on-the-latest-map
 date: 2026-11-30
 kind: fix
+topic: planning-on-a-changing-map
 skills: []
 conditions:
   data: simulation (Gazebo run, offline mission check)

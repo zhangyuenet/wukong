@@ -2,6 +2,7 @@
 id: 2026-11-30-eave-with-nothing-behind
 date: 2026-11-30
 kind: fix
+topic: eave-measurement
 skills: []
 conditions:
   data: simulation (Gazebo run, replayed offline)

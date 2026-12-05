@@ -17,7 +17,9 @@ For every skill in knowledge/skills/:
   split and added_in;
 - .claude/skills/<name> links to it, so a coding agent working on wukong loads it
   (unless retired).
-Every episode's id is its file name, its kind is known, and its skills exist.
+Every episode's id is its file name, its kind is known, its skills exist, and its
+topic is one of knowledge/topics.yaml. A topic with TOPIC_SKILL_AT or more episodes
+has a skill, or says in topics.yaml why it has none yet (no_skill_yet).
 Exit status 1 if anything is wrong.
 """
 
@@ -37,6 +39,8 @@ KINDS = ('fix', 'validation', 'dead-end')
 SPLITS = ('dev', 'heldout')
 NAME = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
 MAX_LINES = 500
+# Episodes on one topic by which a skill is drafted (docs/KNOWLEDGE.md, section 2).
+TOPIC_SKILL_AT = 3
 
 
 def front_matter(path: str) -> Tuple[Dict, str]:
@@ -66,6 +70,30 @@ def check_episodes(errors: List[str]) -> Dict[str, Dict]:
                 errors.append(f'{where}: skill {s} does not exist')
         out[f[:-3]] = head
     return out
+
+
+def check_topics(episodes: Dict[str, Dict], errors: List[str]) -> Dict[str, int]:
+    """Check each episode's topic against topics.yaml; return episodes per topic."""
+    path = os.path.join(KNOWLEDGE, 'topics.yaml')
+    topics = (yaml.safe_load(open(path, encoding='utf-8')) or {}) if os.path.isfile(path) else {}
+    count = {t: 0 for t in topics}
+    for e, head in episodes.items():
+        t = head.get('topic')
+        if t not in topics:
+            errors.append(f'knowledge/episodes/{e}.md: topic {t!r} is not in topics.yaml')
+        else:
+            count[t] += 1
+    for t, n in count.items():
+        info = topics[t] or {}
+        if not NAME.match(t) or not info.get('about'):
+            errors.append(f'knowledge/topics.yaml: {t} needs a lowercase-hyphen name and about')
+        for s in info.get('skills') or []:
+            if not os.path.isfile(os.path.join(KNOWLEDGE, 'skills', s, 'SKILL.md')):
+                errors.append(f'knowledge/topics.yaml: {t}: skill {s} does not exist')
+        if n >= TOPIC_SKILL_AT and not info.get('skills') and not info.get('no_skill_yet'):
+            errors.append(f'knowledge/topics.yaml: {t} has {n} episodes and no skill: draft one '
+                          f'(keep the runs and cut cases), or say why not yet (no_skill_yet)')
+    return count
 
 
 def check_skill(name: str, episodes: Dict[str, Dict], errors: List[str]) -> None:
@@ -126,7 +154,7 @@ def check_skill(name: str, episodes: Dict[str, Dict], errors: List[str]) -> None
     cases = os.path.join(folder, 'assets', 'cases.json')
     for c in json.load(open(cases)) if os.path.isfile(cases) else []:
         data = os.path.join(folder, 'assets', 'cases', c.get('derived_from', c['id']) + '.npz')
-        if not c.get('private') and not os.path.isfile(data):
+        if not c.get('private') and not c.get('inline') and not os.path.isfile(data):
             errors.append(f'{where}: case {c["id"]} has no data')
         if c.get('split') not in SPLITS or 'added_in' not in c:
             errors.append(f'{where}: case {c["id"]} needs split ({SPLITS}) and added_in')
@@ -135,13 +163,14 @@ def check_skill(name: str, episodes: Dict[str, Dict], errors: List[str]) -> None
 def main() -> int:
     errors: List[str] = []
     episodes = check_episodes(errors)
+    topics = check_topics(episodes, errors)
     skills = sorted(os.listdir(os.path.join(KNOWLEDGE, 'skills')))
     for name in skills:
         check_skill(name, episodes, errors)
     for e in errors:
         print(f'  {e}')
-    print(f'knowledge: {len(skills)} skill(s), {len(episodes)} episode(s), '
-          f'{len(errors)} problem(s)')
+    print(f'knowledge: {len(skills)} skill(s), {len(episodes)} episode(s) in '
+          f'{sum(n > 0 for n in topics.values())} topic(s), {len(errors)} problem(s)')
     return 1 if errors else 0
 
 

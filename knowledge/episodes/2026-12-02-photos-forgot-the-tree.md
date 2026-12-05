@@ -2,6 +2,7 @@
 id: 2026-12-02-photos-forgot-the-tree
 date: 2026-12-02
 kind: fix
+topic: planning-on-a-changing-map
 skills: []
 conditions:
   data: simulation (Gazebo runs, their decisions replayed offline)

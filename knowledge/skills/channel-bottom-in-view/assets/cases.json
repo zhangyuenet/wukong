@@ -1,0 +1,4642 @@
+[
+ {
+  "id": "20261204-202804-two_storey_below_lip-lower-south-gutter--2-2",
+  "camera": [
+   5.265,
+   1.005,
+   3.885
+  ],
+  "start": [
+   9.72,
+   -0.1
+  ],
+  "end": [
+   9.72,
+   2.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.556,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo lower south gutter (2) segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-lower-south-gutter--2-1",
+  "camera": [
+   5.153,
+   -1.045,
+   3.541
+  ],
+  "start": [
+   9.72,
+   -2.0
+  ],
+  "end": [
+   9.72,
+   0.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.556,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo lower south gutter (2) segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-south-gutter-1",
+  "camera": [
+   7.441,
+   -5.536,
+   6.665
+  ],
+  "start": [
+   11.92,
+   -6.5
+  ],
+  "end": [
+   11.92,
+   -4.25
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper south gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-south-gutter-2",
+  "camera": [
+   7.44,
+   -2.664,
+   6.978
+  ],
+  "start": [
+   11.92,
+   -4.15
+  ],
+  "end": [
+   11.92,
+   -1.35
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper south gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-south-gutter-3",
+  "camera": [
+   7.432,
+   0.061,
+   7.02
+  ],
+  "start": [
+   11.92,
+   -1.3
+  ],
+  "end": [
+   11.92,
+   1.5
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper south gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-south-gutter-4",
+  "camera": [
+   7.526,
+   2.761,
+   6.579
+  ],
+  "start": [
+   11.92,
+   1.2
+  ],
+  "end": [
+   11.92,
+   3.95
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper south gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-south-gutter-5",
+  "camera": [
+   7.421,
+   5.572,
+   6.646
+  ],
+  "start": [
+   11.92,
+   4.05
+  ],
+  "end": [
+   11.92,
+   6.5
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper south gutter segment 5)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-lower-south-gutter-1",
+  "camera": [
+   6.485,
+   6.774,
+   4.335
+  ],
+  "start": [
+   11.92,
+   5.75
+  ],
+  "end": [
+   11.92,
+   7.85
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo lower south gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-lower-south-gutter-2",
+  "camera": [
+   7.411,
+   9.959,
+   4.003
+  ],
+  "start": [
+   11.92,
+   8.0
+  ],
+  "end": [
+   11.92,
+   10.1
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo lower south gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-lower-south-gutter-3",
+  "camera": [
+   7.432,
+   11.063,
+   4.172
+  ],
+  "start": [
+   11.92,
+   9.85
+  ],
+  "end": [
+   11.92,
+   11.95
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo lower south gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-east-gutter-4",
+  "camera": [
+   12.925,
+   10.983,
+   6.761
+  ],
+  "start": [
+   12.0,
+   6.58
+  ],
+  "end": [
+   14.2,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper east gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-east-gutter-3",
+  "camera": [
+   15.704,
+   10.956,
+   6.865
+  ],
+  "start": [
+   14.25,
+   6.58
+  ],
+  "end": [
+   16.95,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper east gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-east-gutter-2",
+  "camera": [
+   18.398,
+   10.986,
+   6.986
+  ],
+  "start": [
+   17.05,
+   6.58
+  ],
+  "end": [
+   19.75,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper east gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-east-gutter-1",
+  "camera": [
+   21.105,
+   10.893,
+   6.971
+  ],
+  "start": [
+   19.8,
+   6.58
+  ],
+  "end": [
+   22.0,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper east gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-lower-north-gutter-3",
+  "camera": [
+   24.405,
+   11.066,
+   3.991
+  ],
+  "start": [
+   20.08,
+   9.95
+  ],
+  "end": [
+   20.08,
+   12.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo lower north gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-lower-north-gutter-2",
+  "camera": [
+   24.549,
+   8.987,
+   4.071
+  ],
+  "start": [
+   20.08,
+   7.85
+  ],
+  "end": [
+   20.08,
+   9.95
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo lower north gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-lower-north-gutter-1",
+  "camera": [
+   24.504,
+   6.861,
+   3.914
+  ],
+  "start": [
+   20.08,
+   6.0
+  ],
+  "end": [
+   20.08,
+   7.8
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo lower north gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-north-gutter-5",
+  "camera": [
+   26.454,
+   5.509,
+   6.806
+  ],
+  "start": [
+   22.08,
+   3.9
+  ],
+  "end": [
+   22.08,
+   6.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper north gutter segment 5)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-north-gutter-4",
+  "camera": [
+   26.463,
+   2.683,
+   6.745
+  ],
+  "start": [
+   22.08,
+   1.05
+  ],
+  "end": [
+   22.08,
+   3.8
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper north gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-north-gutter-3",
+  "camera": [
+   26.462,
+   -0.052,
+   6.655
+  ],
+  "start": [
+   22.08,
+   -1.8
+  ],
+  "end": [
+   22.08,
+   0.95
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper north gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-north-gutter-2",
+  "camera": [
+   26.52,
+   -2.734,
+   6.856
+  ],
+  "start": [
+   22.08,
+   -4.3
+  ],
+  "end": [
+   22.08,
+   -1.55
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper north gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-north-gutter-1",
+  "camera": [
+   26.508,
+   -5.574,
+   6.851
+  ],
+  "start": [
+   22.08,
+   -6.5
+  ],
+  "end": [
+   22.08,
+   -4.3
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper north gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-west-gutter-4",
+  "camera": [
+   21.158,
+   -10.973,
+   6.915
+  ],
+  "start": [
+   19.7,
+   -6.58
+  ],
+  "end": [
+   22.0,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper west gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-west-gutter-3",
+  "camera": [
+   18.402,
+   -10.975,
+   6.96
+  ],
+  "start": [
+   16.9,
+   -6.58
+  ],
+  "end": [
+   19.65,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper west gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-west-gutter-2",
+  "camera": [
+   15.618,
+   -11.015,
+   7.039
+  ],
+  "start": [
+   14.15,
+   -6.58
+  ],
+  "end": [
+   16.9,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper west gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-two_storey_below_lip-upper-west-gutter-1",
+  "camera": [
+   12.876,
+   -10.966,
+   7.019
+  ],
+  "start": [
+   12.0,
+   -6.58
+  ],
+  "end": [
+   14.2,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/two_storey_below_lip (photo upper west gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-basic-south-gutter-4",
+  "camera": [
+   6.11,
+   4.21,
+   4.04
+  ],
+  "start": [
+   10.42,
+   2.7
+  ],
+  "end": [
+   10.42,
+   5.5
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/basic (photo south gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-basic-south-gutter-3",
+  "camera": [
+   5.951,
+   1.432,
+   4.014
+  ],
+  "start": [
+   10.42,
+   -0.25
+  ],
+  "end": [
+   10.42,
+   2.55
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/basic (photo south gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-basic-south-gutter-2",
+  "camera": [
+   5.982,
+   -1.309,
+   4.025
+  ],
+  "start": [
+   10.42,
+   -3.0
+  ],
+  "end": [
+   10.42,
+   -0.2
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/basic (photo south gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-basic-south-gutter-1",
+  "camera": [
+   5.959,
+   -4.149,
+   4.01
+  ],
+  "start": [
+   10.42,
+   -5.5
+  ],
+  "end": [
+   10.42,
+   -2.95
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/basic (photo south gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-basic-north-gutter-1",
+  "camera": [
+   24.055,
+   -4.263,
+   3.992
+  ],
+  "start": [
+   19.58,
+   -5.5
+  ],
+  "end": [
+   19.58,
+   -2.75
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/basic (photo north gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-basic-north-gutter-2",
+  "camera": [
+   24.088,
+   -1.447,
+   3.952
+  ],
+  "start": [
+   19.58,
+   -2.8
+  ],
+  "end": [
+   19.58,
+   0.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/basic (photo north gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-basic-north-gutter-3",
+  "camera": [
+   24.167,
+   1.361,
+   4.012
+  ],
+  "start": [
+   19.58,
+   0.0
+  ],
+  "end": [
+   19.58,
+   2.85
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/basic (photo north gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-202804-basic-north-gutter-4",
+  "camera": [
+   24.13,
+   4.182,
+   3.967
+  ],
+  "start": [
+   19.58,
+   2.8
+  ],
+  "end": [
+   19.58,
+   5.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-202804/basic (photo north gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-210533-basic_below_lip-south-gutter-4",
+  "camera": [
+   5.962,
+   4.099,
+   3.713
+  ],
+  "start": [
+   10.42,
+   2.5
+  ],
+  "end": [
+   10.42,
+   5.35
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-210533/basic_below_lip (photo south gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-210533-basic_below_lip-south-gutter-3",
+  "camera": [
+   5.855,
+   1.425,
+   3.926
+  ],
+  "start": [
+   10.42,
+   -0.1
+  ],
+  "end": [
+   10.42,
+   2.75
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-210533/basic_below_lip (photo south gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-210533-basic_below_lip-south-gutter-2",
+  "camera": [
+   5.875,
+   -1.353,
+   3.644
+  ],
+  "start": [
+   10.42,
+   -2.7
+  ],
+  "end": [
+   10.42,
+   0.1
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-210533/basic_below_lip (photo south gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-210533-basic_below_lip-south-gutter-1",
+  "camera": [
+   5.859,
+   -4.072,
+   4.123
+  ],
+  "start": [
+   10.42,
+   -5.5
+  ],
+  "end": [
+   10.42,
+   -2.85
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-210533/basic_below_lip (photo south gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-210533-basic_below_lip-north-gutter-1",
+  "camera": [
+   23.924,
+   -4.159,
+   4.046
+  ],
+  "start": [
+   19.58,
+   -5.5
+  ],
+  "end": [
+   19.58,
+   -2.85
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-210533/basic_below_lip (photo north gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-210533-basic_below_lip-north-gutter-2",
+  "camera": [
+   23.956,
+   -1.408,
+   3.682
+  ],
+  "start": [
+   19.58,
+   -2.75
+  ],
+  "end": [
+   19.58,
+   0.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-210533/basic_below_lip (photo north gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-210533-basic_below_lip-north-gutter-3",
+  "camera": [
+   24.026,
+   1.519,
+   3.894
+  ],
+  "start": [
+   19.58,
+   0.1
+  ],
+  "end": [
+   19.58,
+   2.85
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-210533/basic_below_lip (photo north gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-210533-basic_below_lip-north-gutter-4",
+  "camera": [
+   24.041,
+   4.264,
+   4.068
+  ],
+  "start": [
+   19.58,
+   2.85
+  ],
+  "end": [
+   19.58,
+   5.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-210533/basic_below_lip (photo north gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-basic_below_lip-south-gutter-4",
+  "camera": [
+   9.618,
+   4.095,
+   6.638
+  ],
+  "start": [
+   10.42,
+   2.6
+  ],
+  "end": [
+   10.42,
+   5.45
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/basic_below_lip (photo south gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-basic_below_lip-south-gutter-3",
+  "camera": [
+   9.547,
+   0.625,
+   6.054
+  ],
+  "start": [
+   10.42,
+   0.4
+  ],
+  "end": [
+   10.42,
+   2.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/basic_below_lip (photo south gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-basic_below_lip-south-gutter-2",
+  "camera": [
+   9.65,
+   -1.38,
+   6.044
+  ],
+  "start": [
+   10.42,
+   -2.8
+  ],
+  "end": [
+   10.42,
+   -0.1
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/basic_below_lip (photo south gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-basic_below_lip-south-gutter-1",
+  "camera": [
+   9.644,
+   -4.203,
+   5.957
+  ],
+  "start": [
+   10.42,
+   -5.5
+  ],
+  "end": [
+   10.42,
+   -3.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/basic_below_lip (photo south gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-basic_below_lip-north-gutter-1",
+  "camera": [
+   20.303,
+   -4.362,
+   6.056
+  ],
+  "start": [
+   19.58,
+   -5.5
+  ],
+  "end": [
+   19.58,
+   -2.9
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/basic_below_lip (photo north gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-basic_below_lip-north-gutter-2",
+  "camera": [
+   20.372,
+   -1.542,
+   6.2
+  ],
+  "start": [
+   19.58,
+   -2.9
+  ],
+  "end": [
+   19.58,
+   -0.1
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/basic_below_lip (photo north gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-basic_below_lip-north-gutter-3",
+  "camera": [
+   20.309,
+   1.271,
+   6.231
+  ],
+  "start": [
+   19.58,
+   -0.1
+  ],
+  "end": [
+   19.58,
+   2.7
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/basic_below_lip (photo north gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-basic_below_lip-north-gutter-4",
+  "camera": [
+   20.291,
+   4.113,
+   6.154
+  ],
+  "start": [
+   19.58,
+   2.75
+  ],
+  "end": [
+   19.58,
+   5.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/basic_below_lip (photo north gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-lower-south-gutter-1",
+  "camera": [
+   7.549,
+   6.817,
+   3.854
+  ],
+  "start": [
+   11.92,
+   5.7
+  ],
+  "end": [
+   11.92,
+   7.75
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo lower south gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-lower-south-gutter-2",
+  "camera": [
+   10.502,
+   9.651,
+   5.498
+  ],
+  "start": [
+   11.92,
+   7.8
+  ],
+  "end": [
+   11.92,
+   9.85
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.561,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo lower south gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-lower-south-gutter-3",
+  "camera": [
+   11.187,
+   10.966,
+   5.96
+  ],
+  "start": [
+   11.92,
+   9.95
+  ],
+  "end": [
+   11.92,
+   12.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo lower south gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-east-gutter--2-4",
+  "camera": [
+   12.555,
+   10.422,
+   6.726
+  ],
+  "start": [
+   12.0,
+   6.58
+  ],
+  "end": [
+   14.1,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper east gutter (2) segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-east-gutter--2-3",
+  "camera": [
+   15.245,
+   10.671,
+   6.811
+  ],
+  "start": [
+   14.35,
+   6.58
+  ],
+  "end": [
+   16.95,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper east gutter (2) segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-east-gutter--2-2",
+  "camera": [
+   17.986,
+   10.979,
+   6.754
+  ],
+  "start": [
+   17.05,
+   6.58
+  ],
+  "end": [
+   19.8,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper east gutter (2) segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-east-gutter--2-1",
+  "camera": [
+   21.754,
+   7.613,
+   8.392
+  ],
+  "start": [
+   20.5,
+   6.58
+  ],
+  "end": [
+   22.0,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.683,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper east gutter (2) segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-north-gutter-1",
+  "camera": [
+   22.821,
+   5.897,
+   8.919
+  ],
+  "start": [
+   22.08,
+   4.4
+  ],
+  "end": [
+   22.08,
+   6.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper north gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-north-gutter-2",
+  "camera": [
+   22.866,
+   2.984,
+   8.945
+  ],
+  "start": [
+   22.08,
+   1.55
+  ],
+  "end": [
+   22.08,
+   4.35
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper north gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-north-gutter-3",
+  "camera": [
+   22.87,
+   0.095,
+   8.949
+  ],
+  "start": [
+   22.08,
+   -1.35
+  ],
+  "end": [
+   22.08,
+   1.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper north gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-north-gutter-4",
+  "camera": [
+   22.918,
+   -2.735,
+   8.989
+  ],
+  "start": [
+   22.08,
+   -4.2
+  ],
+  "end": [
+   22.08,
+   -1.35
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper north gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-north-gutter-5",
+  "camera": [
+   22.888,
+   -5.557,
+   8.435
+  ],
+  "start": [
+   22.08,
+   -6.5
+  ],
+  "end": [
+   22.08,
+   -4.2
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper north gutter segment 5)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-west-gutter-4",
+  "camera": [
+   21.903,
+   -7.367,
+   8.436
+  ],
+  "start": [
+   20.4,
+   -6.58
+  ],
+  "end": [
+   22.0,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper west gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-west-gutter-3",
+  "camera": [
+   18.437,
+   -7.346,
+   8.894
+  ],
+  "start": [
+   17.05,
+   -6.58
+  ],
+  "end": [
+   19.7,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper west gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-west-gutter-2",
+  "camera": [
+   15.709,
+   -7.351,
+   8.944
+  ],
+  "start": [
+   14.3,
+   -6.58
+  ],
+  "end": [
+   17.0,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper west gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-west-gutter-1",
+  "camera": [
+   12.233,
+   -7.383,
+   8.446
+  ],
+  "start": [
+   12.2,
+   -6.58
+  ],
+  "end": [
+   13.7,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper west gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-south-gutter-5",
+  "camera": [
+   11.163,
+   -6.402,
+   8.328
+  ],
+  "start": [
+   11.92,
+   -6.45
+  ],
+  "end": [
+   11.92,
+   -5.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper south gutter segment 5)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-south-gutter-4",
+  "camera": [
+   10.582,
+   -3.056,
+   8.339
+  ],
+  "start": [
+   11.92,
+   -4.5
+  ],
+  "end": [
+   11.92,
+   -1.95
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.561,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper south gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-south-gutter-3",
+  "camera": [
+   10.935,
+   -0.362,
+   8.349
+  ],
+  "start": [
+   11.92,
+   -1.75
+  ],
+  "end": [
+   11.92,
+   0.85
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.707,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper south gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-south-gutter-2",
+  "camera": [
+   10.52,
+   2.233,
+   8.427
+  ],
+  "start": [
+   11.92,
+   1.05
+  ],
+  "end": [
+   11.92,
+   3.65
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.561,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper south gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-south-gutter-1",
+  "camera": [
+   10.89,
+   5.663,
+   8.332
+  ],
+  "start": [
+   11.92,
+   3.9
+  ],
+  "end": [
+   11.92,
+   6.15
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.683,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper south gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-lower-south-gutter--2-2",
+  "camera": [
+   9.031,
+   0.217,
+   5.819
+  ],
+  "start": [
+   9.72,
+   0.2
+  ],
+  "end": [
+   9.72,
+   1.65
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.556,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo lower south gutter (2) segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-lower-south-gutter--2-1",
+  "camera": [
+   8.979,
+   -1.134,
+   5.833
+  ],
+  "start": [
+   9.72,
+   -2.0
+  ],
+  "end": [
+   9.72,
+   -0.2
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.556,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo lower south gutter (2) segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-east-gutter-2",
+  "camera": [
+   19.903,
+   6.321,
+   9.264
+  ],
+  "start": [
+   18.7,
+   6.58
+  ],
+  "end": [
+   19.2,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 1.0,
+  "view": "above",
+  "judged": "unclear",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper east gutter segment 2)",
+  "note": "Photo from above with the camera inside the lip line: all of the bottom shows. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-upper-east-gutter-1",
+  "camera": [
+   17.583,
+   10.737,
+   7.178
+  ],
+  "start": [
+   15.3,
+   6.58
+  ],
+  "end": [
+   17.6,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo upper east gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-lower-north-gutter-3",
+  "camera": [
+   20.849,
+   11.027,
+   5.465
+  ],
+  "start": [
+   20.08,
+   10.05
+  ],
+  "end": [
+   20.08,
+   12.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo lower north gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-lower-north-gutter-2",
+  "camera": [
+   20.891,
+   9.735,
+   5.475
+  ],
+  "start": [
+   20.08,
+   8.2
+  ],
+  "end": [
+   20.08,
+   9.9
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo lower north gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261204-233716-two_storey_below_lip-lower-north-gutter-1",
+  "camera": [
+   24.553,
+   7.85,
+   3.843
+  ],
+  "start": [
+   20.08,
+   6.0
+  ],
+  "end": [
+   20.08,
+   7.8
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261204-233716/two_storey_below_lip (photo lower north gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom. A viewpoint shifted along the eave, the view askew (episode 2026-12-05-a-gutter-seen-askew).",
+  "split": "dev",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-basic_below_lip-south-gutter-4",
+  "camera": [
+   9.718,
+   4.145,
+   6.555
+  ],
+  "start": [
+   10.42,
+   2.7
+  ],
+  "end": [
+   10.42,
+   5.5
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/basic_below_lip (photo south gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-basic_below_lip-south-gutter-3",
+  "camera": [
+   9.628,
+   1.407,
+   6.594
+  ],
+  "start": [
+   10.42,
+   -0.05
+  ],
+  "end": [
+   10.42,
+   2.7
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/basic_below_lip (photo south gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-basic_below_lip-south-gutter-2",
+  "camera": [
+   9.655,
+   -1.428,
+   6.14
+  ],
+  "start": [
+   10.42,
+   -2.9
+  ],
+  "end": [
+   10.42,
+   -0.1
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/basic_below_lip (photo south gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-basic_below_lip-south-gutter-1",
+  "camera": [
+   9.634,
+   -4.26,
+   6.134
+  ],
+  "start": [
+   10.42,
+   -5.5
+  ],
+  "end": [
+   10.42,
+   -2.95
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/basic_below_lip (photo south gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-basic_below_lip-north-gutter-1",
+  "camera": [
+   20.306,
+   -4.382,
+   6.083
+  ],
+  "start": [
+   19.58,
+   -5.5
+  ],
+  "end": [
+   19.58,
+   -2.9
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/basic_below_lip (photo north gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-basic_below_lip-north-gutter-2",
+  "camera": [
+   20.37,
+   -1.581,
+   6.089
+  ],
+  "start": [
+   19.58,
+   -2.9
+  ],
+  "end": [
+   19.58,
+   -0.2
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/basic_below_lip (photo north gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-basic_below_lip-north-gutter-3",
+  "camera": [
+   20.372,
+   1.246,
+   6.114
+  ],
+  "start": [
+   19.58,
+   -0.1
+  ],
+  "end": [
+   19.58,
+   2.65
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/basic_below_lip (photo north gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-basic_below_lip-north-gutter-4",
+  "camera": [
+   20.324,
+   4.071,
+   6.167
+  ],
+  "start": [
+   19.58,
+   2.75
+  ],
+  "end": [
+   19.58,
+   5.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.801,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/basic_below_lip (photo north gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-lower-south-gutter-1",
+  "camera": [
+   7.543,
+   6.949,
+   3.871
+  ],
+  "start": [
+   11.92,
+   5.8
+  ],
+  "end": [
+   11.92,
+   7.9
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo lower south gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-lower-south-gutter-2",
+  "camera": [
+   7.542,
+   8.979,
+   3.892
+  ],
+  "start": [
+   11.92,
+   7.9
+  ],
+  "end": [
+   11.92,
+   9.95
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo lower south gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-lower-south-gutter-3",
+  "camera": [
+   11.204,
+   11.199,
+   5.923
+  ],
+  "start": [
+   11.92,
+   10.1
+  ],
+  "end": [
+   11.92,
+   12.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo lower south gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-south-gutter-1",
+  "camera": [
+   10.479,
+   5.452,
+   8.471
+  ],
+  "start": [
+   11.92,
+   3.95
+  ],
+  "end": [
+   11.92,
+   6.5
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.561,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper south gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-south-gutter-2",
+  "camera": [
+   10.491,
+   2.726,
+   8.478
+  ],
+  "start": [
+   11.92,
+   1.3
+  ],
+  "end": [
+   11.92,
+   4.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.561,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper south gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-south-gutter-3",
+  "camera": [
+   10.895,
+   -0.087,
+   8.442
+  ],
+  "start": [
+   11.92,
+   -1.5
+  ],
+  "end": [
+   11.92,
+   1.2
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.683,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper south gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-south-gutter-4",
+  "camera": [
+   10.934,
+   -2.736,
+   8.459
+  ],
+  "start": [
+   11.92,
+   -4.15
+  ],
+  "end": [
+   11.92,
+   -1.45
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.707,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper south gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-south-gutter-5",
+  "camera": [
+   11.229,
+   -5.525,
+   8.973
+  ],
+  "start": [
+   11.92,
+   -6.5
+  ],
+  "end": [
+   11.92,
+   -4.2
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.854,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper south gutter segment 5)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-west-gutter-1",
+  "camera": [
+   12.855,
+   -7.182,
+   8.945
+  ],
+  "start": [
+   12.0,
+   -6.58
+  ],
+  "end": [
+   14.35,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.878,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper west gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-west-gutter-2",
+  "camera": [
+   15.655,
+   -7.27,
+   8.945
+  ],
+  "start": [
+   14.35,
+   -6.58
+  ],
+  "end": [
+   17.05,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.854,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper west gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-west-gutter-3",
+  "camera": [
+   18.334,
+   -7.256,
+   8.926
+  ],
+  "start": [
+   17.1,
+   -6.58
+  ],
+  "end": [
+   19.8,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.854,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper west gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-west-gutter-4",
+  "camera": [
+   21.12,
+   -7.269,
+   8.883
+  ],
+  "start": [
+   19.85,
+   -6.58
+  ],
+  "end": [
+   22.0,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper west gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-north-gutter-1",
+  "camera": [
+   22.906,
+   -5.587,
+   8.946
+  ],
+  "start": [
+   22.08,
+   -6.5
+  ],
+  "end": [
+   22.08,
+   -4.1
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper north gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-north-gutter-2",
+  "camera": [
+   22.962,
+   -2.72,
+   8.942
+  ],
+  "start": [
+   22.08,
+   -4.05
+  ],
+  "end": [
+   22.08,
+   -1.25
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper north gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-north-gutter-3",
+  "camera": [
+   22.901,
+   0.14,
+   8.91
+  ],
+  "start": [
+   22.08,
+   -1.2
+  ],
+  "end": [
+   22.08,
+   1.55
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper north gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-north-gutter-4",
+  "camera": [
+   22.879,
+   2.973,
+   8.879
+  ],
+  "start": [
+   22.08,
+   1.65
+  ],
+  "end": [
+   22.08,
+   4.4
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper north gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-north-gutter-5",
+  "camera": [
+   22.94,
+   5.805,
+   8.896
+  ],
+  "start": [
+   22.08,
+   4.5
+  ],
+  "end": [
+   22.08,
+   6.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper north gutter segment 5)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-east-gutter-2",
+  "camera": [
+   21.84,
+   7.568,
+   8.399
+  ],
+  "start": [
+   21.05,
+   6.58
+  ],
+  "end": [
+   22.0,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.707,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper east gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-upper-east-gutter-1",
+  "camera": [
+   19.82,
+   11.077,
+   6.849
+  ],
+  "start": [
+   19.55,
+   6.58
+  ],
+  "end": [
+   21.1,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo upper east gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-lower-north-gutter-3",
+  "camera": [
+   20.813,
+   11.132,
+   5.327
+  ],
+  "start": [
+   20.08,
+   10.15
+  ],
+  "end": [
+   20.08,
+   12.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo lower north gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-lower-north-gutter-2",
+  "camera": [
+   24.51,
+   9.059,
+   3.876
+  ],
+  "start": [
+   20.08,
+   8.05
+  ],
+  "end": [
+   20.08,
+   10.1
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo lower north gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-lower-north-gutter-1",
+  "camera": [
+   24.64,
+   8.056,
+   3.883
+  ],
+  "start": [
+   20.08,
+   6.05
+  ],
+  "end": [
+   20.08,
+   8.1
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo lower north gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-lower-south-gutter--2-2",
+  "camera": [
+   9.053,
+   1.025,
+   5.29
+  ],
+  "start": [
+   9.72,
+   0.1
+  ],
+  "end": [
+   9.72,
+   2.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.556,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo lower south gutter (2) segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-two_storey_below_lip-lower-south-gutter--2-1",
+  "camera": [
+   9.052,
+   -0.979,
+   5.324
+  ],
+  "start": [
+   9.72,
+   -2.0
+  ],
+  "end": [
+   9.72,
+   -0.05
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.556,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": true,
+  "source": "log/eval_m2/20261205-025820/two_storey_below_lip (photo lower south gutter (2) segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-lower-south-gutter--2-1",
+  "camera": [
+   5.151,
+   -1.07,
+   3.775
+  ],
+  "start": [
+   9.72,
+   -2.0
+  ],
+  "end": [
+   9.72,
+   -0.4
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.556,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo lower south gutter (2) segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-lower-south-gutter--2-2",
+  "camera": [
+   9.027,
+   0.866,
+   5.868
+  ],
+  "start": [
+   9.72,
+   -0.3
+  ],
+  "end": [
+   9.72,
+   1.9
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.556,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.854,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo lower south gutter (2) segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-south-gutter-5",
+  "camera": [
+   7.298,
+   -0.857,
+   6.758
+  ],
+  "start": [
+   11.92,
+   -6.5
+  ],
+  "end": [
+   11.92,
+   -4.95
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper south gutter segment 5)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-south-gutter-4",
+  "camera": [
+   5.237,
+   -2.618,
+   6.847
+  ],
+  "start": [
+   11.92,
+   -4.65
+  ],
+  "end": [
+   11.92,
+   -1.6
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper south gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-south-gutter-3",
+  "camera": [
+   7.44,
+   0.176,
+   6.829
+  ],
+  "start": [
+   11.92,
+   -1.65
+  ],
+  "end": [
+   11.92,
+   1.35
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper south gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-south-gutter-2",
+  "camera": [
+   10.574,
+   2.994,
+   8.4
+  ],
+  "start": [
+   11.92,
+   1.3
+  ],
+  "end": [
+   11.92,
+   4.2
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.585,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper south gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-south-gutter-1",
+  "camera": [
+   10.67,
+   5.798,
+   8.415
+  ],
+  "start": [
+   11.92,
+   4.35
+  ],
+  "end": [
+   11.92,
+   6.5
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.61,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper south gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-lower-south-gutter-3",
+  "camera": [
+   7.497,
+   6.891,
+   3.952
+  ],
+  "start": [
+   11.92,
+   5.85
+  ],
+  "end": [
+   11.92,
+   7.9
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo lower south gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-lower-south-gutter-2",
+  "camera": [
+   7.454,
+   8.953,
+   4.03
+  ],
+  "start": [
+   11.92,
+   7.9
+  ],
+  "end": [
+   11.92,
+   9.95
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo lower south gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-lower-south-gutter-1",
+  "camera": [
+   11.306,
+   11.142,
+   5.558
+  ],
+  "start": [
+   11.92,
+   10.0
+  ],
+  "end": [
+   11.92,
+   12.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.854,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo lower south gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-east-gutter-1",
+  "camera": [
+   13.187,
+   11.213,
+   6.854
+  ],
+  "start": [
+   12.0,
+   6.58
+  ],
+  "end": [
+   14.45,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper east gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-east-gutter-2",
+  "camera": [
+   15.806,
+   11.132,
+   6.793
+  ],
+  "start": [
+   14.3,
+   6.58
+  ],
+  "end": [
+   17.0,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper east gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-east-gutter-3",
+  "camera": [
+   18.368,
+   7.256,
+   8.846
+  ],
+  "start": [
+   17.05,
+   6.58
+  ],
+  "end": [
+   19.6,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.854,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper east gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-east-gutter-4",
+  "camera": [
+   20.925,
+   7.258,
+   8.904
+  ],
+  "start": [
+   19.7,
+   6.58
+  ],
+  "end": [
+   22.0,
+   6.58
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.854,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper east gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-north-gutter-5",
+  "camera": [
+   22.645,
+   5.542,
+   8.926
+  ],
+  "start": [
+   22.08,
+   4.05
+  ],
+  "end": [
+   22.08,
+   6.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.878,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper north gutter segment 5)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-north-gutter-4",
+  "camera": [
+   22.749,
+   2.783,
+   8.907
+  ],
+  "start": [
+   22.08,
+   1.35
+  ],
+  "end": [
+   22.08,
+   4.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.854,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper north gutter segment 4)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-north-gutter-3",
+  "camera": [
+   22.769,
+   -0.054,
+   8.822
+  ],
+  "start": [
+   22.08,
+   -1.4
+  ],
+  "end": [
+   22.08,
+   1.25
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper north gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-north-gutter-2",
+  "camera": [
+   22.894,
+   -2.755,
+   8.908
+  ],
+  "start": [
+   22.08,
+   -4.2
+  ],
+  "end": [
+   22.08,
+   -1.5
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.805,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper north gutter segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-north-gutter-1",
+  "camera": [
+   22.94,
+   -5.539,
+   8.919
+  ],
+  "start": [
+   22.08,
+   -6.5
+  ],
+  "end": [
+   22.08,
+   -4.25
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.78,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper north gutter segment 1)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-west-gutter--2-2",
+  "camera": [
+   21.814,
+   -7.203,
+   8.443
+  ],
+  "start": [
+   20.8,
+   -6.58
+  ],
+  "end": [
+   22.0,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.829,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper west gutter (2) segment 2)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-upper-west-gutter--2-1",
+  "camera": [
+   25.762,
+   -11.005,
+   6.847
+  ],
+  "start": [
+   19.1,
+   -6.58
+  ],
+  "end": [
+   20.9,
+   -6.58
+  ],
+  "outward": [
+   -0.0,
+   -1.0
+  ],
+  "lip_top": 5.624,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo upper west gutter (2) segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-lower-north-gutter-1",
+  "camera": [
+   24.522,
+   7.873,
+   3.83
+  ],
+  "start": [
+   20.08,
+   6.0
+  ],
+  "end": [
+   20.08,
+   8.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo lower north gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-lower-north-gutter-2",
+  "camera": [
+   24.58,
+   8.813,
+   3.866
+  ],
+  "start": [
+   20.08,
+   7.9
+  ],
+  "end": [
+   20.08,
+   10.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo lower north gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-tree_corner-lower-north-gutter-3",
+  "camera": [
+   20.877,
+   11.063,
+   5.386
+  ],
+  "start": [
+   20.08,
+   9.95
+  ],
+  "end": [
+   20.08,
+   12.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 2.657,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.756,
+  "view": "above",
+  "judged": "no",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/tree_corner (photo lower north gutter segment 3)",
+  "note": "Photo from above with the gimbal camera, from outside the lip.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-south-gutter-3",
+  "camera": [
+   6.016,
+   -1.855,
+   6.545
+  ],
+  "start": [
+   10.42,
+   -3.3
+  ],
+  "end": [
+   10.42,
+   -1.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo south gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-south-gutter-2",
+  "camera": [
+   5.845,
+   -4.527,
+   6.625
+  ],
+  "start": [
+   10.42,
+   -6.1
+  ],
+  "end": [
+   10.42,
+   -3.3
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo south gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-south-gutter-1",
+  "camera": [
+   5.932,
+   -7.278,
+   6.594
+  ],
+  "start": [
+   10.42,
+   -7.9
+  ],
+  "end": [
+   10.42,
+   -6.0
+  ],
+  "outward": [
+   -1.0,
+   0.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo south gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-east-gutter-1",
+  "camera": [
+   11.231,
+   3.492,
+   6.615
+  ],
+  "start": [
+   10.5,
+   -0.92
+  ],
+  "end": [
+   12.4,
+   -0.92
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo east gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-east-gutter-2",
+  "camera": [
+   13.54,
+   3.64,
+   6.636
+  ],
+  "start": [
+   12.25,
+   -0.92
+  ],
+  "end": [
+   14.7,
+   -0.92
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo east gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-east-gutter-3",
+  "camera": [
+   15.959,
+   3.588,
+   6.635
+  ],
+  "start": [
+   14.7,
+   -0.92
+  ],
+  "end": [
+   17.15,
+   -0.92
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo east gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-east-gutter-4",
+  "camera": [
+   18.374,
+   3.636,
+   6.663
+  ],
+  "start": [
+   17.1,
+   -0.92
+  ],
+  "end": [
+   19.55,
+   -0.92
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo east gutter segment 4)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-east-gutter-5",
+  "camera": [
+   20.706,
+   3.606,
+   6.653
+  ],
+  "start": [
+   19.5,
+   -0.92
+  ],
+  "end": [
+   21.5,
+   -0.92
+  ],
+  "outward": [
+   0.0,
+   1.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo east gutter segment 5)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-north-gutter-3",
+  "camera": [
+   25.993,
+   -1.822,
+   6.616
+  ],
+  "start": [
+   21.58,
+   -3.2
+  ],
+  "end": [
+   21.58,
+   -1.0
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "partly",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo north gutter segment 3)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-north-gutter-2",
+  "camera": [
+   26.047,
+   -4.583,
+   6.572
+  ],
+  "start": [
+   21.58,
+   -6.05
+  ],
+  "end": [
+   21.58,
+   -3.3
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo north gutter segment 2)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ },
+ {
+  "id": "20261205-025820-row_end-north-gutter-1",
+  "camera": [
+   26.049,
+   -7.399,
+   6.559
+  ],
+  "start": [
+   21.58,
+   -7.9
+  ],
+  "end": [
+   21.58,
+   -6.05
+  ],
+  "outward": [
+   1.0,
+   0.0
+  ],
+  "lip_top": 5.401,
+  "depth": 0.13,
+  "width": 0.14,
+  "truth": 0.0,
+  "view": "level",
+  "judged": "yes",
+  "debris_below_lip": false,
+  "source": "log/eval_m2/20261205-025820/row_end (photo north gutter segment 1)",
+  "note": "Level photo from the fixed forward camera: the lip hides the bottom.",
+  "split": "heldout",
+  "added_in": "1.0",
+  "inline": true
+ }
+]

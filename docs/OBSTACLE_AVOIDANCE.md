@@ -379,7 +379,8 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   cells swept between sample points are not missed either.
 - **Viewpoint ladder**: like a person, if one way does not work, try the next (revised
   2026-12-04: level 0 is new, the others moved down one):
-  0. **From above** (to be implemented, [PLAN.md](PLAN.md) M4 order step 4): the gimbal
+  0. **From above** (implemented 2026-12-05, `pathplan.above_viewpoint`, [PLAN.md](PLAN.md)
+     M4): the gimbal
      camera looks down into the gutter from above and just outside the eave. Over the
      simulated lip (0.13 m above a bottom 0.16 m wide) the bottom shows from about 40°
      above for the strip along the house, about 58° for half of it, and nearly straight
@@ -2173,9 +2174,12 @@ gimbal, class B):
    shows from 20–40° (`log/eval_m2/20261204-202804`, `20261204-210533`).
 5. The gimbal photo camera and the down-looking depth camera in Gazebo (class A+D, as
    planned for the real drone). Done 2026-12-04 ([PLAN.md](PLAN.md) M4): both checked
-   against the scene's truth from the true pose; the mission does not use them yet.
+   against the scene's truth from the true pose; the gimbal photographs the gutters from
+   step 6a on.
 6. The viewpoint ladder from above (L1, level 0), and surveying from above the roof, on a
-   generic scene with close neighbours on both long sides and woods behind.
+   generic scene with close neighbours on both long sides and woods behind. Split on
+   2026-12-05: 6a, photos from above, done ([PLAN.md](PLAN.md) M4); 6b, surveying from above
+   the roof on that scene, next.
 7. The site prior's interface; in simulation, priors made from the scene with errors
    (offset, trees grown, a structure missing, snow).
 8. Reading the open lidar point clouds; a private scene of the owner's house, never
