@@ -41,8 +41,8 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 
 from .depth_record import DepthRecord, FLIGHT, SCAN
-from .geometry import (depth_rays, depth_to_points, FLIGHT_STRIDE, Intrinsics,
-                       new_viewpoint)
+from .geometry import (CAMERA_OFFSET_FRD, depth_rays, depth_to_points, FLIGHT_STRIDE,
+                       Intrinsics, Mount, new_viewpoint)
 
 Pose = Tuple[float, ...]   # north, east, height, heading[, roll, pitch]
 # A frame's stamp (us) and its clock -> the pose then, or why it cannot be told
@@ -95,14 +95,24 @@ class DepthCamera:
 
     def __init__(self, node: Node, pose_at: PoseAt, clock: str,
                  image_topic: str = '/depth/image',
-                 info_topic: str = '/depth/camera_info', record: bool = False) -> None:
+                 info_topic: str = '/depth/camera_info', record: bool = False,
+                 offset_frd: Tuple[float, float, float] = CAMERA_OFFSET_FRD,
+                 mount: Mount = None) -> None:
         """
         Subscribe to the depth topics; clock is the one the images are stamped with.
 
         pose_history.PX4_CLOCK for Gazebo's images, COMPANION_CLOCK for a real
         camera's driver. 图像打时间戳用的时钟：Gazebo 用 PX4_CLOCK，真实相机驱动用
         COMPANION_CLOCK。record: keep the depth behind every frame (self.record).
+        offset_frd, mount: where the camera sits and which way it looks (geometry;
+        the forward camera by default, DOWN_OFFSET_FRD and DOWN_MOUNT for class A+D's
+        down-looking one). The record replays the forward camera only.
+        相机安装位置和朝向；默认是前视相机。记录只用于回放前视相机。
         """
+        if record and mount is not None:
+            raise ValueError('only the forward camera can be recorded for replay')
+        self._offset = offset_frd
+        self._mount = mount
         self._k: Optional[Intrinsics] = None
         self._pending: Optional[tuple] = None
         self._log = node.get_logger()
@@ -216,8 +226,10 @@ class DepthCamera:
         self._pending = None
         try:
             depth = image_to_depth(msg)
-            pts = depth_to_points(depth, self._k, pose, stride=SCAN_STRIDE)
-            cam, ends, hit = depth_rays(depth, self._k, pose, stride=SCAN_STRIDE)
+            pts = depth_to_points(depth, self._k, pose, self._offset, stride=SCAN_STRIDE,
+                                  mount=self._mount)
+            cam, ends, hit = depth_rays(depth, self._k, pose, self._offset, stride=SCAN_STRIDE,
+                                        mount=self._mount)
         except ValueError:
             done(False)
             return
@@ -247,7 +259,8 @@ class DepthCamera:
         except ValueError:
             self.dropped['unreadable'] += 1
             return
-        cam, ends, hit = depth_rays(depth, self._k, pose, stride=FLIGHT_STRIDE)
+        cam, ends, hit = depth_rays(depth, self._k, pose, self._offset, stride=FLIGHT_STRIDE,
+                                    mount=self._mount)
         number = self._keep(FLIGHT, '', depth, FLIGHT_STRIDE, pose, True)
         self._to_map(cam, ends.astype(np.float32), hit, True, number)
         self.flight_poses.append((stamp * 1e-6, *(float(v) for v in pose)))

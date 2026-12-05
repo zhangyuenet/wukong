@@ -130,6 +130,7 @@ with environment variables):
 | PX4 flight logs | `PX4-Autopilot/build/px4_sitl_default/rootfs/log/` | newest 3, at most 1 GB in total |
 | Evaluation results | `log/eval_m2/<time>/` | newest 3, plus those with a `KEEP` file |
 | Mission results | `log/missions/<time>/` | newest 5, plus those with a `KEEP` file, plus directories named by hand |
+| Sensor checks | `log/sensor_check/<time>/` | newest 3, plus those with a `KEEP` file |
 | colcon logs | `log/build_*`, `log/test_*` | newest 2 of each kind |
 | ROS 2 node logs | `~/.ros/log/` | 7 days |
 

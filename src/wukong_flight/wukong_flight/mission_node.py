@@ -32,7 +32,9 @@ ScanCallback = Callable[[str, Pose, Callable[[bool], None]], None]
 # (label, pose) -> (skills or None, new limits or None, note). Runs in a worker
 # thread, so it may take seconds (perception); the vehicle holds position meanwhile.
 DecideCallback = Callable[[str, Pose], Tuple[Optional[list], Optional[Limits], str]]
-# (label, path, pose when the photo was requested)
+# (label, path, pose when the photo was requested). A gimbal photo's pose has the
+# gimbal's measured pitch and roll appended (radians; geometry.gimbal_view).
+# 云台照片的位姿后面追加云台实测的俯仰和横滚。
 PhotoCallback = Callable[[str, str, Pose], None]
 
 
@@ -59,6 +61,7 @@ class MissionNode(Node):
         self.on_decide = on_decide
         self._decide_thread: Optional[threading.Thread] = None
         self.camera = None
+        self.gimbal_camera = None      # subscribed when the gimbal is first turned
         # A Decide skill may add photos later, so have the camera ready.
         if any(isinstance(s, (TakePhoto, Decide)) for s in plan):
             from .camera import Camera   # Pillow only needed when taking photos
@@ -87,8 +90,10 @@ class MissionNode(Node):
         for command in out.commands:
             self.get_logger().info(f'command: {command.value}')
             self.link.send_command(command)
+        if out.gimbal is not None:
+            self._point_gimbal(out.gimbal)
         if out.photo is not None:
-            self._take_photo(out.photo, state)
+            self._take_photo(out.photo, state, out.photo_gimbal)
         if out.scan is not None:
             self._scan(out.scan, state)
         if out.decide is not None:
@@ -146,9 +151,34 @@ class MissionNode(Node):
         self._decide_thread = threading.Thread(target=work, name='decide', daemon=True)
         self._decide_thread.start()
 
-    def _take_photo(self, label: str, state) -> None:
+    def _gimbal_camera(self):
+        """
+        Return the gimbal camera, subscribing to it at the first use.
+
+        Not before: 1920 x 1080 frames cost to receive. When the gimbal has to
+        turn first, frames arrive by the time it is there; when it is there
+        already, the photo waits for the first frame. 首次使用时才订阅，不提前订阅，
+        因为接收大图有开销。云台需要转动时，到位前画面已经到达；已经到位时，照片等第一帧。
+        """
+        if self.gimbal_camera is None:
+            from .camera import Camera
+            self.gimbal_camera = Camera(self, '/gimbal/image_raw')
+        return self.gimbal_camera
+
+    def _point_gimbal(self, pitch_deg: float) -> None:
+        self._gimbal_camera()
+        self.get_logger().info(f'gimbal to {pitch_deg:.0f} deg')
+        self.link.point_gimbal(pitch_deg)
+
+    def _take_photo(self, label: str, state, gimbal: bool = False) -> None:
         pose = self._pose(state)
-        if self.camera is None:
+        camera = self.camera
+        if gimbal:
+            # Also when the gimbal was there already and never had to turn (Codex,
+            # PR 17). 云台本来就在该角度、无需转动时也要有相机。
+            pose = (*pose, state.gimbal_pitch, state.gimbal_roll)
+            camera = self._gimbal_camera()
+        if camera is None:
             self.mission.photo_done(False)
             return
         n = len(self.mission.photos) + 1
@@ -163,7 +193,7 @@ class MissionNode(Node):
                 self.get_logger().error(f'photo "{label}" failed: {info}')
             self.mission.photo_done(ok)
 
-        self.camera.capture(path, done)
+        camera.capture(path, done)
 
 
 def spin_mission(node: MissionNode) -> bool:

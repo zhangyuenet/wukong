@@ -135,6 +135,51 @@ def test_project_is_the_inverse_of_depth_to_points():
     assert uvd[:, 2] == pytest.approx(8.0, abs=1e-6)
 
 
+def test_the_down_camera_sees_the_ground_below_with_the_nose_to_the_right():
+    # Heading east, 6 m up over flat ground: every point is on the ground, under
+    # the camera; the image's right lies east (the nose), its bottom south (the
+    # body's right). 朝东、离地 6 米：所有点都在相机正下方的地面上；图像右侧朝东，下方朝南。
+    from wukong_perception.geometry import DOWN_MOUNT, DOWN_OFFSET_FRD, project
+    pose = (10.0, 20.0, 6.0, math.pi / 2)
+    cam_h = 6.0 - DOWN_OFFSET_FRD[2]
+
+    def ground(rows=slice(None), cols=slice(None)):
+        depth = np.full((480, 640), np.nan, np.float32)
+        depth[rows, cols] = cam_h
+        return depth_to_points(depth, K, pose, offset_frd=DOWN_OFFSET_FRD, stride=40,
+                               mount=DOWN_MOUNT)
+
+    pts = ground()
+    assert np.abs(pts[:, 2]).max() < 1e-5
+    from wukong_perception.geometry import depth_rays
+    cam, ends, hit = depth_rays(np.full((480, 640), cam_h, np.float32), K, pose,
+                                DOWN_OFFSET_FRD, stride=40, mount=DOWN_MOUNT)
+    assert hit.all() and np.allclose(ends, pts, atol=1e-5)
+    assert cam[2] == pytest.approx(cam_h)
+    assert ground(cols=slice(560, None))[:, 1].mean() > pts[:, 1].mean() + 2.0    # east
+    assert ground(rows=slice(440, None))[:, 0].mean() < pts[:, 0].mean() - 2.0    # south
+    uvd = project(pts, K, pose, offset_frd=DOWN_OFFSET_FRD, mount=DOWN_MOUNT)
+    v, u = np.mgrid[0:480:40, 0:640:40]
+    assert uvd[:, 0] == pytest.approx(u.ravel(), abs=1e-4)
+    assert uvd[:, 1] == pytest.approx(v.ravel(), abs=1e-4)
+
+
+def test_the_gimbal_camera_looks_down_at_its_pitch_whatever_the_body_does():
+    from wukong_perception.geometry import gimbal_view, project, RGB_GIMBAL
+    # Hovering at 6 m, heading north, gimbal 60 deg down: the image's centre
+    # falls on the ground about 6 / tan(60 deg) = 3.5 m ahead.
+    # 离地 6 米、朝北、云台向下 60 度：画面中心落在前方约 3.5 米处的地面。
+    pose, off, mount = gimbal_view((0.0, 0.0, 6.0, 0.0, 0.05, -0.08), math.radians(-60))
+    assert pose[4:] == (0.0, 0.0)
+    cam_h = 6.0 - off[2]
+    ahead = off[0] + cam_h / math.tan(math.radians(60))
+    u, v, d = project(np.array([[ahead, 0.0, 0.0]]), RGB_GIMBAL, pose, off, mount)[0]
+    assert (u, v) == (pytest.approx(960, abs=1e-6), pytest.approx(540, abs=1e-6))
+    assert d == pytest.approx(cam_h / math.sin(math.radians(60)))
+    # The lens hangs below the body and ahead of the pivot. 镜头在机体下方、俯仰轴前方。
+    assert off[0] > 0.041 and 0.098 - 0.033 < -off[2] < 0.098
+
+
 def test_rgb_intrinsics():
     from wukong_perception.geometry import RGB_X500_DEPTH
     assert RGB_X500_DEPTH.cx == 960 and RGB_X500_DEPTH.cy == 540

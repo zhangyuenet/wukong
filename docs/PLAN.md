@@ -505,6 +505,25 @@ decisions are the owner's):
   shows from 20–40°. The 25 clean sections were right only because they were clean. The
   judgement is left as it is until the photos from above (step 4); a level view will then
   report a section as partly inspected, never as clean.
+- **The gimbal and the down-looking camera** (2026-12-04, step 3): `x500_wukong`
+  (`sim/vehicle.py`, `SIM_MODEL=gz_x500_wukong`) carries `x500_depth`'s forward OAK-D, its
+  stereo depth again pointing straight down behind the body, and a photo camera on PX4's
+  three-axis gimbal, set like today's photo camera (1920 x 1080, 69°). They are taken from
+  PX4's own models when the simulation starts, so nothing of PX4's is copied here. PX4 drives
+  the gimbal through its gimbal manager; `TakePhoto(gimbal_pitch=...)` waits until PX4
+  measures it there, and the photo's pose carries the measured pitch
+  (`geometry.gimbal_view`). A check flown on a route computed from the scene's truth
+  (`ros2 run wukong_mission sensor_check`, `log/sensor_check/20261204-214746` and
+  `-215536`, kept), 1 m out from debris below the lip and 3 m above it:
+  - at 72° down the photo shows the debris, and Claude judged the gutter to need cleaning,
+    with high confidence;
+  - from the true pose the down camera's points lie 0.5 cm from the true surfaces (median;
+    1.0 cm at the 90th percentile), and the gutter's true line falls on the gutter in the
+    photo.
+
+  The mission does not use the new sensors yet; on the new vehicle basic and two_storey
+  still score 8/8 and 26/26 (`log/eval_m2/20261204-221503`, `-215759`, kept). Gazebo renders
+  the down camera at about 3 frames a second in the VM, not the 10 asked for.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

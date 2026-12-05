@@ -65,6 +65,11 @@ class VehicleState:
     preflight_ok: bool = False
     roll: float = 0.0            # radians, body FRD
     pitch: float = 0.0           # radians, nose up positive
+    # The gimbal camera's attitude as the gimbal measures it, radians, level
+    # being 0 and down negative; NaN without a gimbal or a recent report.
+    # 云台相机实测的俯仰和横滚（弧度，水平为 0，向下为负）；没有云台或没有新近报告时为 NaN。
+    gimbal_pitch: float = math.nan
+    gimbal_roll: float = math.nan
     # PX4's resets of its position estimate that could not be followed (their
     # shift was not seen), so far: after one in flight, positions no longer
     # line up with the plan and the map made before. 至今无法跟随的位置估计重置次数
@@ -86,6 +91,8 @@ class Output:
     commands: List[Command] = field(default_factory=list)
     events: List[str] = field(default_factory=list)   # human-readable log lines
     photo: Optional[str] = None           # take a photo now, with this label
+    photo_gimbal: bool = False            # ... with the gimbal camera, not the forward one
+    gimbal: Optional[float] = None        # turn the gimbal camera to this pitch, degrees
     scan: Optional[str] = None            # capture a depth frame now, with this label
     decide: Optional[str] = None          # ask the mission layer for the next skills
 
@@ -110,6 +117,13 @@ class MissionConfig:
     photo_settle_speed: float = 0.15       # m/s
     photo_settle_time: float = 0.5         # s, continuously that still
     photo_timeout: float = 5.0             # s, give up on one photo or scan after this
+    # A gimbal photo waits for the gimbal to be measured within this of the
+    # pitch asked for, asking again every gimbal_retry, and gives up after
+    # gimbal_timeout at the viewpoint. 云台照片等云台实测角度到位；每隔 gimbal_retry
+    # 重发一次指令，在视点等待超过 gimbal_timeout 就放弃。
+    gimbal_tolerance: float = 2.0          # degrees
+    gimbal_retry: float = 1.0              # s
+    gimbal_timeout: float = 8.0            # s
     decide_timeout: float = 30.0           # s, then go on with the plan as it is
     # Depth scans need the vehicle still: braking tilts it by several degrees,
     # which is metres of error at 15 m. They are converted with the pose at
@@ -233,6 +247,7 @@ class Mission:
         self._target: Optional[Setpoint] = None     # where the current skill goes
         self._carrot: Optional[Setpoint] = None     # setpoint sent, moving at max_speed
         self._asked_t: Optional[float] = None        # photo/scan/decide request sent
+        self._gimbal_t = -math.inf                   # gimbal command last sent
         self._still_since: Optional[float] = None
         self._answered = False
         self._answer: object = None
@@ -364,6 +379,7 @@ class Mission:
         skill = self.plan[self.index]
         self._skill_start = s.t
         self._asked_t = None
+        self._gimbal_t = -math.inf
         self._still_since = None
         self._answered = False
         self._answer = None
@@ -593,6 +609,11 @@ class Mission:
             if self._retry_due(s):
                 out.commands.append(Command.LAND)
 
+    def _gimbal_at(self, s: VehicleState, pitch_deg: float) -> bool:
+        """Whether the gimbal is measured within tolerance of pitch_deg."""
+        return (not math.isnan(s.gimbal_pitch)
+                and abs(math.degrees(s.gimbal_pitch) - pitch_deg) <= self.config.gimbal_tolerance)
+
     def _settled(self, s: VehicleState, strict: bool) -> bool:
         """Close to the viewpoint and still for a moment; for scans, very still and longer."""
         cfg = self.config
@@ -673,10 +694,23 @@ class Mission:
         elif isinstance(skill, (TakePhoto, Scan)):
             kind, log = (('photo', self.photos) if isinstance(skill, TakePhoto)
                          else ('scan', self.scans))
-            if self._asked_t is None:
+            gimbal = getattr(skill, 'gimbal_pitch', None)
+            if self._asked_t is None and gimbal is not None and not self._gimbal_at(s, gimbal):
+                if s.t - self._gimbal_t >= cfg.gimbal_retry:
+                    self._gimbal_t = s.t
+                    out.gimbal = gimbal
+                if self._arrived(s) and s.t - self._skill_start > cfg.gimbal_timeout:
+                    log.append((skill.label, False))
+                    seen = ('no report' if math.isnan(s.gimbal_pitch)
+                            else f'{math.degrees(s.gimbal_pitch):.0f} deg')
+                    out.events.append(f'photo "{skill.label}": the gimbal is not at {gimbal:.0f} '
+                                      f'deg after {cfg.gimbal_timeout:g} s ({seen}), continuing')
+                    self._next_skill(s, out)
+            elif self._asked_t is None:
                 if self._settled(s, kind == 'scan' or getattr(skill, 'steady', False)):
                     self._asked_t = s.t
                     setattr(out, kind, skill.label)
+                    out.photo_gimbal = gimbal is not None
                 elif (kind == 'scan' and self._arrived(s)
                       and s.t - self._skill_start > cfg.scan_settle_timeout):
                     # Hovering never quite still enough (it bobs at about the

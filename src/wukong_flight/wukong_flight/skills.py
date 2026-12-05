@@ -51,7 +51,13 @@ class Hover:
 @dataclass(frozen=True)
 class TakePhoto:
     """
-    Settle, then take one photo with the forward camera.
+    Settle, then take one photo with the forward camera, or with the gimbal camera.
+
+    gimbal_pitch: None for the fixed forward camera. A number, in degrees below
+    the horizon as negative (-90 straight down), for the gimbal camera of sensor
+    class A+D: the gimbal is turned there first, and the photo waits until it is
+    measured there. 为 None 时用固定的前视相机；给出角度（向下为负，-90 为正下方）时用
+    A+D 类的云台相机：先把云台转到该角度，实测到位后再拍。
 
     steady: wait as for a depth scan (heading within a degree, still for a
     second). For photos whose pixels are mapped back onto the world with the
@@ -64,6 +70,7 @@ class TakePhoto:
 
     label: str
     steady: bool = False
+    gimbal_pitch: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -463,6 +470,8 @@ def describe(skill: Skill) -> str:
     if isinstance(skill, Hover):
         return f'hover {skill.seconds:.0f} s'
     if isinstance(skill, TakePhoto):
+        if skill.gimbal_pitch is not None:
+            return f'take photo "{skill.label}" with the gimbal at {skill.gimbal_pitch:.0f} deg'
         return f'take photo "{skill.label}"'
     if isinstance(skill, Scan):
         return f'depth scan "{skill.label}"'
