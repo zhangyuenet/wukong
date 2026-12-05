@@ -149,3 +149,21 @@ def test_a_flight_near_a_branch_or_under_a_crown_is_a_problem():
     assert len(near) == 1 and near[0].startswith('TOO CLOSE: 1.8 m from tree_1_spruce')
     on_ground = evaluate.near_trees(truth, _Poses((7.0, 2.5, 0.1)))
     assert on_ground == []                       # standing on the ground is not flying
+
+
+def test_debris_below_the_lip_is_noted_with_the_angle_it_needs():
+    # Wet leaves 0.03 m thick, seen from 6 m out and 1.2 m above the lip: 11 deg
+    # down, while their top shows only from atan(0.10 / 0.13) = 38 deg. Judged
+    # clean, which is still wrong. 0.03 米厚的湿叶，从 11 度俯角看，要 38 度才露出外沿。
+    g = {'name': 'south gutter', 'from': [10.5, -3.0], 'to': [10.5, 3.0], 'height': 5.3,
+         'debris': [{'from': [10.5, 0.0], 'to': [10.5, 0.5], 'segment': 1, 'top': 0.03}]}
+    pose = (4.5, 0.0, 5.3 + evaluate.LIP + 1.2, 0.0, 0.0, 0.0)
+    note = evaluate.below_lip(g, 0.0, 6.0, pose)
+    assert '11 deg down' in note and 'from 38' in note and 'hidden' in note
+    # From 1 m out and 1.2 m above, 50 deg down: in view. 从 50 度俯角看得见。
+    assert 'hidden' not in evaluate.below_lip(g, 0.0, 6.0, (9.5, 0.0, 6.63, 0.0, 0.0, 0.0))
+    # Debris above the lip, or outside the stretch, is not noted. 高出外沿或不在范围内的不注明。
+    g['debris'][0]['top'] = 0.2
+    assert evaluate.below_lip(g, 0.0, 6.0, pose) == ''
+    g['debris'][0]['top'] = 0.03
+    assert evaluate.below_lip(g, 0.0, 2.0, pose) == ''

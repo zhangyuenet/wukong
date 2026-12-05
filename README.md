@@ -72,7 +72,8 @@ As of **2026-12-04**, the simulation can run the inspection loop on detached
 houses and townhouse rows. M4 obstacle avoidance is in progress. The default
 simulation uses a **10 m depth cutoff**, about what a real stereo camera gives
 on leaves, and limits survey and photo travel to space observed free. Every
-scenario has passed in Gazebo at that cutoff, but townhouse rows are not yet
+scenario with debris above the gutter's lip has passed in Gazebo at that cutoff,
+but townhouse rows are not yet
 reliable there: each passed 4 of its last 6 runs. Those failures have been fixed
 since (the way home, an end unit judged a middle unit from the photo, a close-up
 judged on the neighbour's debris), but for one simulator flake; `row_middle` also
@@ -100,7 +101,8 @@ will be photographed from above with a gimbal camera: a level camera cannot see 
 bottom, where wet leaves and silt lie. The real drone gets a forward and a down-looking
 stereo camera. A site prior from open map data, fetched before takeoff, may only add
 caution, and from takeoff to landing nobody intervenes. No new rules that tell a roof from
-a tree are written; next, simulated debris may lie below the gutter's lip.
+a tree are written. Simulated debris can now lie below the gutter's lip: there today's
+level photos called all 9 sections with debris clean, so the gimbal camera comes next.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
@@ -165,7 +167,8 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 
 截至 **2026-12-04**，仿真已能在独立屋和联排房屋场景中执行巡检闭环，M4 避障仍在
 开发。仿真默认使用 **10 米深度截断值**（接近真实双目相机对树叶的有效距离），测绘和
-拍摄航段只进入已观测为空的空间。每个场景都在这个距离下的 Gazebo 中通过过，但联排
+拍摄航段只进入已观测为空的空间。杂物高出水槽外沿的每个场景都在这个距离下的 Gazebo
+中通过过，但联排
 还不稳定，最近 6 次中各通过 4 次。这些失败除一次仿真偶发故障外都已修复（回家路线；
 照片把端户判成中间户；近照按邻居家的杂物做了判断）；`row_middle` 另有 8 次中 1 次因
 坡度跳过远侧低圈，仍未解决。在之前的 18.5 米下六个
@@ -183,7 +186,8 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 2026-12-04 经过一次外部评审，方向做了调整（见路线图 M4）。水槽改由云台相机从上方
 俯拍：水平相机看不到湿叶和泥沙所在的槽底。真机配一个朝前、一个朝下的双目深度相机。
 起飞前从开放地图数据取得的场地先验只能让飞机更谨慎；从起飞到降落无人干预。不再
-手写区分屋顶和树的规则；下一步先让仿真里的杂物可以低于水槽外沿。
+手写区分屋顶和树的规则。仿真里的杂物现在可以低于水槽外沿：在这种场景中，现在的
+水平照片把 9 段有杂物的水槽全部判成了干净，所以下一步是云台相机。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和

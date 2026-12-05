@@ -22,6 +22,12 @@ import random
 from typing import List, Optional, Sequence, Tuple
 
 STATES = ('clean', 'leaves', 'blocked')
+# Where the debris lies (scenario key "debris"): clumps standing above the outer lip,
+# as from M2 on, or flat on the bottom below it (2026-12-04, docs/PLAN.md M4).
+# 杂物位置（场景键 "debris"）：高出外沿的团块（M2 起），或平躺在槽底、低于外沿（2026-12-04）。
+DEBRIS = ('above_lip', 'below_lip')
+LIP = 0.13           # m, top of the outer lip above the gutter's bottom plate (add_gutter)
+FLAT_WIDTH = 0.13    # m, across debris lying on the bottom: clear of the lip's inner face
 COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
 RGB = Tuple[float, float, float]
 Point = Tuple[float, float]
@@ -259,7 +265,32 @@ class Block:
 
 # -- gutters and debris ----------------------------------------------------------------------
 
-def _debris(rng, x0, x1, state):
+Piece = Tuple[float, float, float, Tuple[float, float, float], float]
+
+
+def lie_below_lip(parts: Sequence[Piece], state: str) -> List[Piece]:
+    """
+    Lay the same pieces of debris flat on the bottom, their tops below the lip.
+
+    parts: (centre, length, height, colour, yaw) as drawn for debris above the lip.
+    Wet leaves become 0.02 to 0.05 m thick, a blocked stretch (silt and leaves)
+    0.05 to 0.09 m, so every top stays at least 0.04 m below the lip's; darker, as
+    wet, and not turned, so that no corner pokes through the lip. Each piece keeps
+    its place and length, and the random numbers drawn for it: the rest of the
+    scene stays as it is with debris above the lip. 同样的杂物平躺在槽底，顶面低于外沿：
+    湿叶厚 0.02–0.05 米，堵塞段（泥沙加叶子）0.05–0.09 米；颜色更深，不旋转。位置、长度和
+    已抽取的随机数不变，场景其余部分与杂物高出外沿时相同。
+    """
+    lo, hi, flat = ((0.18, 0.26, (0.02, 0.05)) if state == 'leaves'
+                    else (0.26, 0.36, (0.05, 0.09)))
+    out = []
+    for xc, ln, ht, col, _ in parts:
+        t = flat[0] + (ht - lo) / (hi - lo) * (flat[1] - flat[0])
+        out.append((xc, ln, t, tuple(0.7 * c for c in col), 0.0))
+    return out
+
+
+def _debris(rng, x0, x1, state, debris='above_lip'):
     """(centre, length, height, colour, yaw) of boxes in the gutter between x0 and x1."""
     browns = [(0.40, 0.30, 0.10), (0.45, 0.32, 0.12), (0.30, 0.22, 0.08)]
     greens = [(0.25, 0.40, 0.12), (0.30, 0.45, 0.15)]
@@ -277,12 +308,12 @@ def _debris(rng, x0, x1, state):
             out.append((x + ln / 2, ln, rng.uniform(0.26, 0.36), rng.choice(browns + greens),
                         rng.uniform(-0.15, 0.15)))
             x += ln + rng.uniform(0.0, 0.1)
-    return out
+    return lie_below_lip(out, state) if debris == 'below_lip' else out
 
 
 def add_gutter(w: Writer, rng: random.Random, block_frame: Frame, start: Point, end: Point,
                height: float, outward_bearing: float, states: Sequence[str], label: str,
-               owner: str) -> dict:
+               owner: str, debris: str = 'above_lip') -> dict:
     """Gutter along an eave (block coordinates) with debris per segment; returns its truth."""
     sx, sy = start
     ex, ey = end
@@ -309,10 +340,12 @@ def add_gutter(w: Writer, rng: random.Random, block_frame: Frame, start: Point, 
             raise ValueError(f'unknown gutter state {state}; use {STATES}')
         x0 = -length / 2 + i * seg
         x1 = x0 + seg
-        for xc, ln, ht, col, yw in _debris(rng, x0, x1, state):
-            w.box(gf, xc, gy, gh + ht / 2, (ln, 0.14, ht), col, base='debris', yaw_extra=yw)
+        wd = FLAT_WIDTH if debris == 'below_lip' else 0.14
+        for xc, ln, ht, col, yw in _debris(rng, x0, x1, state, debris):
+            w.box(gf, xc, gy, gh + ht / 2, (ln, wd, ht), col, base='debris', yaw_extra=yw)
             truth['debris'].append({'from': _r(gf.ne(xc - ln / 2, gy)),
-                                    'to': _r(gf.ne(xc + ln / 2, gy)), 'segment': i + 1})
+                                    'to': _r(gf.ne(xc + ln / 2, gy)), 'segment': i + 1,
+                                    'top': round(ht, 3)})
         truth['segments'].append({'index': i + 1, 'state': state,
                                   'from': _r(gf.ne(x0, gy)), 'to': _r(gf.ne(x1, gy))})
     return truth
@@ -365,7 +398,8 @@ def build_house(cfg: dict, idx: int, rng: random.Random, mesh_dir: str,
             length = math.dist(s, e)
             states = _states(bc.get('gutters'), side, max(1, round(length / 3.0)))
             label = f'{bname} {compass(out)} gutter'
-            g = add_gutter(w, rng, bf, s, e, b.eave_h, out, states, label, name)
+            g = add_gutter(w, rng, bf, s, e, b.eave_h, out, states, label, name,
+                           cfg.get('debris', 'above_lip'))
             # The stretch visible from above: not under a higher roof of the
             # house (its overhang and gutter). 从上方可见的部分：不在更高屋顶（含屋檐和水槽）之下。
             higher = [o for o in others if o.eave_h > b.eave_h + 0.5]
@@ -426,14 +460,15 @@ def build_row(cfg: dict, idx: int, rng: random.Random, mesh_dir: str,
                 states = _states(spec, side, max(1, round((x1 - x0) / 3.0)))
                 label = f'unit {u + 1} {compass(out)} gutter'
                 gutters.append(add_gutter(w, rng, rf, (x0, y), (x1, y), b.eave_h, out, states,
-                                          label, owner))
+                                          label, owner, cfg.get('debris', 'above_lip')))
         else:   # hip ends belong to the end units
             u = n if side == 'end' else 1
             owner = f'{name}/unit{u}'
             spec = (cfg.get('unit_gutters') or {}).get(u, {})
             states = _states(spec, side, max(1, round(math.dist(s, e) / 3.0)))
             label = f'unit {u} {compass(out)} gutter'
-            gutters.append(add_gutter(w, rng, rf, s, e, b.eave_h, out, states, label, owner))
+            gutters.append(add_gutter(w, rng, rf, s, e, b.eave_h, out, states, label, owner,
+                                      cfg.get('debris', 'above_lip')))
     for u in range(n):
         x0 = -n * uw / 2 + u * uw
         units_truth.append({'unit': u + 1, 'from': _r(rf.ne(x0, 0)), 'to': _r(rf.ne(x0 + uw, 0)),
@@ -498,7 +533,8 @@ def build(cfg: dict, name: str, out_dir: str) -> Tuple[str, dict, dict]:
     target_name = cfg.get('target')            # building name, or "row1:3" style for a unit
     for i, bc in enumerate(cfg['buildings']):
         bname = bc.get('name', f'b{i + 1}')
-        bc = {**bc, 'name': bname}
+        # The scene's debris kind, unless the building sets its own. 建筑可单独设置杂物位置。
+        bc = {'debris': cfg.get('debris', 'above_lip'), **bc, 'name': bname}
         if bc.get('type', 'house') == 'row':
             tu = None
             if target_name and target_name.startswith(bname + ':'):

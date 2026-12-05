@@ -734,7 +734,10 @@ Add to M2's scene generator:
   computed for views from above.
 - **Gutter debris below the lip** (2026-12-04): wet leaves, silt and water lying on the
   bottom, not only clumps standing above the lip; the simulated debris had been made to
-  stand above it so that the level camera could see it (`sim/scenario.py`).
+  stand above it so that the level camera could see it (`sim/scenario.py`). A scenario
+  with `debris: below_lip` lays the same pieces flat on the bottom, 0.02 to 0.09 m thick
+  (`buildings.lie_below_lip`); `basic_below_lip` and `two_storey_below_lip` are the first.
+  Standing water is not modelled yet.
 - Others: sheds, fences.
 - **Sensor classes**: class A first (the current configuration, the most limited; once
   class A is safe, the other classes only relax things), then add up-looking and
@@ -2164,7 +2167,9 @@ Revised on 2026-12-04 ([PLAN.md](PLAN.md) M4): rules that tell what a thing is a
 gimbal, class B):
 
 4. Gutter debris below the lip in the scene generator, and the current code's baseline
-   against it.
+   against it. Done 2026-12-04 ([PLAN.md](PLAN.md) M4): every one of the 9 sections with
+   debris below the lip was judged clean from level photos 7–15° down, where the debris
+   shows from 20–40° (`log/eval_m2/20261204-202804`, `20261204-210533`).
 5. The gimbal photo camera and the down-looking depth camera in Gazebo (class A+D, as
    planned for the real drone).
 6. The viewpoint ladder from above (L1, level 0), and surveying from above the roof, on a

@@ -1,0 +1,6 @@
+# basic, with the same debris lying flat on the gutter's bottom, below the outer lip:
+# wet leaves and silt, as real gutters are cleaned for (docs/PLAN.md M4, 2026-12-04).
+# The level camera of today's viewpoints sees at most 16 deg down and cannot see them.
+# basic 场景，同样的杂物平躺在槽底、低于外沿（湿叶和泥沙）。今天的视点最多向下 16 度，看不到。
+base: basic
+debris: below_lip
