@@ -145,7 +145,7 @@ Time scales of the layers:
 | Development environment | Ubuntu (ARM64 virtual machine) | Runs in VMware Fusion on a MacBook Air M2 (24GB); the same ARM64 architecture as the later onboard computer |
 | License | Apache-2.0 | Compatible with ROS 2 (Apache-2.0) and PX4 (BSD-3), includes a patent grant clause |
 | Large model | Cloud API | Use an existing vision-language model first; evaluate small onboard models later |
-| Real drone (from M6) | Holybro X500 v2 + onboard computer + two stereo depth cameras (forward and down) + a photo camera on a tilt gimbal | Sensor class B, no lidar for now (2026-12-04); exact models decided in M6 |
+| Real drone (from M6) | Holybro X500 v2 + onboard computer + two stereo depth cameras (forward and down) + a photo camera on a tilt gimbal | Sensor class A+D ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 3), no lidar for now (2026-12-04); exact models decided in M6 |
 | Site data | Open data only: Ontario's airborne lidar, Statistics Canada's building footprints, OpenStreetMap | Google Maps Platform content is not used (section 10) |
 
 ## 6. Milestones
@@ -425,7 +425,7 @@ The obstacle avoidance design is in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.m
 - Obstacle avoidance with the depth camera: observe the site on arrival, and derive the
   site map and the way out by itself (class B also derives a safe height); choose the
   obstacle avoidance and return home strategy by the class of sensor capability (first the
-  fixed forward-looking class A, then class B, which can look up and down); avoidance of
+  fixed forward-looking class A, then class A+D, which also looks down); avoidance of
   trees, and the viewpoint ladder; the simulated depth range changes to 10 m
 - Add visual localization to reduce the dependence on GPS
 - Complete handling of abnormal events: low battery, lost cloud connection, lost
@@ -457,8 +457,10 @@ decisions are the owner's):
   the lip, and the photo camera is on a tilt gimbal, shooting from above as level 0 of the
   viewpoint ladder ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L1). The gimbal had
   been decided for M4 on 2026-11-23 (decision 10 there) and left behind the tree work.
-- **Sensor class B**: a forward and a down-looking stereo depth camera, no lidar for now,
-  and the photo camera on its gimbal. Class A stays as the degraded mode.
+- **Sensors, class A+D**: a forward and a down-looking stereo depth camera, no lidar for
+  now, and the photo camera on its gimbal. It sees below but not above, so it returns the
+  way it came, as class A; an up-looking camera would make it class B, weighed with the
+  camera models. Class A stays as the degraded mode.
 - **The owner's house, compared with `tree_corner`**: close neighbours on both long sides,
   the steep roof faces sloping down towards them, so the two longest gutters face narrow
   gaps no drone fits in; tall woods behind the back yards, where an 8 m survey ring would
@@ -705,7 +707,7 @@ reason.
   code on it. Poses come from the camera's own visual-inertial odometry, which is also
   the first test of the localization the real drone needs. The data stays in `private/`
 - Get the Canadian basic operations pilot certificate, and register the drone
-- Choose and buy the hardware (class B, section 5), and assemble it
+- Choose and buy the hardware (class A+D, section 5), and assemble it
 - Bench tests: communication between the flight controller and the onboard computer,
   camera, RC takeover
 - Manual test flights, then the simplest autonomous takeoff and landing
@@ -754,7 +756,7 @@ parallel.
   performance-sensitive perception parts, see [CONVENTIONS.md](CONVENTIONS.md)
 - [x] Cloud large model: Claude (`claude-opus-5-5`), called through the Anthropic Python SDK
 - [x] Open-source license: Apache-2.0
-- [x] Real drone sensors: class B, a forward and a down-looking stereo depth camera and a
+- [x] Real drone sensors: class A+D, a forward and a down-looking stereo depth camera and a
   photo camera on a tilt gimbal; no lidar for now (2026-12-04)
 - [x] Site data: open data only; Google Maps Platform content is not used (2026-12-04)
 - [ ] Onboard computer and camera models (decided before M6)

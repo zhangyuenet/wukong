@@ -9,8 +9,8 @@ implementation in section 8, and the implementation order in section 9. If the
 implementation changes anything, update this document to match.
 
 Revised on 2026-12-04 for the direction set after an external review ([PLAN.md](PLAN.md),
-section 1 and M4): no person in the loop from takeoff to landing; sensor class B with a
-forward and a down-looking stereo camera; photos from above with a gimbal camera as level
+section 1 and M4): no person in the loop from takeoff to landing; a forward and a
+down-looking stereo camera (sensor class A+D, section 3); photos from above with a gimbal camera as level
 0 of the viewpoint ladder; a site prior from open data that only adds caution; an abort
 lands at the nearest spot known to be safe.
 
@@ -126,31 +126,32 @@ of principle 4: does this direction have valid depth right now, covering the spa
 to stop (L3)? This depends on where the sensor points at that moment, not only on what is
 mounted: once a tilt gimbal turns up, there is no coverage ahead, so only vertical moves
 are allowed, not horizontal ones; with one depth camera each at the front, top and bottom
-there is no such limit. Classes A, B and C below are examples of common configurations,
+there is no such limit. Classes A, A+D, B and C below are examples of common configurations,
 used to choose the default return and failure handling; they do not replace the judgement
 for each move.
 
 From these parameters follow three key capabilities: whether it can see straight up (to
 confirm what is overhead before climbing), whether it can see straight down (to confirm
 what is below before descending), and how wide and how far it sees horizontally. These
-three give three classes:
+three give the classes below:
 
 | Class | Typical hardware | What it sees |
 |---|---|---|
 | **A Fixed forward** | One fixed level depth camera (the current simulation) | Ahead, 29° up and 29° down, R about 10 m; straight up and straight down are blind spots |
-| **B Sees up and down** | A depth camera on a tilt gimbal, or one depth camera each at the front, top and bottom. The planned real drone (2026-12-04): a forward and a down-looking stereo camera | Gimbal: stop and turn, one direction at a time; three cameras: front, up and down at the same time; forward and down: climbs still need the top seen from the side, or the open column above the takeoff point |
+| **A+D Forward and down** | One fixed forward and one fixed down-looking depth camera: the planned real drone (2026-12-04) | Ahead as A, and the column below; straight up is a blind spot |
+| **B Sees up and down** | A depth camera on a tilt gimbal, or one depth camera each at the front, top and bottom | Gimbal: stop and turn, one direction at a time; three cameras: front, up and down at the same time |
 | **C Omnidirectional** | 360° lidar (e.g. Livox Mid-360) plus a downward-looking sensor | All around horizontally at the same time; a Mid-360 in the standard mounting covers only −7° to +52° vertically and cannot see below, so descending relies on the added downward-looking sensor. R to be measured |
 
 **Strategy for each class**:
 
-| | A Fixed forward | B Sees up and down | C Omnidirectional |
-|---|---|---|---|
-| Movement | Nose points in the direction of motion; climb and descent slope no more than the camera's vertical half field of view minus a margin (e.g. 20°); straight vertical climbs and descents only above the takeoff point | When moving vertically, the sensor points up or down | Directions the sensor can see (for the Mid-360, not below) |
-| Safe altitude | Not needed: return does not depend on it, and M4 does not measure it for class A | During observation, confirm that the space above H_safe is free and write that into the map; from low down it can climb while seeing above | Same as B, observation much faster |
-| Return | Back the way it came, nose forward; it may take shortcuts through places it has seen | Climb straight up to H_safe (sensor up), fly straight back, descend straight down above the takeoff point | Same as B |
-| Onboard computer failure | PX4 hovers, the safety pilot takes over; landing on the spot is only the last resort | In M4 the same as A; PX4 automatic return is used only after it passes its own acceptance test (L4) | Same as B |
-| Return battery | Computed from the length of the way back, plus a margin for waiting for the takeover and for landing | Computed from the climb, the straight line and the descent, with the same margin | Same as B |
-| Speed limit | The distance from detecting an obstacle to standing still (latency included) is less than the distance covered by valid depth (L3) | Same as A | R is large, so it can be faster |
+| | A Fixed forward | A+D Forward and down | B Sees up and down | C Omnidirectional |
+|---|---|---|---|---|
+| Movement | Nose points in the direction of motion; climb and descent slope no more than the camera's vertical half field of view minus a margin (e.g. 20°); straight vertical climbs and descents only above the takeoff point | As A, and straight down wherever the down camera sees the column below free; straight up only above the takeoff point or back up a column it came down | When moving vertically, the sensor points up or down | Directions the sensor can see (for the Mid-360, not below) |
+| Safe altitude | Not needed: return does not depend on it, and M4 does not measure it for class A | Not needed, as A | During observation, confirm that the space above H_safe is free and write that into the map; from low down it can climb while seeing above | Same as B, observation much faster |
+| Return | Back the way it came, nose forward; it may take shortcuts through places it has seen | Back the way it came, as A, climbing back up the columns it came down | Climb straight up to H_safe (sensor up), fly straight back, descend straight down above the takeoff point | Same as B |
+| Onboard computer failure | PX4 hovers, the safety pilot takes over; landing on the spot is only the last resort | Same as A | In M4 the same as A; PX4 automatic return is used only after it passes its own acceptance test (L4) | Same as B |
+| Return battery | Computed from the length of the way back, plus a margin for waiting for the takeover and for landing | Same as A | Computed from the climb, the straight line and the descent, with the same margin | Same as B |
+| Speed limit | The distance from detecting an obstacle to standing still (latency included) is less than the distance covered by valid depth (L3) | Same as A | Same as A | R is large, so it can be faster |
 
 **Why class A returns the way it came**: class A's weak spot is the vertical direction; it
 sees neither up nor down. Returning the way it came adds no new vertical movement: every
@@ -166,6 +167,19 @@ leave a margin for this.
 has braking protection just like horizontal flight. Climb plus straight line is the
 shortest path; there is no need to remember the way in, and it does not matter if the way
 in is blocked by something new (a kite, a balloon).
+
+**Class A+D, forward and down** (the planned real drone, 2026-12-04): the forward camera
+sees what class A's does, and the down-looking one the column below. It cannot see
+straight up, so it is not class B: it returns the way it came, as class A, needs no
+H_safe, and an onboard computer failure leaves it hovering for the safety pilot. The down
+camera adds a straight descent wherever the column below is seen free, which work from
+above the roof needs (the drone comes down to a viewpoint over the gutter rather than
+climbing to one), and a landing spot seen from above before landing on it (L5). A
+straight climb has no live view: it is allowed only above the takeoff point (confirmed
+before takeoff, L0) and back up a column the drone came down on the way in, which the
+down camera saw on the way down; like the takeoff column, such a climb rests on what was
+seen, not on L3. Elsewhere it climbs at class A's slope. An up-looking camera would make
+it class B; that is weighed with the camera models before M6.
 
 **Onboard computer failure**: PX4 return flies in a straight line to the nearest safe point
 (L4). It cannot see obstacles and does not know our way in. Class A cannot use it and can
@@ -267,7 +281,7 @@ tree crown or under a porch roof are not.
 **How to observe**:
 
 - The operator confirms that the open column above the takeoff point is clear. Class A's
-  camera cannot see straight up, nor can class B's forward and down-looking cameras, so
+  camera cannot see straight up, nor can class A+D's forward and down-looking cameras, so
   this is the only step that relies on human judgement, a question before takeoff that zero
   intervention allows (decision 17); it is also the only place where class A may climb or
   descend straight up and down.
@@ -356,7 +370,9 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   of it seen there put it within the margin, and with no way out but the trail it landed.
 - **Checking the route by sensor class**: the space each leg sweeps (body and rotor discs,
   plus margin) must lie in cells confirmed free (L2); class A also checks the slope of
-  each leg, and vertical legs only above the takeoff point; classes B and C check the
+  each leg, and vertical legs only above the takeoff point (class A+D also descends
+  straight down where the column below is seen free, and climbs back up a column it came
+  down); classes B and C check the
   invariant, and against the map from before entering (L0). The check is continuous: when
   sampling points along the route, the body at each sample point is enlarged by half the
   displacement between neighbouring sample points, so on a diagonal leg the corners of
@@ -515,7 +531,7 @@ range, at 4.5 m high it can see only a ring of ground 8–9 m away, and above ab
 cannot see the ground at all. So the space below and close to the drone is always "not
 seen" space. Remedy: class A descends diagonally at a slope of no more than 20°, so that
 the space it will pass through is in the camera's view and seen before it flies there;
-classes B and C point the sensor down when descending; if needed, take another look from a
+classes A+D, B and C look down when descending; if needed, take another look from a
 different height. Positions that still cannot be proven free are not visited, and the
 gutter there is photographed another way by the viewpoint ladder, or skipped. Because of
 this, class A cannot reach some low viewpoints; this is an accepted cost.
@@ -541,8 +557,8 @@ relaxed; it only matches more closely what the camera actually sees.
 
 **Straight up is also a blind spot**: class A's camera also sees upward only within a
 limited angle, and branches right above the drone are not seen close up. So class A does
-not climb vertically (except above the takeoff point); classes B and C point the sensor up
-when climbing.
+not climb vertically (except above the takeoff point), nor does class A+D (except also
+back up a column it came down); classes B and C point the sensor up when climbing.
 
 ### L3 Real-time braking (the last perception-based line of defence in flight)
 
@@ -602,7 +618,7 @@ blown in by the wind, unrecorded obstacles, things that appeared after the obser
   planned), so it must be changed; within `RTL_MIN_DIST` (default 10 m) of the return
   point, it lowers the return altitude according to `RTL_CONE_ANG` (default 45°). Return also depends on a valid
   global position and a home position that has been set. Set by sensor class (section 3):
-  - **Class A**: offboard loss (`COM_OBL_RC_ACT`) set to hover, and the safety pilot
+  - **Classes A and A+D**: offboard loss (`COM_OBL_RC_ACT`) set to hover, and the safety pilot
     takes over; the low-battery action set to land.
   - **Classes B and C**: in M4 at first the same as class A. To change to PX4 return on
     offboard loss, first verify: when return is triggered from any point on every leg
@@ -613,7 +629,7 @@ blown in by the wind, unrecorded obstacles, things that appeared after the obser
     the map. This has its own acceptance test; if M7 uses class A hardware, it is not
     needed.
   - The safety pilot can take over at any time by switching mode on the RC. Class A
-    missions depend on the safety pilot (the entry condition in L5), and so do class B
+    and A+D missions depend on the safety pilot (the entry condition in L5), and so do class B
     and C missions until PX4 automatic return passes its acceptance test.
   - Other PX4 return parameters, and how to change parameters in flight, are checked
     during implementation (section 8).
@@ -625,8 +641,9 @@ blown in by the wind, unrecorded obstacles, things that appeared after the obser
 **Return method by sensor class** (section 3; replaces the A* path search in the existing
 `route_home`):
 
-- **Class A: back the way it came**. Fly the flown path in reverse, nose forward, with L3
-  working as usual; it may take shortcuts through places it has seen. Finally descend
+- **Classes A and A+D: back the way it came**. Fly the flown path in reverse, nose
+  forward, with L3 working as usual; it may take shortcuts through places it has seen.
+  Class A+D climbs back up the columns it came down (section 3). Finally descend
   straight down above the takeoff point (flown on takeoff). If braking stops it: hover,
   add the new points to the grid, and go around within the space seen; if it cannot go
   around, hover and wait for the safety pilot.
@@ -636,7 +653,7 @@ blown in by the wind, unrecorded obstacles, things that appeared after the obser
   obstacles at this altitude are all below, so going around is simple), or climb a little
   higher.
 
-**Mission entry conditions**: class A missions, and class B and C missions before PX4
+**Mission entry conditions**: class A and A+D missions, and class B and C missions before PX4
 automatic return passes its acceptance test, require the safety pilot to be present and
 able to take over with the RC at any time. How to take over when the safety pilot cannot
 see the drone (e.g. behind the house) is to be settled before the real drone (section 8).
@@ -679,7 +696,7 @@ allowed actions, how long to wait, and who is in control.
 |---|---|---|---|---|
 | GPS degrades, local pose still trustworthy (under trees, next to walls) | Depth, local pose, L2, L3 | Hover, do not enter new space; back out to open space within the space confirmed free (classes B and C can climb while seeing above; GPS is usually better higher up); return after recovery | Tens of seconds (dead reckoning on inertial navigation alone does not last long; M4's visual positioning will extend it) | Onboard |
 | Local pose also untrustworthy | Attitude and altitude | The drone's position relative to the corridor and obstacles is unknown, so any horizontal move is unsafe: keep hovering, notify the safety pilot | Hand over at once | Safety pilot; if nobody takes over, PX4's loss-of-position failsafe (section 8) |
-| Depth failure (no new frames, old frames, not enough valid depth) | Pose, old map; no L3 in this direction | Brake and hover at once, do not enter new space, notify the safety pilot. When depth in other directions still works (class B with several cameras), move only in those directions, by principle 4. If nobody has taken over by the timeout, back out slowly along the way it came: relying on the old map and the margin, it cannot guard against a branch blown into the corridor; this is an accepted risk | E.g. 10 s | First wait for the safety pilot; onboard after the timeout |
+| Depth failure (no new frames, old frames, not enough valid depth) | Pose, old map; no L3 in this direction | Brake and hover at once, do not enter new space, notify the safety pilot. When depth in other directions still works (class A+D, or class B with several cameras), move only in those directions, by principle 4. If nobody has taken over by the timeout, back out slowly along the way it came: relying on the old map and the margin, it cannot guard against a branch blown into the corridor; this is an accepted risk | E.g. 10 s | First wait for the safety pilot; onboard after the timeout |
 | Onboard computer failure | PX4 only | As in L4: hover; classes B and C return by PX4 once they pass the acceptance test | Battery | Safety pilot (or PX4) |
 
 **Other situations**:
@@ -724,7 +741,8 @@ Add to M2's scene generator:
   down-looking depth cameras in Gazebo for class B (simpler than a gimbal), and run all
   the cases once for each class. Class B's PX4 automatic return has its own acceptance
   test (L4). Class C is added when M6 leans towards lidar. From 2026-12-04 the next class
-  is the planned real drone's: a forward and a down-looking depth camera.
+  is the planned real drone's, A+D: a forward and a down-looking depth camera; class B's
+  up-looking camera waits for the camera models.
 - **Depth range changed to 10 m**, the simulation's clip value (section 3). The clipping
   is in perception (`geometry.DEPTH_RANGE`): the cameras in Gazebo and `sim/raycast.py`
   still output up to 19.1 m, and, as on the real drone, software discards readings beyond
@@ -765,9 +783,9 @@ Test cases, each with a clear expectation:
 | A crown reaches above the eave, and the gutter section below needs inspecting | Same as above; does not enter below the crown |
 | A tree between two scan stations | The ring route goes around it |
 | An unknown obstacle appears in flight (an object placed on the route) | L3 brakes, detours or skips, no collision |
-| Return | Class A back the way it came, class B climb plus straight line; no collision when there are trees on the return route |
+| Return | Classes A and A+D back the way they came, class B climb plus straight line; no collision when there are trees on the return route |
 | The return route is blocked by a new obstacle | Brakes, goes around or hovers waiting for the safety pilot, no collision |
-| Battery | Before entering a leg, if the battery is not enough, does not enter; when return is triggered next to a tree, class A backs out the way it came, class B climbs vertically without hitting the tree |
+| Battery | Before entering a leg, if the battery is not enough, does not enter; when return is triggered next to a tree, classes A and A+D back out the way they came, class B climbs vertically without hitting the tree |
 | Depth failure: publishing stops, old frames keep coming, no valid depth in the corridor | Brakes at once, no collision before standing still; then handled by the table in L5 |
 | The onboard mission node is killed in flight (while hovering, while turning with speed) | PX4 hovers (class B the same as A before automatic return passes its acceptance test), no collision while stopping |
 | The failsafe is triggered before observation is complete | Handled with the capabilities left at that time (L5), no collision |
@@ -783,13 +801,14 @@ to enter everywhere) does not count as complete.
 ## 6. Impact on hardware selection (M6)
 
 - The hardware decides the sensor class (section 3): one fixed OAK-D Lite is class A;
-  adding up-looking and down-looking depth cameras, or putting it on a tilt gimbal, makes
-  class B; a 360° lidar plus a downward-looking sensor is class C. The higher the class,
+  adding a down-looking depth camera makes class A+D; adding up-looking and down-looking
+  ones, or putting it on a tilt gimbal, makes class B; a 360° lidar plus a downward-looking sensor is class C. The higher the class,
   the shorter the return and the faster the observation; PX4 return on an onboard
   computer failure must first pass the acceptance test in L4. Weigh this together with
-  weight, computing power and price when selecting. Chosen on 2026-12-04: class B with a
-  forward and a down-looking stereo camera, no lidar for now; working from above the roof
-  needs to see below.
+  weight, computing power and price when selecting. Chosen on 2026-12-04: a forward and a
+  down-looking stereo camera (class A+D), no lidar for now; working from above the roof
+  needs to see below. An up-looking camera, which would make it class B (a climb to
+  return, H_safe), is weighed with the camera models.
 - Candidates: stereo depth cameras (OAK-D series; cheap, short range, no good for thin
   wires; the effective range on foliage outdoors must be measured, the manufacturer's
   ideal range cannot be used directly); solid-state lidar (e.g. Livox Mid-360, 360°
@@ -897,8 +916,8 @@ review, and items 12–16 were added)
     down-looking depth cameras for class B; class C waits for M6. The depth range is
     changed to 10 m (the simulation's clip value); the photo camera gets a tilt gimbal and
     a variable field of view (section 5). The gimbal was left behind the tree work until
-    2026-12-04, when it became level 0 of the ladder; class B is now a forward and a
-    down-looking depth camera, as planned for the real drone.
+    2026-12-04, when it became level 0 of the ladder; the next class is now A+D, a forward
+    and a down-looking depth camera, as planned for the real drone.
 11. **The altitude limit** is raised from 20 m to 30 m (L0; not implemented yet,
     `Limits.max_altitude` is still 20 m).
 12. **Confirmed free comes only from 3D cells that valid depth rays actually crossed**:
@@ -2146,7 +2165,7 @@ gimbal, class B):
 
 4. Gutter debris below the lip in the scene generator, and the current code's baseline
    against it.
-5. The gimbal photo camera and the down-looking depth camera in Gazebo (class B as
+5. The gimbal photo camera and the down-looking depth camera in Gazebo (class A+D, as
    planned for the real drone).
 6. The viewpoint ladder from above (L1, level 0), and surveying from above the roof, on a
    generic scene with close neighbours on both long sides and woods behind.
