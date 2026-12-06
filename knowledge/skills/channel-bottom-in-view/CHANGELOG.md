@@ -5,7 +5,7 @@ MAJOR.MINOR (docs/KNOWLEDGE.md section 8).
 
 ## [1.0] - 2026-12-05
 
-First version. Evidence E1, status candidate (proposed; the owner approves).
+First version. Evidence E1, status candidate, approved by the owner on 2026-12-05.
 
 ### Added
 - Method (the share of the bottom in view over a straight lip, in the plane square to the
