@@ -1,0 +1,17 @@
+# close_neighbours with a site prior from open data that is off and out of date
+# (docs/PLAN.md M4, step 5): the drone is told, before takeoff, the heights of what
+# stands on the site, as the town's open airborne lidar would show them (sim/prior.py),
+# with the errors such data has:
+# - the whole prior lies 2 m off (1.2 m north, 1.6 m west of where things are): the
+#   takeoff point's position is known from a satellite fix;
+# - the trees have grown 2 m since the data was taken;
+# - the addition at the back was built since, and one spruce of the woods planted.
+# The prior says its positions are within 2.5 m. It only adds caution: the drone places
+# it by the buildings it measures, keeps clear of what it shows, and measures the rest.
+base: close_neighbours
+prior:
+  offset: [1.2, -1.6]
+  trees_grown: 2.0
+  missing: [house/addition, tree_3_spruce]
+  position_error: 2.5
+  date: '2023-05-20'

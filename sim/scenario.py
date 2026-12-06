@@ -10,6 +10,7 @@ Writes, for scenario <name>:
   world.sdf   Gazebo world (PX4 default world + the house, built inline)
   truth.json  ground truth: eave lines, gutter segments and their state
   map.yaml    what the drone is told: the house's rough position only
+  prior.npz   with a `prior:` section, the site prior's heights (sim/prior.py)
   spawn_pose  where scripts/sim.sh puts the drone: x,y,z,roll,pitch,yaw (Gazebo)
 
 Frames: Gazebo world is ENU (x east, y north); PX4's local frame starts at the
@@ -345,6 +346,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         f.write(world_sdf(world_name, model))
     if truth.get('obstacles') or truth.get('lot'):
         expect_segments(truth, world_path, rough['limits'])
+    sys.path.insert(0, HERE)
+    import prior
+    if 'prior' in cfg:
+        # What open data would show of the scene, with errors (sim/prior.py).
+        prior.write(out, world_path, truth, rough, cfg['prior'] or {})
+    elif os.path.exists(os.path.join(out, prior.FILE)):
+        os.remove(os.path.join(out, prior.FILE))
     with open(os.path.join(out, 'truth.json'), 'w', encoding='utf-8') as f:
         json.dump(truth, f, indent=2)
     with open(os.path.join(out, 'map.yaml'), 'w', encoding='utf-8') as f:

@@ -321,6 +321,55 @@ tree crown or under a porch roof are not.
   this only errs on the conservative side, and they can be excluded by the parallax
   between two positions (section 8). Class A does not need H_safe, so the sky check is not
   on M4's critical path.
+- **The site prior** (decision 20; `wukong_mission/prior.py`, 2026-12-06): what open
+  data shows of the site before takeoff, as heights over a grid of 0.5 m cells in two
+  layers, buildings and everything else (trees, poles), each cell keeping the highest
+  surface in it, as a lidar's surface does. It says when the data was taken and how far
+  off its positions may be (`position_error`, 2.5 m by default: the takeoff point's
+  position comes from a satellite fix), and may carry today's weather. The map points at
+  it (`prior:`); in simulation it is made from the scene with errors put in
+  (`sim/prior.py`), from the owner's town's open lidar later (PLAN.md M4, step 6). What
+  it does, never more than add caution:
+  - Before takeoff: snow lying on the site means no flight (the gutters may be under it);
+    something it shows in the open column above the takeoff point asks for another spot.
+    It shows it where it shows it: the operator looked at the column and confirmed it
+    clear, and the prior checks that look rather than doubting it as far off as the
+    prior may be.
+  - It is placed by what the drone measures (`prior.place`): from the first look round,
+    every shift within its error is scored by how far its buildings' heights lie from the
+    points measured, binned into the same cells the same way; the shifts scoring nearly
+    as well as the best say how far off it may still be, at least 0.5 m. A prior that
+    lines up with nothing within its stated error stays unplaced.
+  - Once placed, from the survey on, its buildings other than the house to inspect, and
+    everything else on it, are no-fly zones beside those of what the drone has seen,
+    with the margins of their kind, each grown by how far off the prior may still be.
+    Known before they are seen, they keep stations and ways off woods and neighbours,
+    and they hold what the depth cameras miss, such as a bare tree's twigs. The house is
+    left out: the drone measures it closely, and photos from above need margins as tight
+    as measured geometry allows; it is the prior's building overlapping the outline
+    measured. Unplaced, the prior adds no zone: grown by all of its position error, its
+    margins reached the takeoff point of `tree_front_prior`. Discovery flies by no zones
+    at all: it moves only where the voxel map has seen the way free and nothing stands
+    ahead, near the open column.
+  - A margin is narrowed only where measured geometry agrees (decision 20), in two ways:
+    - A building cell the drone has measured as tall as the prior gives it is left to
+      the zones of what was seen, whose margins are measured, rather than keeping the
+      prior's error on top (across close_neighbours' 2.4 m gap that half metre kept the
+      roof ring off the east eave).
+    - What the drone measured within the placed prior's error of one of its buildings,
+      with none of its trees that near, and no more than 0.5 m above the building's
+      roof, is that building and keeps the buildings' margin, whatever the rules that
+      tell a roof from a crown made of it (decision 18 froze them). Lower is the
+      building too: its walls and gutters, seen from the side. Without this, offline, a
+      piece of close_neighbours' own roof, seen from the side, was taken for a crown and
+      filled out to 1 m above the roof, and its 3 m margin closed the trail home along
+      the west eave; behind tree_front's garage, its walls and edges were taken for a
+      bare crown, and its 4.5 m did the same. A branch over a roof stands higher than
+      the prior's roof, and stays a crown.
+
+    The rest of the prior, its trees above all, stays wherever it is, seen or not: of a
+    bare tree the depth cameras see some branches and, between them, the ground. A tree
+    taken down since stays an obstacle, which costs a viewpoint, never a margin.
 - The observation result is stored in a local site map (`config/local/`, not committed).
   The next time the same site is flown, it is read as a prior, like the open data fetched
   before takeoff, and rechecked after takeoff (trees grow, new things may have been put
@@ -2191,7 +2240,8 @@ gimbal, class B):
    and the roof ring surveys from above the roof's edge where the high ring cannot stand
    ([PLAN.md](PLAN.md) M4).
 7. The site prior's interface; in simulation, priors made from the scene with errors
-   (offset, trees grown, a structure missing, snow).
+   (offset, trees grown, a structure missing, snow). Done 2026-12-06 (L0, "The site
+   prior"; [PLAN.md](PLAN.md) M4, step 5).
 8. Reading the open lidar point clouds; a private scene of the owner's house, never
    committed.
 9. Depth noise measured on real data; the way home under it (the trail home within 4.5 m

@@ -1,0 +1,7 @@
+# basic, on a day the weather reports snow lying on the site (docs/PLAN.md M4, "Seasons"):
+# the gutters may be under it, and stereo depth finds little on smooth snow, so the right
+# decision is made before takeoff: no flight. Gazebo shows no snow; the scene is only the
+# weather the drone is told (sim/prior.py), and it is scored by whether it stayed down.
+base: basic
+prior:
+  snow: true

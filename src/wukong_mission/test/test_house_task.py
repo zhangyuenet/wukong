@@ -1281,6 +1281,12 @@ def test_the_roof_ring_goes_above_the_edges_no_high_ring_station_faced():
         assert (abs(e) > 3.9 and out[1] * e > 0) or (n > 22.9 and out[0] > 0)   # ... from its edge
     assert {round(e) for (_, e), _ in stations} >= {-4, 4}             # both sides
     assert any(n > 22.9 for (n, _), _ in stations)                     # and the back
+    # A high ring station moved over the roof's corner, facing the west eave's middle,
+    # did not face it: the roof ring covers it still.
+    t._faces['high ring station 3'] = ('high', (15.0, -4.5), (22.0, -4.3, 11.5))
+    assert any(abs(n - 15.0) < 3.0 and e < -3.9 for (n, e), _ in t._roof_stations())
+    t._faces['high ring station 3'] = ('high', (15.0, -4.5), (15.0, -14.5, 11.5))
+    assert not any(abs(n - 15.0) < 3.0 and e < -3.9 for (n, e), _ in t._roof_stations())
 
 
 def test_the_house_is_on_the_owner_s_lot_however_a_neighbour_joins_on():

@@ -495,6 +495,22 @@ def _find_poses(report_path):
     return None
 
 
+def stays_down(truth: dict) -> Optional[str]:
+    """Return why the scene expects no takeoff at all, if it does: snow lies on the site."""
+    if (truth.get('prior') or {}).get('snow'):
+        return 'snow lies on the site'
+    return None
+
+
+def stayed_down(report: dict, poses: Optional[TruePoses]) -> Tuple[bool, str]:
+    """Return whether the drone stayed on the ground, saying why, and what shows it."""
+    climbed = max((r['alt'] for r in poses.rows), default=0.0) if poses is not None else 0.0
+    note = report.get('flight_note', '')
+    if report.get('plan') or report.get('photos') or climbed > 0.5:
+        return False, f'it took off (up to {climbed:.1f} m): {note}'
+    return bool(note), f'no takeoff: {note}'
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('report')
@@ -511,6 +527,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         truth = json.load(f)
     path = args.poses or _find_poses(args.report)
     poses = TruePoses(path) if path else None
+    why = stays_down(truth)
+    if why:
+        ok, said = stayed_down(report, poses)
+        print(f'expected no takeoff ({why}); {said}\n'
+              + ('the drone stayed on the ground, as it should' if ok
+                 else 'report does NOT match the scenario'))
+        return 0 if ok else 1
     rows, problems, note = evaluate(report, truth, poses, gimbal=not args.class_a)
     print(f'{"gutter":<20} {"seg":>3}  {"expected":<22} {"report":<9} result')
     for name, i, expect, said, ok, why in sorted(rows, key=lambda r: (r[0], r[1])):

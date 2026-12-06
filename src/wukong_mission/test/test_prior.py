@@ -1,0 +1,231 @@
+# Copyright 2026 Yue Zhang
+# SPDX-License-Identifier: Apache-2.0
+"""The site prior: reading it, placing it by what is measured, and what it forbids."""
+
+import dataclasses
+import math
+
+import numpy as np
+import pytest
+from wukong_flight.skills import check_plan, GoTo, Land, Limits
+from wukong_mission.gutter_task import GutterRequest
+from wukong_mission.house_task import HouseTask
+from wukong_mission.judge import FakeJudge
+from wukong_mission.prior import (building_cells, load_prior, measured_as_given, over_column,
+                                  place,
+                                  Placement, PRIOR_BUILDINGS, PRIOR_OTHER, save_heights,
+                                  SitePrior, target_mask, unplaced, zones)
+from wukong_mission.world import load_world, WorldMap
+from wukong_perception.heightmap import HeightMap, Rectangle
+
+RES = 0.5
+ORIGIN = (-5.0, -20.0)
+SHAPE = (70, 80)                    # north -5 .. 30, east -20 .. 20
+
+
+def _gable(n, e, center=(15.0, 0.0), size=(14.0, 9.0), eave=5.0, pitch=40.0):
+    """Heights of a gable roof, its ridge north-south; nan off it."""
+    dn, de = n - center[0], e - center[1]
+    on = (np.abs(dn) <= size[0] / 2) & (np.abs(de) <= size[1] / 2)
+    h = eave + (size[1] / 2 - np.abs(de)) * math.tan(math.radians(pitch))
+    return np.where(on, h, np.nan)
+
+
+def _scene(n, e, shed=True):
+    """Return the buildings' heights: the house, a neighbour 3 m east, a shed behind."""
+    out = np.fmax(_gable(n, e), _gable(n, e, center=(14.0, 11.5), size=(12.0, 8.0)))
+    if shed:
+        out = np.fmax(out, np.where((np.abs(n - 26.0) <= 1.5) & (np.abs(e + 8.0) <= 2.0),
+                                    2.6, np.nan))
+    return out
+
+
+def _tree(n, e, at=(28.0, 6.0), radius=3.0, top=15.0):
+    return np.where(np.hypot(n - at[0], e - at[1]) <= radius, top, np.nan)
+
+
+def _prior(offset=(0.0, 0.0), shed=True, tree_top=15.0, error=2.5, snow=None, sub=5):
+    """Return the scene as a prior shows it: everything off by offset (north, east)."""
+    fine = RES / sub
+    n = ORIGIN[0] + (np.arange(SHAPE[0] * sub) + 0.5) * fine
+    e = ORIGIN[1] + (np.arange(SHAPE[1] * sub) + 0.5) * fine
+    gn, ge = np.meshgrid(n, e, indexing='ij')
+    tn, te = gn - offset[0], ge - offset[1]          # where things truly are
+
+    def cells(h):                                    # the highest in each cell, as lidar's
+        h = np.nan_to_num(h, nan=-np.inf).reshape(SHAPE[0], sub, SHAPE[1], sub).max((1, 3))
+        return np.where(np.isfinite(h), h, np.nan)
+    return SitePrior(ORIGIN, RES, cells(_scene(tn, te, shed)),
+                     cells(_tree(tn, te, top=tree_top)), position_error=error, snow=snow)
+
+
+def _points(seen=lambda n, e: np.ones(n.shape, dtype=bool), step=0.05):
+    """Return points of the true scene, as scans give them, where seen() says so."""
+    n, e = np.meshgrid(np.arange(-5.0, 30.0, step), np.arange(-20.0, 20.0, step),
+                       indexing='ij')
+    h = np.fmax(_scene(n, e), _tree(n, e))
+    h = np.where(np.isfinite(h), h, 0.0)                     # the ground where nothing stands
+    keep = seen(n, e)
+    return np.column_stack([n[keep], e[keep], h[keep]])
+
+
+def test_load_world_reads_the_prior_beside_the_map(tmp_path):
+    p = _prior()
+    save_heights(str(tmp_path / 'prior.npz'), p.origin, p.res, p.buildings, p.other)
+    (tmp_path / 'map.yaml').write_text(
+        'name: t\nsearch_radius: 30\nprior:\n  heights: prior.npz\n  date: "2023-05-20"\n'
+        '  position_error: 2.0\n  weather: {date: "2026-12-06", snow: false}\n')
+    w = load_world(str(tmp_path / 'map.yaml'))
+    assert w.prior.buildings.shape == SHAPE and w.prior.origin == ORIGIN
+    assert w.prior.position_error == 2.0 and w.prior.snow is False
+    assert np.nanmax(w.prior.buildings) == pytest.approx(np.nanmax(p.buildings), abs=1e-4)
+    assert 'site prior' in w.describe() and 'no snow' in w.describe()
+    assert load_prior({'weather': {'snow': True}}, str(tmp_path)).snow is True
+    with pytest.raises(ValueError):
+        load_prior({'position_error': -1}, str(tmp_path))
+
+
+def test_the_prior_is_placed_where_the_measured_buildings_are():
+    """Off by 1.25 m north, 1.5 m west: placed back within half a metre."""
+    p = _prior(offset=(1.25, -1.5))
+    got = place(p, _points(), unplaced(p))
+    assert got.support > 100.0 and 0.5 <= got.error <= 0.75
+    assert math.dist(got.shift, (-1.25, 1.5)) <= got.error
+    # Placed again, it stays where it is.
+    assert place(p, _points(), got).shift == pytest.approx(got.shift, abs=0.25)
+
+
+def test_a_prior_off_by_more_than_it_says_stays_where_it_was():
+    p = _prior(offset=(3.0, 0.0), error=2.0)
+    now = unplaced(p)
+    assert place(p, _points(), now) is now
+
+
+def test_placing_bears_a_structure_missing_and_trees_grown():
+    """The shed was built since the data was taken, and the tree grew 3 m."""
+    p = _prior(offset=(-1.0, 1.0), shed=False, tree_top=12.0)
+    got = place(p, _points(), unplaced(p))
+    assert got.shift == pytest.approx((1.0, -1.0), abs=0.25)
+
+
+def test_too_little_seen_does_not_place_the_prior():
+    p = _prior(offset=(1.0, 0.0))
+    corner = _points(lambda n, e: (n < 9.5) & (np.abs(e) < 3.0))     # the gable end's foot
+    assert place(p, corner, unplaced(p)).support == 0
+
+
+def test_the_house_to_inspect_is_the_building_on_the_lot_or_the_nearest():
+    p = _prior()
+    lot = ((-4.0, -5.5), (-4.0, 5.5), (30.0, 5.5), (30.0, -5.5))
+    on = target_mask(p, lot, (0.0, 0.0))
+    n, e = p.cell_centres()
+    assert on.any() and np.abs(e[on]).max() <= 5.0                   # the house, not next door
+    assert (target_mask(p, (), (0.0, 0.0)) == on).all()              # the nearest, too
+    far = target_mask(p, (), (14.0, 25.0))                           # nearest is the neighbour
+    assert e[far].min() >= 7.0
+    rect = Rectangle((14.0, 11.5), 12.0, 8.0, 0.0)                   # measured: the neighbour
+    assert (target_mask(p, lot, (0.0, 0.0), around=rect) == far).all()
+
+
+def test_zones_leave_the_house_out_and_keep_their_margin_wherever_the_prior_may_lie():
+    p = _prior()
+    target = target_mask(p, (), (0.0, 0.0))
+    near = {z.name: z for z in zones(p, Placement((0.0, 0.0), 0.5), target, 2.0, 3.0)}
+    far = {z.name: z for z in zones(p, unplaced(p), target, 2.0, 3.0)}
+    built, other = near[PRIOR_BUILDINGS], near[PRIOR_OTHER]
+    assert other.margin == 3.5 and built.margin == 2.5
+    assert far[PRIOR_OTHER].margin == 5.5 and far[PRIOR_BUILDINGS].margin == 4.5
+    assert built.height_at(15.0, 0.0) is None                        # the house: measured
+    assert built.height_at(15.0, 4.25) is None                       # its east eave
+    ridge = 5.0 + 4 * math.tan(math.radians(40))
+    assert built.height_at(14.0, 11.5) == pytest.approx(ridge, abs=0.5)
+    # A leg along the house's east eave, 2.5 m from the neighbour: too near it while the
+    # prior may lie 2.5 m off.
+    leg = [GoTo(15.0, 5.0, 7.0), GoTo(10.0, 5.0, 7.0), Land()]
+    lim = Limits(max_altitude=18, max_distance=45)
+    assert not check_plan(leg, dataclasses.replace(lim, no_fly=tuple(far.values())),
+                          initial=(15.0, 5.0, 7.0)).ok
+    # Shifted to where it lies.
+    moved = {z.name: z for z in zones(p, Placement((0.0, -3.0), 0.5), target, 2.0, 3.0)}
+    assert moved[PRIOR_OTHER].height_at(28.0, 3.0) == pytest.approx(15.0)
+
+
+def test_a_neighbour_measured_as_the_prior_gives_it_keeps_the_margin_measured():
+    """Its cells seen go to the zones of what was seen; those not seen keep the prior's."""
+    p = _prior()
+    placed = Placement((0.0, 0.0), 0.5, support=100.0)
+    west_half = _points(lambda n, e: e < 11.5)                     # its west half seen
+    hm = HeightMap.from_points(west_half, res=0.2, ground_level=0.0)
+    seen = measured_as_given(p, placed, hm)
+    n, e = p.cell_centres()
+    neighbour = np.isfinite(p.buildings) & (e > 7.0)
+    assert seen[neighbour & (e < 11.0)].all() and not seen[neighbour & (e > 12.0)].any()
+    built = {z.name: z for z in zones(p, placed, target_mask(p, (), (0.0, 0.0)), 2.0, 3.0,
+                                      seen)}[PRIOR_BUILDINGS]
+    assert built.height_at(14.0, 8.0) is None and built.height_at(14.0, 14.0) is not None
+    # Measured lower than the prior says (taken down since, or seen in part): kept.
+    flat = HeightMap.from_points(np.column_stack([west_half[:, :2], west_half[:, 2] * 0.0]),
+                                 res=0.2, ground_level=0.0)
+    assert not measured_as_given(p, placed, flat)[neighbour].any()
+
+
+def test_what_is_measured_within_the_prior_s_building_and_no_higher_is_that_building():
+    """Not a branch above a roof, and not where the prior has a tree."""
+    p = _prior()
+    placed = Placement((0.0, 0.0), 0.5, support=100.0)
+    pts = _points()
+    branch = np.array([[15.0, -2.0, 9.5], [15.05, -2.0, 9.5]])       # 2 m over the roof
+    hm = HeightMap.from_points(np.vstack([pts, branch]), res=0.2, ground_level=0.0)
+    got = building_cells(p, placed, hm)
+    assert got[hm.cell(15.0, 2.0)] and got[hm.cell(14.0, 11.5)]       # the house, the neighbour
+    assert not got[hm.cell(15.0, -2.0)]                               # the branch over the roof
+    assert not got[hm.cell(28.0, 6.0)] and not got[hm.cell(2.0, 0.0)]  # the tree; the ground
+    wall = np.column_stack([np.arange(12.0, 18.0, 0.05), np.full(120, 4.4), np.full(120, 3.0)])
+    wall = HeightMap.from_points(wall, res=0.2, ground_level=0.0)
+    assert building_cells(p, placed, wall)[wall.cell(15.0, 4.4)]      # a wall, seen from the side
+
+
+def test_something_over_the_open_column_asks_for_another_spot():
+    p = _prior()
+    assert over_column(p, (0.0, 0.0), 3.5, 1.5) is None
+    assert 'a tree or a pole' in over_column(p, (30.0, 6.0), 3.5, 1.5)
+    assert 'a building' in over_column(p, (10.0, -3.0), 3.5, 1.5)
+    assert over_column(p, (28.0, 13.5), 3.5, 1.5) is None              # its crown 4.5 m off
+
+
+def _task(prior, lot=()):
+    lim = Limits(max_altitude=18, max_distance=45, lot=tuple(lot))
+    w = WorldMap('test', (), lim, 69, 42, search_radius=30.0, prior=prior)
+    return HouseTask(w, GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(), 'x')
+
+
+def test_no_takeoff_with_snow_on_the_site():
+    assert 'snow lies on the site' in _task(_prior(snow=True)).before_takeoff()
+    assert _task(_prior(snow=False)).before_takeoff() is None
+    assert _task(dataclasses.replace(_prior(), snow=None)).before_takeoff() is None
+
+
+def test_survey_plans_keep_clear_of_what_the_prior_shows_once_it_is_placed():
+    """A leg into the tree behind the house is refused before the tree is seen."""
+    t = _task(_prior())
+    assert t._limits(()).no_fly == ()                                  # not placed yet
+    t.placement = Placement((0.0, 0.0), 0.5, support=100.0)
+    lim = t._limits(())
+    names = [getattr(z, 'name', '') for z in lim.no_fly]
+    assert PRIOR_BUILDINGS in names and PRIOR_OTHER in names
+    leg = [GoTo(0.0, 0.0, 6.0), GoTo(24.0, 3.0, 6.0), Land()]         # within the tree's margin
+    assert not check_plan(leg, lim, initial=(0.0, 0.0, 6.0)).ok
+    assert check_plan(leg, t.world.limits, initial=(0.0, 0.0, 6.0)).ok
+
+
+class _Scans:
+    def __init__(self, *clouds):
+        self.clouds = list(clouds)
+
+
+def test_the_prior_is_placed_as_the_survey_measures():
+    t = _task(_prior(offset=(1.0, 1.0)))
+    t.depth = _Scans(_points(step=0.1))
+    t._place_prior(HeightMap.from_points(t.depth.clouds[0], res=0.2, ground_level=0.0))
+    assert t.placement.shift == pytest.approx((-1.0, -1.0), abs=0.25)
+    assert t.placement.error == pytest.approx(0.5)

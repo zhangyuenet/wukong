@@ -627,6 +627,48 @@ decisions are the owner's):
       bare tree's margin, which the survey now measures whole (5 m, was 2.4 m);
     - offline with pose errors close_neighbours' steep roof still reads as a crown;
     - the 13.7 s stall of `log/eval_m2/20261205-235629`, not seen again.
+- **The site prior** (2026-12-06, step 5; [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md),
+  L0): what open data shows of the site before takeoff, as heights over 0.5 m cells in
+  two layers, buildings and everything else, each cell keeping the highest surface in it
+  as a lidar's surface does; with the date the data was taken, how far off its positions
+  may be (2.5 m by default), and today's weather if known (`wukong_mission/prior.py`, the
+  map's `prior:`). In simulation it is made from the scene, its surfaces seen straight
+  down, with errors put in (`sim/prior.py`: `offset`, `trees_grown`, `missing`, `snow`);
+  from the town's open lidar in step 6.
+  - **Before takeoff**: snow on the site, no flight; something the prior shows in the
+    open column above the takeoff point, another spot is asked for.
+  - **Placed by what is measured**: every shift within its error is scored by the
+    heights of its buildings against the points scanned, binned into the same cells;
+    offline, over 80 placements of close_neighbours' prior shifted up to 2.3 m, it was
+    0.12 m off on average and 0.28 m at most, never more than the error it claimed
+    (0.51 m on average). A prior pulled towards the end of the house seen, half a metre,
+    until both sides were binned alike and the simulated grid's lines kept off the
+    scene's round numbers (knowledge episode of 2026-12-06).
+  - **Only adds caution, once placed**: its buildings but the house, and its trees,
+    are no-fly zones from the survey on, with their margins grown by its error. A
+    building cell measured as tall as the prior gives it is left to the zones of what
+    was seen. Where the prior has a building, no tree near, and the drone measured no
+    higher, what it measured is that building, whatever the frozen rules made of it
+    (decision 18): two offline flights with a prior held for the pilot, a piece of
+    roof and a garage's walls taken for crowns closing the way home (knowledge episode
+    of 2026-12-06). Unplaced, the prior adds nothing in flight.
+  - Scenes: `close_neighbours_prior` (the prior 2 m off, its trees 2 m lower, the
+    addition and a spruce missing), `tree_front_prior` (1.3 m off, the bare tree's
+    whole crown in it), `basic_snow` (snow reported: no takeoff).
+  - **A station moved over the roof faced nothing**: with a prior, close_neighbours'
+    high ring station 2, with no room on the west side, was moved over the roof's back
+    corner, and the roof ring took the west eave's middle as surveyed from it; 5 m of the
+    eave went unmeasured. A high ring station now counts as facing the edge only if it
+    stood 5 m or more out from the house (knowledge episode of 2026-12-06). Without a
+    prior this also shortens two_storey's flights (391 m, was 420) and photographs all of
+    tree_front's sections planned (26, was 25).
+  - Offline (`sim/mission_check.py`), without a prior and with an exact one alike:
+    basic, basic_below_lip, clean, close_neighbours, rotated, row_end, row_middle,
+    tree_front, two_storey and two_storey_below_lip pass; tree_corner fails, as on main,
+    with an exact prior its east gutter photographed whole, the west gutter's south end
+    still not. close_neighbours_prior (12 of 12 from above), tree_front_prior and
+    basic_snow (no takeoff) pass. `mission_check.py --prior JSON` flies any scene with a
+    prior made with those errors.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
