@@ -210,6 +210,78 @@ def project(points: np.ndarray, k: Intrinsics, pose: Sequence[float],
     return np.column_stack([u, v, fwd])
 
 
+# A gutter's inside (docs/PLAN.md M4): the simulated one 0.14 m wide between its back and
+# its lip, its bottom 0.13 m below the lip's top; a 5-inch K-style gutter is about 0.13 m
+# by 0.11 m. 水槽内部尺寸：仿真的宽 0.14 米、深 0.13 米；5 英寸 K 型水槽约 0.13 乘 0.11 米。
+GUTTER_DEPTH = 0.13
+GUTTER_WIDTH = 0.14
+
+
+def channel_bottom_share(camera: Sequence[float], start: Sequence[float],
+                         end: Sequence[float], outward: Sequence[float], lip_top: float,
+                         depth: float = GUTTER_DEPTH, width: float = GUTTER_WIDTH,
+                         along: int = 9, across: int = 16) -> float:
+    """
+    Return the share (0..1) of a channel's bottom that camera sees over its outer lip.
+
+    The reference implementation of knowledge/skills/channel-bottom-in-view.
+    camera (north, east, up) of the lens; start, end (north, east) the stretch of
+    the channel's centre line; outward the unit vector across it towards the lip;
+    lip_top the lip's top height; depth the bottom below it; width the bottom from
+    the lip's inner face to the far side. A point x in from the lip's face is seen
+    when the camera is inside the lip's line, or when the line to the camera is
+    still above the lip where it crosses it: h * x / (x + d) > depth, with d the
+    camera's distance out from the lip's face and h its height above the bottom,
+    both square to the channel. Only the lip hides the bottom.
+    相机越过外沿能看到的槽底比例。只考虑外沿的遮挡，在垂直于水槽的平面内计算。
+    """
+    cam = np.asarray(camera, dtype=float)
+    a, b = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
+    out = np.asarray(outward, dtype=float)
+    out = out / (np.linalg.norm(out) or 1.0)
+    h = cam[2] - (lip_top - depth)                          # camera above the bottom
+    x = np.linspace(0.005, width - 0.005, across)          # in from the lip's face
+    seen = []
+    for s in np.linspace(0.0, 1.0, along):
+        p = a + (b - a) * s
+        d = float((cam[:2] - p) @ out) - width / 2          # camera out from the lip's face
+        if d <= 0:
+            seen.append(np.ones_like(x, dtype=bool))
+        elif h <= 0:
+            seen.append(np.zeros_like(x, dtype=bool))
+        else:
+            seen.append(h * x / (x + d) > depth)
+    return float(np.mean(seen))
+
+
+def photo_lens(pose: Sequence[float]) -> Tuple[float, float, float]:
+    """Return the lens's (north, east, up) for a photo's pose (6 values, or 8 with the gimbal)."""
+    if len(pose) >= 8:
+        view, off, _ = gimbal_view(pose[:6], pose[6], pose[7])
+        r = body_to_ned(0.0, 0.0, view[3])
+    else:
+        off = CAMERA_OFFSET_FRD
+        r = body_to_ned(pose[4], pose[5], pose[3]) if len(pose) >= 6 else body_to_ned(
+            0.0, 0.0, pose[3])
+    d = r @ np.asarray(off, dtype=float)
+    return (float(pose[0] + d[0]), float(pose[1] + d[1]), float(pose[2] - d[2]))
+
+
+def photo_project(points: np.ndarray, pose: Sequence[float]) -> np.ndarray:
+    """
+    Project world points into a photo: (N, 3) of (u, v, depth).
+
+    pose: the vehicle's (north, east, height, heading, roll, pitch) for the
+    forward camera; with the gimbal's measured pitch and roll appended (8 values,
+    as MissionNode records a gimbal photo) for the gimbal camera.
+    位姿 6 个值时按前视相机投影；追加了云台俯仰和横滚（8 个值）时按云台相机。
+    """
+    if len(pose) >= 8:
+        view, off, mount = gimbal_view(pose[:6], pose[6], pose[7])
+        return project(points, RGB_GIMBAL, view, off, mount)
+    return project(points, RGB_X500_DEPTH, pose)
+
+
 def depth_rays(depth: np.ndarray, k: Intrinsics, pose: Sequence[float],
                offset_frd: Tuple[float, float, float] = CAMERA_OFFSET_FRD,
                stride: int = 4, max_range: float = DEPTH_RANGE, mount: Mount = None

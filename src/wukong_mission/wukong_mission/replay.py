@@ -128,7 +128,11 @@ class Recorder:
         """Write DECISIONS and DEPTH into out_dir; return what was saved, for the log."""
         record = getattr(self.task.depth, 'record', None)
         with open(os.path.join(out_dir, DECISIONS), 'w', encoding='utf-8') as f:
-            json.dump(dict(self.meta, events=self.events), f)
+            # Whether the photos were planned for the gimbal camera: the vehicle
+            # said so in flight, and a replay has no vehicle to ask. 拍照计划是否按
+            # 云台相机做的：飞行中由飞机告知，重放时没有飞机可问。
+            gimbal = getattr(self.task, 'gimbal_used', None)
+            json.dump(dict(self.meta, events=self.events, gimbal=gimbal), f)
         decided = sum(1 for e in self.events if 'decide' in e)
         if record is None:
             return f'{decided} decision(s), no depth record (the camera did not record)'
@@ -262,6 +266,7 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
                      facing=meta['facing'])
     task.explore = _config(ExploreConfig, meta['explore'], unknown)
     task.register = meta['register']
+    task.gimbal = bool(meta.get('gimbal'))      # records before the gimbal had none
     task.depth = depth
     if meta.get('classifier', True):
         task.classifier = ReplayClassifier(meta['events'])

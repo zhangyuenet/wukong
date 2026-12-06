@@ -2,6 +2,7 @@
 id: 2026-11-30-fallback-plan-on-an-old-map
 date: 2026-11-30
 kind: fix
+topic: planning-on-a-changing-map
 skills: []
 conditions:
   data: simulation (Gazebo run)

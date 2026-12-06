@@ -8,10 +8,11 @@
 #   HEADLESS=1 ./scripts/sim.sh       # no GUI, saves CPU
 #   ./scripts/sim.sh gz_x500          # another PX4 model (here: no camera)
 #   WORLD=default ./scripts/sim.sh    # PX4's empty world instead of the house
-#   SCENARIO=rotated ./scripts/sim.sh # house from sim/scenarios/rotated.yaml (M2),
-#                                     # depth camera model by default
-#   SIM_MODEL=gz_x500_wukong SCENARIO=basic ./scripts/sim.sh
-#                                     # class A+D: forward and down depth, gimbal camera
+#   SCENARIO=rotated ./scripts/sim.sh # house from sim/scenarios/rotated.yaml (M2), with
+#                                     # x500_wukong by default: sensor class A+D, forward
+#                                     # and down depth cameras, a gimbal photo camera
+#   SIM_MODEL=gz_x500_depth SCENARIO=basic ./scripts/sim.sh
+#                                     # class A: the forward depth camera only
 #
 # Worlds come from sim/worlds/ in this repo (falling back to PX4's own worlds).
 # When the model has a camera, its image is bridged to the ROS 2 topic /camera/image_raw.
@@ -24,7 +25,7 @@ set -u
 
 SCENARIO="${SCENARIO:-}"
 if [ -n "$SCENARIO" ]; then
-    MODEL="${1:-${SIM_MODEL:-gz_x500_depth}}"
+    MODEL="${1:-${SIM_MODEL:-gz_x500_wukong}}"
 else
     MODEL="${1:-${SIM_MODEL:-gz_x500_mono_cam}}"
 fi

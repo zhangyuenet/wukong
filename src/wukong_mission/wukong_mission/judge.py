@@ -71,7 +71,7 @@ def home_hint(position: float) -> str:
 class Verdict:
     label: str
     path: str
-    needs_attention: str          # yes / no / unclear / error
+    needs_attention: str          # yes / no / partly (seen from the side) / unclear / error
     confidence: str
     findings: str
     where: str = ''

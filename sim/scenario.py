@@ -182,6 +182,10 @@ def build(cfg: dict, name: str) -> Tuple[str, dict, dict]:
         # Gutter: bottom plate + outer lip. 水槽：底板加外沿。
         v += _box(f'gutter_{key}_bottom', (0, y, h.gutter_h - 0.01, 0, 0, 0),
                   (h.gutter_len, 0.16, 0.02), white)
+        # The back, against the house, up past the roof's edge (sim/buildings.py).
+        # 靠房屋一侧的后壁，高过屋面边缘。
+        v += _box(f'gutter_{key}_back', (0, y - sign * 0.08, h.gutter_h + 0.03, 0, 0, 0),
+                  (h.gutter_len, 0.02, 0.10), white)
         v += _box(f'gutter_{key}_lip', (0, y + sign * 0.08, h.gutter_h + 0.06, 0, 0, 0),
                   (h.gutter_len, 0.02, 0.14), white)
         states = gutter_cfg.get(key, gutter_cfg.get(gname.split()[0], ['clean']))

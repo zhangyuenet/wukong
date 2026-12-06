@@ -839,3 +839,60 @@ def test_hold_position_is_the_target_not_the_hovering_vehicle():
     actual, hold = seen[0]
     assert hold == pytest.approx((10.0, 0.0, 5.0))
     assert actual[0] == pytest.approx(10.4, abs=0.05)
+
+
+def test_a_photo_is_pending_only_while_the_mission_waits_for_it():
+    # After a timeout the mission goes on: a frame arriving then is not that photo.
+    # 超时后任务继续往下走：之后才到的画面不是这张照片。
+    m = Mission([Takeoff(5), TakePhoto('late'), TakePhoto('next'), Land()],
+                MissionConfig(photo_timeout=0.5))
+    v = FakeVehicle()
+    seen = []
+    for _ in range(3000):
+        out = m.step(v.s)
+        if out.photo is not None:
+            seen.append((out.photo, m.photo_pending(out.photo), m.photo_pending('other')))
+            if out.photo == 'next':
+                m.photo_done(True)
+        v.apply(out)
+        if m.finished:
+            break
+    assert seen[0] == ('late', True, False)
+    assert not m.photo_pending('late')
+    assert m.photos == [('late', False), ('next', True)]
+
+
+def test_the_camera_is_warned_of_a_photo_before_it_is_asked_for():
+    m = Mission([Takeoff(5), GoTo(5, 0, 5, look_at=(15, 0)),
+                 TakePhoto('from above', gimbal_pitch=-80.0), ReturnHome()])
+    v = FakeVehicle()
+    v.s = replace(v.s, gimbal_pitch=math.radians(-80), gimbal_roll=0.0)
+    soon, asked = [], None
+    for i in range(3000):
+        out = m.step(v.s)
+        if out.photo_soon is not None:
+            soon.append((i, out.photo_soon))
+        if out.photo is not None and asked is None:
+            asked = i
+            m.photo_done(True)
+        v.apply(out)
+        if m.finished:
+            break
+    assert soon and soon[0][1] is True and soon[0][0] < asked
+
+
+def test_a_photo_with_no_frame_is_asked_for_once_more_before_giving_up():
+    m = Mission([Takeoff(5), TakePhoto('slow'), Land()],
+                MissionConfig(photo_timeout=0.5, photo_retries=1))
+    v = FakeVehicle()
+    asked = []
+    for _ in range(3000):
+        out = m.step(v.s)
+        if out.photo is not None:
+            asked.append(out.photo)
+            if len(asked) == 2:
+                m.photo_done(True)               # the second request is answered
+        v.apply(out)
+        if m.finished:
+            break
+    assert asked == ['slow', 'slow'] and m.photos == [('slow', True)]

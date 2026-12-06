@@ -2,6 +2,7 @@
 id: 2026-11-30-ground-raised-takeoff
 date: 2026-11-30
 kind: validation
+topic: ground-height
 skills: [ground-height-from-histogram]
 conditions:
   data: simulation (Gazebo runs), heights shifted by -0.8 m afterwards

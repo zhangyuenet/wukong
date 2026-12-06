@@ -329,6 +329,11 @@ def add_gutter(w: Writer, rng: random.Random, block_frame: Frame, start: Point, 
     gh = height - 0.04
     w.box(gf, 0, gy, gh - 0.01, (length, 0.16, 0.02), WHITE, base='gutter')
     w.box(gf, 0, gy + out_sign * 0.08, gh + 0.06, (length, 0.02, 0.14), WHITE, base='lip')
+    # The back, against the house, up past the roof's edge: without it a photo from
+    # above saw the wall below through the slot between the roof and the bottom, and
+    # an upper window there was taken for debris (2026-12-05). 靠房屋一侧的后壁，高过
+    # 屋面边缘：没有它时，从上方能透过屋面和槽底之间的缝看到下面的墙，上层窗户被当成了杂物。
+    w.box(gf, 0, gy - out_sign * 0.08, gh + 0.03, (length, 0.02, 0.10), WHITE, base='gutter')
     n = len(states)
     seg = length / n
     truth = {'name': label, 'owner': owner, 'height': round(gh, 3),

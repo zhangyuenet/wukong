@@ -92,6 +92,9 @@ class Output:
     events: List[str] = field(default_factory=list)   # human-readable log lines
     photo: Optional[str] = None           # take a photo now, with this label
     photo_gimbal: bool = False            # ... with the gimbal camera, not the forward one
+    # A photo is coming, with this camera (True: the gimbal's): subscribe to it now,
+    # so that frames flow by the time it is asked for. 即将拍照：现在就订阅相应的相机。
+    photo_soon: Optional[bool] = None
     gimbal: Optional[float] = None        # turn the gimbal camera to this pitch, degrees
     scan: Optional[str] = None            # capture a depth frame now, with this label
     decide: Optional[str] = None          # ask the mission layer for the next skills
@@ -117,6 +120,10 @@ class MissionConfig:
     photo_settle_speed: float = 0.15       # m/s
     photo_settle_time: float = 0.5         # s, continuously that still
     photo_timeout: float = 5.0             # s, give up on one photo or scan after this
+    # A photo with no frame by then is asked for again this many times first: a
+    # camera just subscribed was once not matched within 5 s. 照片超时后先重试这么多次：
+    # 刚订阅的相机曾在 5 秒内没有完成匹配。
+    photo_retries: int = 1
     # A gimbal photo waits for the gimbal to be measured within this of the
     # pitch asked for, asking again every gimbal_retry, and gives up after
     # gimbal_timeout at the viewpoint. 云台照片等云台实测角度到位；每隔 gimbal_retry
@@ -248,6 +255,7 @@ class Mission:
         self._carrot: Optional[Setpoint] = None     # setpoint sent, moving at max_speed
         self._asked_t: Optional[float] = None        # photo/scan/decide request sent
         self._gimbal_t = -math.inf                   # gimbal command last sent
+        self._retries = 0                            # photo asked again, this skill
         self._still_since: Optional[float] = None
         self._answered = False
         self._answer: object = None
@@ -264,6 +272,14 @@ class Mission:
     def request_land(self) -> None:
         """Ask to stop the mission and land (e.g. on Ctrl+C). Applied on the next step."""
         self._land_requested = True
+
+    def photo_pending(self, label: str) -> bool:
+        """Whether the mission is waiting for the photo with this label right now."""
+        if self.finished or self.index >= len(self.plan):
+            return False
+        s = self.plan[self.index]
+        return (isinstance(s, TakePhoto) and s.label == label and self._asked_t is not None
+                and not self._answered)
 
     def photo_done(self, ok: bool = True) -> None:
         """Tell the mission the photo it asked for has been taken (or failed)."""
@@ -380,10 +396,18 @@ class Mission:
         self._skill_start = s.t
         self._asked_t = None
         self._gimbal_t = -math.inf
+        self._retries = 0
         self._still_since = None
         self._answered = False
         self._answer = None
         out.events.append(f'skill {self.index + 1}/{len(self.plan)}: {describe(skill)}')
+        # A photo next, or now: the camera subscribes while the drone gets there.
+        # 下一个或当前动作是拍照：飞往视点期间相机就开始订阅。
+        nxt = self.plan[self.index + 1] if self.index + 1 < len(self.plan) else None
+        for photo in (skill, nxt):
+            if isinstance(photo, TakePhoto):
+                out.photo_soon = photo.gimbal_pitch is not None
+                break
         cur = self._target
         if isinstance(skill, Takeoff):
             x, y, z = self.to_ned(0.0, 0.0, skill.altitude)
@@ -726,6 +750,14 @@ class Mission:
                 if not self._answer:
                     out.events.append(f'{kind} "{skill.label}" failed, continuing')
                 self._next_skill(s, out)
+            elif (kind == 'photo' and s.t - self._asked_t > cfg.photo_timeout
+                  and self._retries < cfg.photo_retries):
+                self._retries += 1
+                self._asked_t = s.t
+                setattr(out, kind, skill.label)
+                out.photo_gimbal = gimbal is not None
+                out.events.append(f'photo "{skill.label}": no frame in '
+                                  f'{cfg.photo_timeout:g} s, asking again')
             elif s.t - self._asked_t > cfg.photo_timeout:
                 log.append((skill.label, False))
                 out.events.append(f'{kind} "{skill.label}" timed out, continuing')

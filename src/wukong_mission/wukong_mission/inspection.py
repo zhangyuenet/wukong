@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     import numpy as np
     from wukong_perception.heightmap import HeightMap
 
-    from .pathplan import PointSight, ViewConfig
+    from .pathplan import AboveConfig, PointSight, ViewConfig
 
 Point = Tuple[float, float]
 
@@ -69,6 +69,10 @@ class PhotoTarget:
     # corner can look like a boundary. 目标户在本段起点方向和终点方向是否有共用墙：
     # 端户朝整排尽头的方向没有，那里的转角可能被看成分界。
     walls: Tuple[bool, bool] = (True, True)
+    # The gimbal camera's pitch for a photo from above (degrees, negative down);
+    # None for a level photo with the forward camera. 从上方拍照时云台的俯仰角；
+    # 水平拍照（前视相机）时为 None。
+    gimbal_pitch: Optional[float] = None
 
 
 @dataclass
@@ -133,7 +137,8 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                     points: Optional['PointSight'] = None,
                     building: Optional[Sequence[HeightField]] = None,
                     seen_free: Optional[Callable[[Tuple[float, float, float]], bool]] = None,
-                    others: Optional['np.ndarray'] = None
+                    others: Optional['np.ndarray'] = None, gimbal: bool = False,
+                    above: Optional['AboveConfig'] = None
                     ) -> Tuple[List[Skill], Dict[str, PhotoTarget], List[Skipped]]:
     """
     Photograph every segment of the given eaves, flying around whatever is there.
@@ -147,8 +152,15 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     into a taller part of it (default: surfaces). A segment that cannot be photographed is
     skipped, with the reason recorded. Ends at home's position at a safe
     altitude, so a following ReturnHome only has to land.
+
+    gimbal: the vehicle has the gimbal camera (sensor class A+D). Each segment is
+    then photographed from above first (the viewpoint ladder's level 0,
+    pathplan.above_viewpoint), and from the side only where no viewpoint above
+    works. 有云台相机时每段先尝试从上方拍（视点阶梯第 0 级），不行再从侧面拍。
     """
-    from .pathplan import choose_viewpoint, Planner, route_home, side_viewpoint, ViewConfig
+    from .pathplan import (above_viewpoint, AboveConfig, choose_viewpoint, Planner, route_home,
+                           side_viewpoint, ViewConfig)
+    above = above or AboveConfig()
     planner = Planner(limits, home=home)
     view = view or ViewConfig()
     building = surfaces if building is None else building
@@ -168,7 +180,11 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
         for i, (a, b) in enumerate(segment_eave(e, n), 1):
             label = f'{e.name} segment {i} of {n}'
             mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            vp = choose_viewpoint(planner, mid, e.height, e.outward, surfaces, view)
+            found = (above_viewpoint(planner, mid, e.height, e.outward, surfaces, above)
+                     if gimbal else None)
+            vp, pitch = found if found is not None else (None, None)
+            if vp is None:
+                vp = choose_viewpoint(planner, mid, e.height, e.outward, surfaces, view)
             if vp is None and points is not None:
                 vp = side_viewpoint(planner, a, b, e.height, e.outward, points, view,
                                     seen_free, others)
@@ -176,7 +192,7 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                 skipped.append(Skipped(label, e.name, i, a, b,
                                        'no safe viewpoint that can see it'))
                 continue
-            views.append((label, i, n, a, b, mid, vp))
+            views.append((label, i, n, a, b, mid, vp, pitch))
         if views:
             plans.append((e, views))
 
@@ -188,7 +204,7 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
         e, views = plans.pop(best)
         if math.dist(pos, views[-1][6]) < math.dist(pos, views[0][6]):
             views = views[::-1]
-        for label, i, n, a, b, mid, vp in views:
+        for label, i, n, a, b, mid, vp, pitch in views:
             route = planner.path(pos, vp)
             if route is None:
                 skipped.append(Skipped(label, e.name, i, a, b, 'no safe path to its viewpoint'))
@@ -196,8 +212,9 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
             for p in route[:-1]:
                 skills.append(GoTo(*p))
             skills.append(GoTo(*vp, look_at=(round(mid[0], 2), round(mid[1], 2))))
-            skills.append(TakePhoto(label))
-            targets[label] = PhotoTarget(label, e.name, i, n, a, b, e.height, vp)
+            skills.append(TakePhoto(label, gimbal_pitch=pitch))
+            targets[label] = PhotoTarget(label, e.name, i, n, a, b, e.height, vp,
+                                         gimbal_pitch=pitch)
             pos = vp
     # Back above home, at an altitude from which the way is clear. 回到起飞点上方。
     route = route_home(planner, pos, home)

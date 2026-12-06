@@ -2,7 +2,8 @@
 id: 2026-12-04-clean-from-a-photo-that-cannot-show-the-bottom
 date: 2026-12-04
 kind: fix
-skills: []
+topic: what-a-view-shows
+skills: [channel-bottom-in-view]
 conditions:
   data: simulation
   platform: X500 quadcopter, PX4 SITL, Gazebo

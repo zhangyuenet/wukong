@@ -24,9 +24,11 @@ class _Judge:
     def __init__(self, boundary=None):
         self.boundary = boundary
         self.asked = []
+        self.questions = []
 
     def judge(self, instruction, label, question, path):
         self.asked.append(path)
+        self.questions.append(question)
         return Verdict(label, path, 'no', 'high', 'clean')
 
     def find_boundary(self, path, home_position):
@@ -61,11 +63,33 @@ def test_segment_not_in_the_picture_is_not_inspected(tmp_path):
 def test_report_says_what_was_judged_and_from_where(tmp_path):
     v = _task(_Judge())._inspect_one('s1', _photo(tmp_path), _target(), POSE, 123.0)
     x = v.extra
-    assert v.needs_attention == 'no'
+    assert v.needs_attention == 'partly'
     assert x['from'] == pytest.approx([10.5, -2.0], abs=0.06)
     assert x['to'] == pytest.approx([10.5, 2.0], abs=0.06)
     assert x['t'] == 123.0 and x['pose'] == list(POSE)
     assert 0 < x['columns'][0] < 960 < x['columns'][1] < 1920
+    # Seen from the side, nothing found: partly inspected, and the report says why.
+    # 从侧面看、没发现问题：报“部分检查”，并说明原因。
+    assert x['view'] == 'level' and 'only partly inspected' in v.findings
+    assert x['bottom_shown'] == 0.0
+
+
+def test_a_photo_from_above_is_cropped_across_the_gutter_and_asked_about_its_inside(tmp_path):
+    import math
+    from wukong_mission.gutter_task import ABOVE_QUESTION, crop_box
+    # 1 m out from the gutter, 3.2 m above it, facing it, the gimbal 72 deg down.
+    # 离水槽 1 米、高出 3.2 米、朝向水槽，云台向下 72 度。
+    target = PhotoTarget('s1', 'south gutter', 1, 3, (10.5, -2.0), (10.5, 2.0), 5.3,
+                         (9.5, 0.0, 8.5), gimbal_pitch=-72.0)
+    pose = (9.5, 0.0, 8.5, 0.0, 0.0, 0.0, math.radians(-72.0), 0.0)
+    (left, top, right, bottom), _ = crop_box(target, pose)
+    assert top < 540 < bottom and bottom - top > 200          # rows across the gutter
+    judge = _Judge()
+    v = _task(judge)._inspect_one('s1', _photo(tmp_path), target, pose, 0.0)
+    assert judge.questions == [ABOVE_QUESTION]
+    assert v.needs_attention == 'no' and v.extra['view'] == 'above'
+    assert v.extra['bottom_shown'] > 0.5
+    assert v.extra['from'] == pytest.approx([10.5, -2.0], abs=0.06)
 
 
 def test_boundary_seen_keeps_only_the_home_side(tmp_path):
@@ -75,7 +99,7 @@ def test_boundary_seen_keeps_only_the_home_side(tmp_path):
     t = _target(home=(10.5, -4.0), claim=((10.5, -2.0), (10.5, 1.0)))
     v = _task(judge)._inspect_one('s1', _photo(tmp_path), t, POSE, 0.0)
     assert judge.home_position < 0.1                          # told the home is to the left
-    assert v.needs_attention == 'no'
+    assert v.needs_attention == 'partly'
     assert v.extra['to'][1] == pytest.approx(0.0, abs=0.1)   # cut at the boundary seen
     assert v.extra['boundary'] == pytest.approx([10.5, 0.0], abs=0.1)
     assert "this home's side" in v.findings
@@ -91,7 +115,7 @@ def test_a_home_side_cut_short_is_judged_with_only_the_usual_context(tmp_path):
     judge = _Judge(boundary=0.85)
     t = _target(home=(10.5, 4.0), claim=((10.5, -2.0), (10.5, 2.0)))   # home to the east
     v = _task(judge)._inspect_one('s1', _photo(tmp_path), t, POSE, 0.0)
-    assert v.needs_attention == 'no' and "this home's side" in v.findings
+    assert v.needs_attention == 'partly' and "this home's side" in v.findings
     (left, _, right, _), (u0, u1) = crop_box(t, POSE)
     seg = u1 - u0
     c0, c1 = v.extra['columns']
@@ -115,7 +139,7 @@ def test_a_whole_segment_is_cropped_as_before(tmp_path):
 def test_no_boundary_seen_keeps_only_the_claim(tmp_path):
     t = _target(home=(10.5, -4.0), claim=((10.5, -2.0), (10.5, 1.0)))
     v = _task(_Judge())._inspect_one('s1', _photo(tmp_path), t, POSE, 0.0)
-    assert v.needs_attention == 'no'
+    assert v.needs_attention == 'partly'
     assert v.extra['from'][1] == pytest.approx(-2.0, abs=0.1)
     assert v.extra['to'][1] == pytest.approx(1.0, abs=0.1)   # not past the party wall as read
 
@@ -141,7 +165,7 @@ def test_boundary_beside_the_homes_point_keeps_its_side(tmp_path):
     judge = _Judge(boundary=0.07)                             # about east -1.7
     t = _target(home=(10.5, 0.0), claim=((10.5, -2.0), (10.5, 2.0)))
     v = _task(judge)._inspect_one('s1', _photo(tmp_path), t, POSE, 0.0)
-    assert v.needs_attention == 'no'
+    assert v.needs_attention == 'partly'
     assert v.extra['from'][1] == pytest.approx(-1.7, abs=0.15)
     assert v.extra['to'][1] == pytest.approx(2.0, abs=0.1)
 
@@ -153,7 +177,7 @@ def test_end_unit_ignores_a_boundary_toward_the_rows_end(tmp_path):
     t = _target(home=(10.5, -4.0), claim=((10.5, -2.0), (10.5, 2.0)))
     t.walls = (True, False)                                   # the row ends to the east
     v = _task(judge)._inspect_one('s1', _photo(tmp_path), t, POSE, 0.0)
-    assert v.needs_attention == 'no' and 'boundary' not in v.extra
+    assert v.needs_attention == 'partly' and 'boundary' not in v.extra
     assert v.extra['to'][1] == pytest.approx(2.0, abs=0.1)
 
 
@@ -197,3 +221,23 @@ def test_matching_gutters_by_direction():
     assert matching_gutters(eaves, ['north']) == ['northwest gutter']   # 30 deg off
     assert matching_gutters(eaves, ['south']) == ['southeast gutter']
     assert sorted(matching_gutters(eaves, ['east', 'west'])) == names
+
+
+def test_a_gimbal_once_reported_is_there_even_when_the_last_report_is_late():
+    # Heavy perception in a worker thread once held PX4's reports back for over a
+    # second; the photos were then planned from the side. 后台线程的计算曾让报告延迟
+    # 超过一秒，拍照被规划成从侧面拍。
+    class _Link:
+        gimbal_seen = True
+
+    class _Node:
+        link = _Link()
+
+    t = _task(_Judge())
+    assert not t.has_gimbal()              # no vehicle to ask
+    t._node = _Node()
+    assert t.has_gimbal()
+    _Link.gimbal_seen = False
+    assert not t.has_gimbal()
+    t.gimbal = True                        # said so, as the offline check does
+    assert t.has_gimbal()

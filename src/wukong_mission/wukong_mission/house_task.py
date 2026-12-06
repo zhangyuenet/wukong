@@ -2429,9 +2429,18 @@ class HouseTask(GutterTask):
             # Nothing unseen within the house margin of a side viewpoint.
             return voxels.first_blocked(p, p, limits.margin) is None
 
+        # From above with the gimbal camera where the vehicle has one, but not for a
+        # townhouse unit: where its home ends is read on the wall below the gutter,
+        # which a photo from above does not show. 有云台相机时从上方拍；联排单元除外：
+        # 户界要从水槽下方的墙面读出，从上方拍的照片看不到墙。
+        gimbal = self.has_gimbal() and unit_rect is None
+        self.gimbal_used = self.has_gimbal()
+        self.log('[house] photographing the gutters ' + (
+            'from above with the gimbal camera' if gimbal else
+            'from the side (no gimbal camera, or a townhouse unit): partly inspected only'))
         skills, targets, skipped = plan_inspection(
             chosen, [sight], here, self.start, limits, cfg, points=points, building=[house],
-            seen_free=seen_free, others=apart_pts)
+            seen_free=seen_free, others=apart_pts, gimbal=gimbal)
         skills.append(ReturnHome())          # ends at home already: replaces the rest
         if here != cur and not self.survey.seen_free_only:
             # Out of the margin first; seen_free_only, _run_queue does so.

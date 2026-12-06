@@ -61,6 +61,12 @@ class Px4Link:
         self._position_t = -1.0
         self._gimbal: tuple = (math.nan, math.nan)     # (pitch, roll), radians
         self._gimbal_t = -1.0
+        # Whether PX4 has ever reported a gimbal: the vehicle has one. Not whether
+        # the last report is fresh: heavy perception in a worker thread once held
+        # the reports back for over a second, and the photos were planned from the
+        # side. PX4 报告过云台就说明有云台；不看最近的报告是否新鲜：后台线程的大量感知
+        # 计算曾让报告延迟超过一秒，拍照被规划成了从侧面拍。
+        self.gimbal_seen = False
         # Recent poses by time, for depth frames taken in flight. 最近的位姿，按时间，
         # 用于飞行中的深度帧。
         self.history = PoseHistory()
@@ -138,6 +144,7 @@ class Px4Link:
         # 也与飞机不同。
         roll, pitch, _ = euler_from_quaternion(msg.q)
         self._gimbal, self._gimbal_t = (pitch, roll), self._now()
+        self.gimbal_seen = True
 
     def _on_timesync(self, msg: TimesyncStatus) -> None:
         # Only the DDS link's own: a ground station's MAVLink time sync publishes
