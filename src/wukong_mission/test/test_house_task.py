@@ -8,7 +8,7 @@ import math
 import numpy as np
 import pytest
 from wukong_flight.skills import (Box, check_plan, Decide, GoTo, HeightField, Land, margin_of,
-                                  ReturnHome, Scan, Takeoff, TakePhoto)
+                                  on_lot, ReturnHome, Scan, Takeoff, TakePhoto)
 from wukong_mission.explore import back_along, Stop, too_steep
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import (clip_to_window, CONTINUE, DISCOVERY, HouseTask, LOOK_AHEAD,
@@ -1304,6 +1304,39 @@ def test_the_house_is_on_the_owner_s_lot_however_a_neighbour_joins_on():
     assert t._found(hm)[0].cells.sum() == found[0].cells.sum()
     t.world = world()                                        # no lot: as it was
     assert len(t._by_lot(hm, joined, 20.0)) == 1
+
+
+def test_a_neighbour_seen_whole_is_not_taken_for_the_house_on_the_lot():
+    """Codex, PR 19: the neighbour's roof seen whole, too little of the house's yet."""
+    from wukong_perception.heightmap import HeightMap
+    neighbour = _block((15.0, 11.0), (12.0, 9.0), 6.0)       # past the lot's east edge
+    house = _block((5.0, 0.0), (3.0, 3.0), 6.0)              # 9 m^2 of roof seen so far
+    hm = HeightMap.from_points(np.vstack([house, neighbour]), res=0.2)
+    lim = dataclasses.replace(world().limits, lot=((-4.0, -5.5), (-4.0, 5.5), (30.0, 5.5),
+                                                   (30.0, -5.5)))
+    t = HouseTask(WorldMap('test', (), lim, 69, 42, search_radius=30.0),
+                  GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(), 'x')
+    t.depth = _Scans(_open_ground())
+    assert t._found(hm) == []                                # discovery goes on looking
+    t.world = world()                                        # no lot: the neighbour
+    assert len(t._found(hm)) == 1
+
+
+def test_off_the_lot_by_drift_plans_start_back_over_it():
+    """Codex, PR 19: drifted 0.3 m past the lot's edge, every plan from there was refused."""
+    lot = ((-4.0, -5.5), (-4.0, 5.5), (30.0, 5.5), (30.0, -5.5))
+    trail = [(4.0, 0.0, 6.0), (10.0, 0.0, 6.0), (10.0, 5.0, 6.0)]
+    t = _class_a(sum((_look_around(p) for p in trail), []))
+    t.world = dataclasses.replace(t.world, limits=dataclasses.replace(t.world.limits, lot=lot))
+    for p in trail:
+        t._record_trail(p)
+    t._update_voxels()
+    planner = Planner(t.world.limits, home=t.start)
+    here = (10.0, 5.8, 6.0)
+    assert planner.path(here, (20.0, 0.0, 6.0)) is None    # from off the lot: nothing
+    start = t._plan_start(here, planner)
+    assert on_lot(lot, start[0], start[1]) and math.dist(start, here) < 1.0
+    assert planner.path(start, (20.0, 0.0, 6.0)) is not None
 
 
 def test_out_of_a_margin_the_shorter_way_a_step_rather_than_the_trail_round():

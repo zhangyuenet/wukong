@@ -227,3 +227,11 @@ def test_a_plan_made_in_flight_off_the_lot_may_only_come_back_onto_it():
     drifted = (10.0, 5.8, 6.0)                                # 0.3 m off its east edge
     assert check_plan([GoTo(10.0, 4.0, 6.0), ReturnHome()], lim, initial=drifted).ok
     assert not check_plan([GoTo(10.0, 6.5, 6.0), ReturnHome()], lim, initial=drifted).ok
+    # Back over it, not off again by as much as it started (Codex, PR 19).
+    # 回到地块上方以后，不能再按起点的偏出距离出去。
+    errors = check_plan([GoTo(10.0, 4.0, 6.0), GoTo(20.0, 5.8, 6.0), GoTo(25.0, 5.8, 6.0),
+                         ReturnHome()], lim, initial=drifted).errors
+    assert errors and 'skill 2' in errors[0] and 'leaves the lot' in errors[0]
+    # Still off it, no further off than it is now. 仍在地块外时，不能比此刻更远。
+    assert not check_plan([GoTo(12.0, 5.6, 6.0), GoTo(14.0, 5.8, 6.0), GoTo(14.0, 4.0, 6.0),
+                           ReturnHome()], lim, initial=drifted).ok

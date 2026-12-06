@@ -272,8 +272,15 @@ def _leg_errors(limits: Limits, home: Tuple[float, float], a: Sequence[float],
 
 
 def _in_margin(planner: Planner, p: Sequence[float]) -> bool:
-    """Return whether p is within the margin of any of the planner's no-fly zones."""
-    return any(z.contains(*p[:3]) for z in planner.zones)
+    """
+    Return whether p is within the margin of any of the planner's no-fly zones, or off the lot.
+
+    Off the lot (drifted past its edge, Codex, PR 19) every plan from p is refused, as
+    within a margin, and the way out is the same: back along the trail or a step onto it.
+    在地块外（漂移越过边界）时，从 p 出发的规划全被拒绝，和在余量内一样，退出的办法也一样。
+    """
+    return (any(z.contains(*p[:3]) for z in planner.zones)
+            or not on_lot(planner.limits.lot, p[0], p[1]))
 
 
 def _heading_after(legs: Sequence[GoTo], heading: float) -> float:
@@ -852,14 +859,14 @@ class HouseTask(GutterTask):
         found = self._by_lot(hm, buildings(hm, self.start, min_height=s.min_building_height,
                                            min_area=area, unseen_gap=s.unseen_gap,
                                            open_from=self._update_voxels().open_down_from),
-                             area)
+                             area, off=False)
         if self.hint is None:
             return [b for b in found if b.distance <= self.world.search_radius]
         c = self.hint.approx_center
         near = [(_distance_to(hm, b.cells, c), b) for b in found]
         return [b for d, b in sorted(near, key=lambda x: x[0]) if d <= self.hint.radius]
 
-    def _by_lot(self, hm: HeightMap, found: list, min_area: float) -> list:
+    def _by_lot(self, hm: HeightMap, found: list, min_area: float, off: bool = True) -> list:
         """
         Return found with each building split where the owner's lot ends, nearest first.
 
@@ -868,8 +875,11 @@ class HouseTask(GutterTask):
         the house as one building across the gap when noise filled it
         (heightmap.buildings joins pieces across unseen cells; close_neighbours with
         3 deg of heading drift). Pieces under min_area are dropped; found as it is
-        without a lot. 要检查的房屋在业主的地块上，地块以外的部分属于邻居，不管它怎么连过来：
-        噪声填满 2 米的缝隙时，邻居的屋面曾与房屋连成一栋。
+        without a lot. off: keep the pieces off the lot (as what is in the way); without
+        them, only what may be the house (Codex, PR 19: a neighbour's roof seen whole
+        before enough of the house's was ended discovery on it). 要检查的房屋在业主的
+        地块上，地块以外的部分属于邻居，不管它怎么连过来：噪声填满 2 米的缝隙时，邻居的屋面
+        曾与房屋连成一栋。off：是否保留地块以外的部分（作为障碍）；不保留时只剩可能是房屋的。
         """
         lot = self.world.limits.lot
         if not lot or not found:
@@ -877,7 +887,7 @@ class HouseTask(GutterTask):
         on = _lot_mask(hm, lot)
         out = []
         for b in found:
-            for cells in (b.cells & on, b.cells & ~on):
+            for cells in (b.cells & on, b.cells & ~on) if off else (b.cells & on,):
                 if cells.sum() * hm.res ** 2 < min_area:
                     continue
                 idx = np.argwhere(cells)

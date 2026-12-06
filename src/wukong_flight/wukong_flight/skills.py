@@ -447,9 +447,11 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
 
     home = (float(start[0]), float(start[1]))
     pos = (home[0], home[1], 0.0) if initial is None else tuple(map(float, initial))
-    # Started off the lot (drifted past its edge): no further off. 从地块外开始（漂移
-    # 越过了边界）时，不能更远。
-    off_start = off_lot(limits.lot, pos[0], pos[1]) + DEPTH_TOLERANCE if limits.lot else 0.0
+    # Started off the lot (drifted past its edge): no further off, and once back over it,
+    # not off again (Codex, PR 19). 从地块外开始（漂移越过了边界）时，不能更远；回到地块
+    # 上方以后不能再出去。
+    off_allowed = (off_lot(limits.lot, pos[0], pos[1]) + DEPTH_TOLERANCE
+                   if limits.lot and initial is not None else 0.0)
     for i, skill in enumerate(plan, 1):
         where = f'skill {i} ({type(skill).__name__})'
         if isinstance(skill, Takeoff) and (i > 1 or initial is not None):
@@ -484,11 +486,14 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
             away = math.hypot(nxt[0] - home[0], nxt[1] - home[1])
             if away > limits.max_distance:
                 err(f'{where}: {away:.1f} m from home, the limit is {limits.max_distance} m')
-            off = leaves_lot(pos, nxt, limits.lot, limits.sample_step,
-                             off_start if initial is not None else 0.0)
+            off = leaves_lot(pos, nxt, limits.lot, limits.sample_step, off_allowed)
             if off is not None:
                 err(f'{where}: path from {_fmt(pos)} to {_fmt(nxt)} leaves the lot at '
                     f'(N {off[0]:.1f}, E {off[1]:.1f})')
+            if off_allowed > 0.0:
+                # Only as far off as the plan still is. 只放宽到计划此刻仍在地块外的距离。
+                still = off_lot(limits.lot, nxt[0], nxt[1])
+                off_allowed = 0.0 if still == 0.0 else min(off_allowed, still + DEPTH_TOLERANCE)
             for z, box in enumerate(boxes):
                 path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
                 name, m = box.name or '?', margins[z]
