@@ -194,6 +194,12 @@ class Block:
         self.roof = cfg.get('roof', 'gable')
         self.posts = bool(cfg.get('posts', False))      # open porch: posts, no walls
         self.low_side = cfg.get('low_side', 'right')    # shed only
+        # The face with the door and windows: right (-y, the default), left, start
+        # (-x) or end (+x). A gable end to the street has them there.
+        # 有门窗的一面；山墙朝街的房屋门窗在山墙上。
+        self.front = cfg.get('front', 'right')
+        if self.front not in ('right', 'left', 'start', 'end'):
+            raise ValueError(f'{name}: front must be right, left, start or end')
         if self.roof == 'hip' and self.L < self.W:
             raise ValueError(f'{name}: a hip roof needs length >= width')
         t = math.tan(self.pitch)
@@ -253,14 +259,24 @@ class Block:
                         (L2, -low * W2, self.ridge_h), (-L2, -low * W2, self.ridge_h)],
                     0.12, ROOF_COLOR)
         if details and not self.posts:
-            # A door and windows on the right (-y) face, so photos are not featureless.
-            w.box(f, 0, -W2 - 0.01, 1.05, (1.0, 0.02, 2.1), DOOR, base='door')
-            for x in (-L2 * 0.6, L2 * 0.6):
-                if abs(x) > 1.5:
-                    w.box(f, x, -W2 - 0.01, min(1.6, H - 1.2), (1.2, 0.02, 1.0), WINDOW,
-                          base='window')
+            # A door and windows on the front face, so photos are not featureless.
+            # 正面有门窗，照片不至于一片空白。
+            across = self.front in ('right', 'left')
+            half = L2 if across else W2                  # half the face's width
+            off = {'right': -W2, 'left': W2, 'start': -L2, 'end': L2}[self.front]
+            off += math.copysign(0.01, off)
+
+            def at(s: float) -> Tuple[float, float]:
+                return (s, off) if across else (off, s)
+
+            def size(width: float, height: float) -> Tuple[float, float, float]:
+                return (width, 0.02, height) if across else (0.02, width, height)
+            w.box(f, *at(0.0), 1.05, size(1.0, 2.1), DOOR, base='door')
+            for s in (-half * 0.6, half * 0.6):
+                if abs(s) > 1.5:
+                    w.box(f, *at(s), min(1.6, H - 1.2), size(1.2, 1.0), WINDOW, base='window')
                     if H > 5:
-                        w.box(f, x, -W2 - 0.01, H - 1.3, (1.2, 0.02, 1.0), WINDOW, base='window')
+                        w.box(f, *at(s), H - 1.3, size(1.2, 1.0), WINDOW, base='window')
 
 
 # -- gutters and debris ----------------------------------------------------------------------
@@ -570,4 +586,13 @@ def build(cfg: dict, name: str, out_dir: str) -> Tuple[str, dict, dict]:
              'limits': {'min_altitude': 1.5, 'max_altitude': 18.0, 'max_distance': 45.0,
                         'margin': 2.0},
              'camera': {'horizontal_fov_deg': 69, 'vertical_fov_deg': 42}}
+    if cfg.get('site'):
+        # The owner's answers before takeoff (world.WorldMap.house_kind). 业主起飞前的回答。
+        rough['site'] = dict(cfg['site'])
+    if cfg.get('lot'):
+        # The owner's lot: the drone is given it, as the owner would draw it, and the
+        # truth keeps it to check the flight against. 业主的地块：交给无人机（如同业主
+        # 画出来的），真值也保留一份，用来检查飞行。
+        lot = [[float(n), float(e)] for n, e in cfg['lot']]
+        rough['lot'] = truth['lot'] = lot
     return ''.join(models), truth, rough

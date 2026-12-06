@@ -151,8 +151,13 @@ def test_too_steep_is_more_than_twenty_degrees_up_or_down():
     assert not too_steep((-4.2, -5.4, 9.3), (-0.6, -5.4, 10.6125))
 
 
-def _nowhere(p):
+def _nowhere(a, b):
     return False
+
+
+def _in_column(a, b):
+    """Both ends within a metre of the takeoff point, above it."""
+    return all(math.hypot(p[0], p[1]) < 1.0 for p in (a, b))
 
 
 def _legs(start, route):
@@ -190,7 +195,7 @@ def test_no_slope_without_room_for_it_except_straight_up_in_the_open_column():
         return all(-2.0 <= p[0] <= 12.0 and abs(p[1]) <= 2.0 for p in (a, b))
     assert sloped((0.0, 0.0, 4.5), [(10.0, 0.0, 11.0)], walled_in, _nowhere) is None
     in_column = sloped((0.0, 0.0, 4.5), [(0.0, 0.0, 11.0), (10.0, 0.0, 11.0)], walled_in,
-                       lambda p: math.hypot(p[0], p[1]) < 1.0)
+                       _in_column)
     assert in_column == [(0.0, 0.0, 11.0), (10.0, 0.0, 11.0)]
 
 
@@ -228,7 +233,7 @@ def test_with_too_short_a_depth_range_only_level_and_the_column_remain():
     assert sloped(start, [(20.0, 0.0, 5.0)], _all_clear, _nowhere, flat, **k) == [
         (20.0, 0.0, 5.0)]
     up = [(0.0, 0.0, 9.0), (20.0, 0.0, 9.0)]
-    assert sloped(start, up, _all_clear, lambda p: math.hypot(p[0], p[1]) < 1.0, flat,
+    assert sloped(start, up, _all_clear, _in_column, flat,
                   **k) == up
 
 

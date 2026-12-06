@@ -49,27 +49,35 @@ import raycast  # noqa: E402
 from raycast import mesh_distance  # noqa: E402
 import trees  # noqa: E402
 
-from wukong_flight.skills import (check_plan, Decide, GoTo, Limits, ReturnHome,  # noqa: E402
-                                  Scan, Skill, Takeoff, TakePhoto)
+from wukong_flight.skills import (check_plan, Decide, GoTo, leaves_lot, Limits,  # noqa: E402
+                                  ReturnHome, Scan, Skill, Takeoff, TakePhoto)
 from wukong_mission.classify import TruthClassifier  # noqa: E402
 from wukong_mission.explore import too_steep  # noqa: E402
-from wukong_mission.gutter_task import crop_box, GutterRequest  # noqa: E402
+from wukong_mission.gutter_task import crop_box, DOWN_LABEL, GutterRequest  # noqa: E402
 from wukong_mission.house_task import HouseTask, OVERVIEW  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
 from wukong_mission.replay import Recorder  # noqa: E402
 from wukong_mission.world import load_world  # noqa: E402
 from wukong_perception.depth_record import DepthRecord, FLIGHT, SCAN  # noqa: E402
-from wukong_perception.geometry import DEPTH_RANGE, depth_rays, depth_to_points  # noqa: E402
+from wukong_perception.geometry import (DEPTH_CAMERAS, DEPTH_RANGE, depth_rays,  # noqa: E402
+                                        depth_to_points)
 
 
 class RayCastDepth:
-    """Stands in for DepthCamera: renders the generated world instead of reading ROS."""
+    """
+    Stands in for DepthCamera: renders the generated world instead of reading ROS.
+
+    down: class A+D's down-looking camera too, its scans and frames with the forward
+    camera's, as GutterTask.attach() joins them. 也渲染 A+D 的下视相机，扫描和帧与前视
+    相机的合在一起，和 GutterTask.attach() 一样。
+    """
 
     def __init__(self, tris: np.ndarray, drift: float = 0.0, seed: int = 0,
                  heading_drift: float = 0.0, record: bool = False,
-                 boxes: Optional[raycast.Boxes] = None) -> None:
+                 boxes: Optional[raycast.Boxes] = None, down: bool = False) -> None:
         self.tris = tris
         self.boxes = boxes             # trees, hit as boxes (raycast.load_boxes)
+        self.cameras = ['forward', 'down'] if down else ['forward']
         self.clouds, self.labels, self.poses = [], [], []
         # Pose-estimate error, a random walk from scan to scan: the image is
         # rendered from the true pose, converted with the estimated one. drift
@@ -98,10 +106,15 @@ class RayCastDepth:
         self.record: Optional[DepthRecord] = DepthRecord() if record else None
 
     def _keep(self, kind: str, label: str, depth: np.ndarray, stride: int,
-              pose: Sequence[float]) -> int:
+              pose: Sequence[float], camera: str = 'forward') -> int:
         if self.record is None:
             return -1
-        return self.record.add(kind, label, depth, stride, K, pose, True)
+        return self.record.add(kind, label, depth, stride, K, pose, True, camera)
+
+    def _render(self, pose: Sequence[float], stride: int, camera: str) -> np.ndarray:
+        offset, mount = DEPTH_CAMERAS[camera]
+        return raycast.render_depth(self.tris, pose, stride=stride, boxes=self.boxes,
+                                    offset_frd=offset, mount=mount)
 
     def _estimate(self, pose: Sequence[float]) -> Tuple[float, ...]:
         """Return the pose as the vehicle estimates it, with the errors of the moment."""
@@ -109,7 +122,6 @@ class RayCastDepth:
                 pose[3] + self.herr) + tuple(pose[4:])
 
     def capture(self, label: str, pose: Sequence[float], done: Callable[[bool], None]) -> None:
-        depth = raycast.render_depth(self.tris, pose, stride=4, boxes=self.boxes)
         if self.drift:
             self.err = np.clip(self.err + self.rng.normal(0, self.drift / 3, 3),
                                -self.drift, self.drift)
@@ -118,16 +130,22 @@ class RayCastDepth:
             self.herr = float(np.clip(self.herr + self.rng.normal(0, self.heading_drift / 3),
                                       -self.heading_drift, self.heading_drift))
         est = self._estimate(pose)
-        self.clouds.append(depth_to_points(depth, K, est, stride=4))
-        # Ray ends as float32, as DepthCamera gives them. 射线终点用 float32，与 DepthCamera 一致。
-        cam, ends, hit = depth_rays(depth, K, est, stride=4)
-        self.rays = getattr(self, 'rays', []) + [(cam, ends.astype(np.float32), hit)]
-        self._map.append((self._keep(SCAN, label, depth, 4, est), (*self.rays[-1], True)))
-        self.errors = getattr(self, 'errors', []) + [(*self.err, math.degrees(self.herr))]
-        self.labels.append(label)
-        # The pose it was converted with, as DepthCamera keeps it. 和 DepthCamera 一样，
-        # 记下转换时用的位姿。
-        self.poses.append(tuple(est) + (0.0,) * (6 - len(est)))
+        for camera in self.cameras:
+            offset, mount = DEPTH_CAMERAS[camera]
+            depth = self._render(pose, 4, camera)
+            self.clouds.append(depth_to_points(depth, K, est, offset, stride=4, mount=mount))
+            # Ray ends as float32, as DepthCamera gives them. 射线终点用 float32，与
+            # DepthCamera 一致。
+            cam, ends, hit = depth_rays(depth, K, est, offset, stride=4, mount=mount)
+            self.rays = getattr(self, 'rays', []) + [(cam, ends.astype(np.float32), hit)]
+            name = label if camera == 'forward' else label + DOWN_LABEL
+            self._map.append((self._keep(SCAN, name, depth, 4, est, camera),
+                              (*self.rays[-1], True)))
+            self.errors = getattr(self, 'errors', []) + [(*self.err, math.degrees(self.herr))]
+            self.labels.append(name)
+            # The pose it was converted with, as DepthCamera keeps it. 和 DepthCamera 一样，
+            # 记下转换时用的位姿。
+            self.poses.append(tuple(est) + (0.0,) * (6 - len(est)))
         done(True)
 
     def in_flight(self, a: Sequence[float], b: Sequence[float], heading: float) -> None:
@@ -137,11 +155,13 @@ class RayCastDepth:
         n = int(math.dist(a, b) // self.flight_step)
         for k in range(1, n + 1):
             p = [a[i] + (b[i] - a[i]) * k * self.flight_step / math.dist(a, b) for i in range(3)]
-            depth = raycast.render_depth(self.tris, (*p, heading), stride=8, boxes=self.boxes)
             est = self._estimate((*p, heading))
-            cam, ends, hit = depth_rays(depth, K, est, stride=8)
-            self._map.append((self._keep(FLIGHT, '', depth, 8, est),
-                              (cam, ends.astype(np.float32), hit, True)))
+            for camera in self.cameras:
+                offset, mount = DEPTH_CAMERAS[camera]
+                depth = self._render((*p, heading), 8, camera)
+                cam, ends, hit = depth_rays(depth, K, est, offset, stride=8, mount=mount)
+                self._map.append((self._keep(FLIGHT, '', depth, 8, est, camera),
+                                  (cam, ends.astype(np.float32), hit, True)))
 
     def take_frames(self) -> List[tuple]:
         """Return the frames for the voxel map since the last call, as DepthCamera does."""
@@ -193,19 +213,21 @@ class Flight:
     problems: List[str] = field(default_factory=list)
     scans: int = 0
     flown: float = 0.0               # m
-    # Legs climbing or descending more steeply than class A's slope outside the
-    # open column: (from, to). 竖直通道以外比 A 级坡度更陡的升降段。
+    # Legs climbing or descending more steeply than the vehicle's class allows
+    # (HouseTask._steep_ok): (from, to). 比这一类飞机允许的更陡的升降段。
     steep: List[tuple] = field(default_factory=list)
 
 
 def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: Limits,
-        tris: Optional[np.ndarray] = None, trees_: Sequence[tuple] = ()) -> Flight:
+        tris: Optional[np.ndarray] = None, trees_: Sequence[tuple] = (),
+        lot: Sequence[Tuple[float, float]] = ()) -> Flight:
     """
     Execute a plan with an ideal vehicle.
 
     trees_: (name, boxes, envelope) per tree: a leg nearer than the tree margin
     to a branch, or under a crown, is a problem. 每棵树：离枝条不到树木余量、或进入
-    树冠下方的航段都算问题。
+    树冠下方的航段都算问题。lot: the owner's lot (truth): a leg off it is a problem.
+    业主的地块：离开它的航段是问题。
     """
     pos = (start[0], start[1], 0.0)
     heading = task.facing
@@ -224,14 +246,17 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                 problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
                                 f'{new[2]:.1f} passes {d:.1f} m from the house at '
                                 f'N {n:.1f} E {e:.1f} alt {z:.1f}')
+            off = leaves_lot(pos, new, lot, 0.25)
+            if off is not None:
+                problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
+                                f'{new[2]:.1f} leaves the lot at N {off[0]:.1f} E {off[1]:.1f}')
             near = _near_tree(pos, new, trees_)
             if near:
                 name, (n, e, z), what = near
                 problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
                                 f'{new[2]:.1f} comes {what} of {name} at N {n:.1f} '
                                 f'E {e:.1f} alt {z:.1f} (margin {trees.TREE_MARGIN:g} m)')
-            if (too_steep(pos, new, task.explore.max_slope_deg)
-                    and not (task._in_column(pos) and task._in_column(new))):
+            if too_steep(pos, new, task.explore.max_slope_deg) and not task._steep_ok(pos, new):
                 out.steep.append((tuple(round(v, 1) for v in pos),
                                   tuple(round(v, 1) for v in new)))
             # The drone turns towards look_at as the leg starts (Mission).
@@ -341,9 +366,12 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
                      FakeJudge(), 'check all gutters', log=lambda m: print('  ', m),
                      facing=math.radians(truth.get('takeoff_facing_deg', 0.0)))
     world_sdf = os.path.join(gen, f'wukong_{name}.sdf')
-    task.gimbal = gimbal         # sensor class A+D by default, as scripts/sim.sh flies
+    # Sensor class A+D by default, as scripts/sim.sh flies: the gimbal camera and the
+    # down-looking depth camera. 默认是 A+D 类，和 sim.sh 一样：云台相机和下视深度相机。
+    task.gimbal = task.down_camera = gimbal
     task.depth = RayCastDepth(tris, drift, heading_drift=heading_drift,
-                              record=record is not None, boxes=raycast.load_boxes(world_sdf))
+                              record=record is not None, boxes=raycast.load_boxes(world_sdf),
+                              down=gimbal)
     trees_ = [(o['name'], raycast.boxes_from(o['boxes']), trees.envelope(o))
               for o in truth.get('obstacles', [])]
     if classify:
@@ -361,7 +389,8 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     print(f'== {name} (depth range {DEPTH_RANGE:g} m)')
     t0 = time.time()
     solid = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'), skip_debris=True)
-    flight = fly(task, plan, start, world.limits, solid, trees_)
+    flight = fly(task, plan, start, world.limits, solid, trees_,
+                 [tuple(p) for p in truth.get('lot', [])])
     photos, problems = flight.photos, flight.problems
     if recorder is not None:
         where = os.path.join(record, name)
@@ -373,7 +402,7 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
           f'planned ({flight.above} from above), {len(task.skipped)} skipped, '
           f'{flight.flown:.0f} m flown, '
           f'{len(flight.steep)} leg(s) steeper than {task.explore.max_slope_deg:.1f} deg '
-          f'outside the column, '
+          f'where not allowed, '
           f'{time.time() - t0:.0f}s')
     if verbose:
         for a, b in flight.steep:
@@ -386,7 +415,7 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     good = not problems and not missed
     if getattr(task, 'refusal', None):
         print(f'   not inspected: {task.refusal}')
-    _, scored, _ = evaluate.evaluate(planned_report(task), truth)
+    _, scored, _ = evaluate.evaluate(planned_report(task), truth, gimbal=gimbal)
     for p in scored:
         print('  ', p)
         good = False
@@ -422,7 +451,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('--no-classify', action='store_true',
                     help='skip the house-type judgement (the drone must then refuse to inspect)')
     ap.add_argument('--class-a', action='store_true',
-                    help='no gimbal camera: photograph from the side only (sensor class A)')
+                    help='no gimbal camera, no down-looking depth camera: photograph from the '
+                         'side only, change altitude as class A (sensor class A)')
     ap.add_argument('--record', metavar='DIR',
                     help="record every decision's inputs in DIR/<scenario> for "
                          'sim/decision_replay.py, as run_task does in flight')

@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 COMPASS_BEARING = {'north': 0, 'northeast': 45, 'east': 90, 'southeast': 135, 'south': 180,
                    'southwest': 225, 'west': 270, 'northwest': 315}
+# Added to a scan's label for the down camera's half of it. 下视相机那一半扫描的标签后缀。
+DOWN_LABEL = ' (down)'
 
 SEGMENT_QUESTION = (
     'This picture is cropped to ONE segment of a roof gutter: the white channel running '
@@ -343,6 +345,12 @@ class GutterTask:
         # 报告云台姿态；True/False 直接指定（离线检查）。
         self.gimbal: Optional[bool] = None
         self.gimbal_used: Optional[bool] = None     # what has_gimbal() said for the photos
+        # Whether the vehicle has class A+D's down-looking depth camera: None asks the
+        # camera (it has one if its camera info has come); True or False says so (the
+        # offline check, a replay). 车上是否有 A+D 的下视深度相机：None 时看是否收到了它的
+        # 相机参数；True/False 直接指定（离线检查、重放）。
+        self.down_camera: Optional[bool] = None
+        self.down = None                        # the down camera's DepthCamera, by attach()
         self._node = None
 
     def attach(self, node: 'MissionNode', record_depth: bool = False) -> None:
@@ -358,10 +366,40 @@ class GutterTask:
         # Frames in flight too, with the pose at the moment each was imaged.
         # 也取飞行中的帧，用成像时刻的位姿转换。
         self.depth = DepthCamera(node, node.pose_at, self.depth_clock, record=record_depth)
+        # Class A+D's down-looking camera, if the vehicle has one: its scans and its
+        # frames in flight join the forward camera's, one source of depth.
+        # A+D 的下视相机（如果有）：它的扫描和飞行中的帧并入前视相机的，作为同一个深度来源。
+        self.down = DepthCamera(node, node.pose_at, self.depth_clock,
+                                image_topic='/depth_down/image',
+                                info_topic='/depth_down/camera_info', camera='down',
+                                share=self.depth)
         self._node = node
-        node.on_scan = self.depth.capture
+        node.on_scan = self._scan
         node.on_decide = self.on_decide
         node.on_photo = self.on_photo
+
+    def _scan(self, label: str, pose: Sequence[float], done: Callable[[bool], None]) -> None:
+        """
+        Take a scan with every depth camera the vehicle has; then done(any of them saw).
+
+        The down camera's is labelled DOWN_LABEL more, after the forward camera's.
+        下视相机的扫描标签后加 DOWN_LABEL，排在前视相机的之后。
+        """
+        cameras = [self.depth] + ([self.down] if self.has_down_camera() else [])
+        results: List[bool] = []
+
+        def one(ok: bool) -> None:
+            results.append(ok)
+            if len(results) == len(cameras):
+                done(any(results))
+        for c in cameras:
+            c.capture(label if c is self.depth else label + DOWN_LABEL, pose, one)
+
+    def has_down_camera(self) -> bool:
+        """Return whether the vehicle has class A+D's down-looking depth camera."""
+        if self.down_camera is not None:
+            return self.down_camera
+        return self.down is not None and self.down.ready
 
     def on_decide(self, label: str, pose: Sequence[float]
                   ) -> Tuple[Optional[list], Optional[Limits], str]:

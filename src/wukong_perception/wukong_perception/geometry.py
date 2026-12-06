@@ -38,6 +38,10 @@ DOWN_OFFSET_FRD = (-0.130, -0.019, -0.188)
 DOWN_MOUNT = np.array([[0.0, 1.0, 0.0],
                        [0.0, 0.0, 1.0],
                        [1.0, 0.0, 0.0]])
+# The depth cameras a vehicle may carry, by name: (offset_frd, mount). Every frame
+# recorded for replay names its camera. 飞机可能装的深度相机，按名称：（安装位置，安装
+# 旋转）。为重放记录的每一帧都写明来自哪台相机。
+DEPTH_CAMERAS = {'forward': (CAMERA_OFFSET_FRD, None), 'down': (DOWN_OFFSET_FRD, DOWN_MOUNT)}
 
 # The gimbal's photo camera (PX4's gimbal in x500_wukong): it pitches about an
 # axis 0.041 m ahead of the body origin and 0.098 m above it, the lens 0.033 m

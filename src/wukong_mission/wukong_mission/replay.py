@@ -101,9 +101,13 @@ class Recorder:
             # How often the voxel map had taken frames, before and after: offline
             # it also takes some between decisions. 体素地图在决策前后各取过几次帧：
             # 离线时决策之间也会取。
+            # Whether the down camera was there for this decision: it is found
+            # in flight, once its camera info comes. 这次决策时是否有下视相机：飞行中
+            # 收到它的相机参数后才知道。
             event = {'decide': label, 'pose': [float(v) for v in pose],
                      'scans': len(depth.clouds), 'rays': len(getattr(depth, 'rays', [])),
-                     'takes_before': len(record.taken) if record is not None else None}
+                     'takes_before': len(record.taken) if record is not None else None,
+                     'down': bool(task.has_down_camera())}
             self.events.append(event)
             try:
                 out = decide(label, pose)
@@ -147,7 +151,7 @@ class ReplayError(RuntimeError):
 
 
 class ReplayDepth:
-    """Stands in for DepthCamera: what the recorded flight's camera had at each decision."""
+    """Stands in for DepthCamera: what the recorded flight's cameras had at each decision."""
 
     def __init__(self, record: DepthRecord) -> None:
         record.check_range()
@@ -278,6 +282,7 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
         if 'decide' not in e:
             continue
         depth.begin(e['scans'], e['rays'], e['takes_before'], e['takes'])
+        task.down_camera = bool(e.get('down', False))   # records before it had none
         try:
             _, _, note = task.on_decide(e['decide'], tuple(e['pose']))
         except ReplayError:

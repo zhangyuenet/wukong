@@ -8,7 +8,7 @@ import math
 import numpy as np
 import pytest
 from wukong_flight.skills import (Box, check_plan, Decide, GoTo, HeightField, Land, margin_of,
-                                  ReturnHome, Scan, Takeoff, TakePhoto)
+                                  on_lot, ReturnHome, Scan, Takeoff, TakePhoto)
 from wukong_mission.explore import back_along, Stop, too_steep
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import (clip_to_window, CONTINUE, DISCOVERY, HouseTask, LOOK_AHEAD,
@@ -186,6 +186,20 @@ def test_unsure_house_is_not_inspected(answer, error, why):
 def test_clear_row_answer_goes_on_with_the_survey():
     t = _classified(_row_answer())
     assert t._classify() is None and t.is_row
+
+
+def test_the_owner_s_answer_stands_over_the_photo_s():
+    """close_neighbours: a gable end between close neighbours judged a row's middle unit."""
+    t = _classified(_row_answer(confidence='low'))
+    t.world = dataclasses.replace(t.world, house_kind='detached')
+    assert t._classify() is None and not t.is_row
+    assert t.house.kind == 'detached' and t.house.source == 'site'
+    # The owner says a row, the photo shows no unit: not inspected, as before.
+    # 业主说是联排，照片读不出户界：和以前一样不检查。
+    from wukong_mission.classify import Classification
+    t = _classified(Classification('detached', 2, 'none', None, None, 'high', 'test', 'model'))
+    t.world = dataclasses.replace(t.world, house_kind='townhouse_row')
+    assert 'begins and ends' in t._classify()
 
 
 def test_an_answer_with_low_confidence_is_still_used():
@@ -528,14 +542,22 @@ def test_a_house_not_on_the_map_is_refused_before_takeoff():
                   '/tmp', FakeJudge(), 'x')
 
 
-def test_discovery_does_not_move_on_towards_something_in_the_way():
+@pytest.mark.parametrize('height, over', [(8.0, True), (15.0, False)])
+def test_discovery_does_not_move_on_towards_something_in_the_way(height, over):
+    """It may look over it from higher in the open column, if that is allowed (18 m)."""
     t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
                   'x', facing=0.0)
-    pole = [(5.0, 0.2, z) for z in np.arange(0.0, 8.0, 0.05)]     # 5 m north, too thin for a house
+    pole = [(5.0, 0.2, z) for z in np.arange(0.0, height, 0.05)]  # 5 m north, too thin for a house
     t.depth = _Scans(_open_ground(), pole)
     skills, _, note = t.on_decide(DISCOVERY, (0.0, 0.0, 6.0, 0.0))
-    assert skills is None
     assert 'something 5.0 m ahead' in note
+    if not over:
+        assert skills is None
+        return
+    up = next(g for g in skills if isinstance(g, GoTo))
+    assert (up.north, up.east) == (0.0, 0.0)
+    assert up.altitude == pytest.approx(height + 3.5, abs=0.1)
+    assert all(not isinstance(g, GoTo) or g.north == 0.0 for g in skills)   # not towards it
 
 
 def _class_a(frames):
@@ -660,8 +682,12 @@ def test_class_a_backs_out_of_the_margin_of_something_seen_only_on_arrival():
     skills, lim, note = t._run_queue((8.0, 0.0, 6.0, 0.0), limits, 'photos')
     assert 'backing out' in note
     moves = [(s.north, s.east, s.altitude) for s in skills if isinstance(s, GoTo)]
-    assert moves[:2] == [(8.0, 0.0, 6.0), (4.0, 0.0, 6.0)]     # turn round, back 4 m
-    assert t.trail[-1] == (4.0, 0.0, 6.0)                       # the way home starts there
+    # Out the shorter way: a step back, rather than 4 m back along the trail.
+    # 取较短的路出来：后退一步，而不是沿来路退 4 米。
+    out = next(m for m in moves if m != (8.0, 0.0, 6.0))
+    assert out[0] < 8.0 and math.dist(out, (8.0, 0.0, 6.0)) < 4.0
+    assert not wall.inflated(world().limits.margin).contains(*out)
+    assert t.trail[-1] == out                                   # the way home starts there
     assert check_plan(skills, lim, initial=(8.0, 0.0, 6.0)).ok
 
 
@@ -1146,3 +1172,203 @@ def test_photos_keep_the_tree_margin_from_a_tree_seen_only_after_takeoff(tmp_pat
     tree = Cylinder((3.0, 4.0), 1.0, 8.8, 'tree', margin=3.0)
     assert check_plan(skills, Limits(max_altitude=18, max_distance=45, max_skills=500,
                                      no_fly=(tree,)), initial=here).ok
+
+
+def test_class_a_d_goes_straight_down_anywhere_and_back_up_only_a_column_it_came_down():
+    """docs/OBSTACLE_AVOIDANCE.md section 3: its down camera sees below, nothing sees above."""
+    t = _class_a([])
+    top, low, higher = (8.0, 0.0, 9.0), (8.0, 0.0, 6.0), (8.0, 0.0, 9.5)
+    assert not t._steep_ok(top, low) and not t._steep_ok(low, top)     # class A
+    t.down_camera = True
+    assert t._steep_ok(top, low)                                       # straight down
+    assert not t._steep_ok(low, top)                                   # up: never came down here
+    assert not t._steep_ok(top, (9.0, 0.0, 6.0))                       # down, but not straight
+    t._record_trail(top)
+    t._record_trail(low)
+    assert t._steep_ok(low, top) and t._steep_ok((8.0, 0.0, 7.0), top)   # back up that column
+    assert not t._steep_ok(low, higher)                                # not past its top
+    assert t._column_top(low) == pytest.approx(9.0)
+    # Come down in two steps, a look between them: one column (row_middle).
+    # 分两段降下来、中间看了一眼：仍是同一条通道。
+    t._record_trail((14.0, 0.0, 9.6))
+    t._record_trail((14.0, 0.0, 8.3))
+    t._record_trail((14.0, 0.0, 4.5))
+    assert t._column_top((14.0, 0.0, 4.5)) == pytest.approx(9.6)
+    assert t._steep_ok((14.0, 0.0, 4.5), (14.0, 0.0, 9.6))
+    assert t._steep_ok((0.0, 0.0, 6.0), (0.0, 0.0, 12.0))             # the open column, as A
+
+
+def test_class_a_d_flies_level_to_above_a_viewpoint_then_straight_down():
+    """Class A needs a run three times the drop; class A+D comes straight down to it."""
+    t = _class_a([])
+    planner = Planner(world().limits, home=t.start)
+    cur, goal = (8.0, 0.0, 9.0), (12.0, 0.0, 6.0)
+    sloping = t._route(planner, cur, goal)
+    assert len(sloping) > 1 and t._legal(cur, sloping)
+    t.down_camera = True
+    way = t._route(planner, cur, goal)
+    # Down here, or over there: as long, both straight down. 在这里或那里竖直下降，一样长。
+    assert way in ([(12.0, 0.0, 9.0), goal], [(8.0, 0.0, 6.0), goal]) and t._legal(cur, way)
+    # Where it may not go down here, it goes down there. 这里不能下降时，到那里再降。
+    wall = Box(6.0, 10.0, -3.0, 3.0, 7.5, 'shed')
+    planner = Planner(dataclasses.replace(world().limits, no_fly=(wall,), margin=0.5),
+                      home=t.start)
+    assert t._route(planner, cur, goal) == [(12.0, 0.0, 9.0), goal]
+
+
+def test_class_a_d_looks_down_the_column_before_going_down_it_unseen():
+    """Not seen free below: from the top of the descent, the down camera looks first."""
+    import wukong_mission.house_task as house_task
+    t = _class_a([_frame((8.0, 0.0, 9.0), 0.0)])          # level, looking north, nothing below
+    t.down_camera = True
+    t._record_trail((8.0, 0.0, 9.0))
+    t._queue = [_photo(t, 'low', (12.0, 0.0, 4.0), (18.0, 0.0))]
+    t._queue_kind = 'inspect'
+    skills, _, note = t._run_queue((8.0, 0.0, 9.0, 0.0), world().limits, 'photos')
+    kinds = [type(k).__name__ for k in skills]
+    assert 'TakePhoto' not in kinds and kinds[kinds.index('Scan') + 1] == 'Decide'
+    before = [g for g in skills[:kinds.index('Scan')] if isinstance(g, GoTo)]
+    at = (before[-1].north, before[-1].east, before[-1].altitude) if before else (8.0, 0.0, 9.0)
+    assert at[2] == 9.0 and all(g.look_at is None or g is not before[-1] for g in before)
+    assert t._looks[-1][1] == house_task.DOWN                  # looking down, not along
+    assert 'looking along the way to low' in note
+    # Nothing new seen: it may look along the other way, then skips; never looks twice
+    # from one place the same way. 没有看到新的东西：可能再沿另一条路看一眼，然后跳过；
+    # 同一处同一方向不看两次。
+    for _ in range(4):
+        skills, _, _ = t.on_decide(CONTINUE, (*at, 0.0))
+        if t.skipped:
+            break
+        assert not any(isinstance(k, TakePhoto) for k in skills)
+        kinds = [type(k).__name__ for k in skills]
+        before = [g for g in skills[:kinds.index('Scan')] if isinstance(g, GoTo)]
+        at = (before[-1].north, before[-1].east, before[-1].altitude) if before else at
+    assert [k.label for k in t.skipped] == ['low']
+    assert len(t._looks) == len({(p, b) for p, b in t._looks})
+
+
+def test_discovery_climbs_in_the_open_column_to_look_over_a_gable_wall():
+    """A gable end 5 m ahead, too little of it a building: back in the column, up over it."""
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', facing=0.0)
+    gable = [(8.5, e, z) for e in np.arange(-4.5, 4.5, 0.1)
+             for z in np.arange(0.0, 9.0 - abs(e) * 0.8, 0.1)]
+    t.depth = _Scans(_open_ground(), gable)
+    t._record_trail((0.0, 0.0, 6.0))
+    t._record_trail((3.0, 0.0, 6.0))                         # moved on, out of the column
+    skills, _, note = t.on_decide(DISCOVERY, (3.0, 0.0, 6.0, 0.0))
+    legs = [g for g in skills if isinstance(g, GoTo)]
+    assert (legs[-1].north, legs[-1].east) == (0.0, 0.0)                   # back in the column
+    assert legs[-1].altitude == pytest.approx(9.0 + 3.0 + 0.5, abs=0.15)  # over it, and more
+    assert isinstance(skills[len(legs)], Scan) and 'look over it' in note
+
+
+def test_the_roof_ring_goes_above_the_edges_no_high_ring_station_faced():
+    """Faced from the front only: the roof ring covers the sides and the back, facing out."""
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', facing=0.0)
+    t.rect = Rectangle((15.0, 0.0), 17.0, 9.0, 0.0)           # north 6.5 .. 23.5, east -4.5 .. 4.5
+    t._faces = {'high ring station 1': ('high', (6.5, -3.0), (-3.0, -3.0, 10.0)),
+                'high ring station 2': ('high', (6.5, 3.0), (-3.0, 3.0, 10.0))}
+    stations = t._roof_stations()
+    assert stations
+    for (n, e), face in stations:
+        assert 6.5 < n < 23.5 and -4.5 < e < 4.5                       # above the roof
+        assert n > 6.5 + 4.5 - 0.5                                     # not at the front
+        out = (face[0] - n, face[1] - e)
+        assert min(abs(math.hypot(*out) - d) for d in (10.0, 10.0 * math.sqrt(2))) < 0.1
+        # ... facing out (a corner diagonally) ... 朝外（转角处斜向）
+        assert (abs(e) > 3.9 and out[1] * e > 0) or (n > 22.9 and out[0] > 0)   # ... from its edge
+    assert {round(e) for (_, e), _ in stations} >= {-4, 4}             # both sides
+    assert any(n > 22.9 for (n, _), _ in stations)                     # and the back
+
+
+def test_the_house_is_on_the_owner_s_lot_however_a_neighbour_joins_on():
+    """Two roofs across a gap filled by noise: one building, split where the lot ends."""
+    from wukong_perception.heightmap import buildings, HeightMap
+    house = _block((15.0, 0.0), (12.0, 9.0), 6.0)
+    neighbour = _block((15.0, 11.0), (12.0, 9.0), 6.0)
+    gap = _block((15.0, 5.5), (12.0, 2.2), 6.0)              # noise across the 2 m gap
+    hm = HeightMap.from_points(np.vstack([house, neighbour, gap]), res=0.2)
+    lim = dataclasses.replace(world().limits, lot=((-4.0, -5.5), (-4.0, 5.5), (30.0, 5.5),
+                                                   (30.0, -5.5)))
+    t = HouseTask(WorldMap('test', (), lim, 69, 42, search_radius=30.0),
+                  GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(), 'x')
+    t.depth = _Scans(_open_ground())
+    joined = buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0)
+    assert len(joined) == 1
+    found = t._by_lot(hm, joined, 20.0)
+    assert len(found) == 2
+    e = hm.origin[1] + (np.argwhere(found[0].cells)[:, 1] + 0.5) * hm.res
+    assert e.max() <= 5.5 and e.min() >= -4.6                # the house, on the lot, first
+    assert t._found(hm)[0].cells.sum() == found[0].cells.sum()
+    t.world = world()                                        # no lot: as it was
+    assert len(t._by_lot(hm, joined, 20.0)) == 1
+
+
+def test_a_neighbour_seen_whole_is_not_taken_for_the_house_on_the_lot():
+    """Codex, PR 19: the neighbour's roof seen whole, too little of the house's yet."""
+    from wukong_perception.heightmap import HeightMap
+    neighbour = _block((15.0, 11.0), (12.0, 9.0), 6.0)       # past the lot's east edge
+    house = _block((5.0, 0.0), (3.0, 3.0), 6.0)              # 9 m^2 of roof seen so far
+    hm = HeightMap.from_points(np.vstack([house, neighbour]), res=0.2)
+    lim = dataclasses.replace(world().limits, lot=((-4.0, -5.5), (-4.0, 5.5), (30.0, 5.5),
+                                                   (30.0, -5.5)))
+    t = HouseTask(WorldMap('test', (), lim, 69, 42, search_radius=30.0),
+                  GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(), 'x')
+    t.depth = _Scans(_open_ground())
+    assert t._found(hm) == []                                # discovery goes on looking
+    t.world = world()                                        # no lot: the neighbour
+    assert len(t._found(hm)) == 1
+
+
+def test_off_the_lot_by_drift_plans_start_back_over_it():
+    """Codex, PR 19: drifted 0.3 m past the lot's edge, every plan from there was refused."""
+    lot = ((-4.0, -5.5), (-4.0, 5.5), (30.0, 5.5), (30.0, -5.5))
+    trail = [(4.0, 0.0, 6.0), (10.0, 0.0, 6.0), (10.0, 5.0, 6.0)]
+    t = _class_a(sum((_look_around(p) for p in trail), []))
+    t.world = dataclasses.replace(t.world, limits=dataclasses.replace(t.world.limits, lot=lot))
+    for p in trail:
+        t._record_trail(p)
+    t._update_voxels()
+    planner = Planner(t.world.limits, home=t.start)
+    here = (10.0, 5.8, 6.0)
+    assert planner.path(here, (20.0, 0.0, 6.0)) is None    # from off the lot: nothing
+    start = t._plan_start(here, planner)
+    assert on_lot(lot, start[0], start[1]) and math.dist(start, here) < 1.0
+    assert planner.path(start, (20.0, 0.0, 6.0)) is not None
+
+
+def test_out_of_a_margin_the_shorter_way_a_step_rather_than_the_trail_round():
+    """close_neighbours: a margin seen at the roof ring's corner; 15 m back, or a step out."""
+    trail = [(4.0, 0.0, 6.0), (4.0, 8.0, 6.0), (10.0, 8.0, 6.0), (10.0, 2.0, 6.0)]
+    t = _class_a(sum((_look_around(p) for p in trail), []))
+    for p in trail:
+        t._record_trail(p)
+    # Woods north of the last stretch: at N 10 E 2 the drone is 1.2 m inside their margin;
+    # back along the trail the first point clear of it is 6 m back, a step south is out.
+    # 最后一段北边是树林：飞机在其余量内 1.2 米；沿来路要退 6 米，向南一步就出来了。
+    woods = HeightField((0.0, 0.0), 0.5, {(i, j): 12.0 for i in range(22, 26)       # N 11..13
+                                          for j in range(-6, 12)}, 'trees and the rest (seen)')
+    planner = Planner(dataclasses.replace(world().limits, no_fly=(woods,)), home=t.start)
+    here = (10.0, 2.0, 6.0)
+    assert _in_margin_of(planner, here)
+    t._update_voxels()                                      # as _run_queue does first
+    way = t._out_of_margin(here, planner)
+    assert len(way) == 1 and math.dist(way[0], here) < 2.5 and not _in_margin_of(planner, way[0])
+
+
+def _in_margin_of(planner, p):
+    return any(z.contains(*p) for z in planner.zones)
+
+
+def test_the_unseen_part_of_the_house_is_on_the_owner_s_lot():
+    from wukong_perception.heightmap import HeightMap
+    t = _row_task(Rectangle((15.0, 0.0), 13.0, 9.0, 0.0), None)
+    t.is_row = False
+    hm = HeightMap.from_points(np.array([[-10.0, -20.0, 0.0], [45.0, 20.0, 0.0]]), res=0.2)
+    east = lambda cells: max(hm.origin[1] + (j + 0.5) * 0.5 for _, j in cells)  # noqa: E731
+    assert east(t._unknown_cells(hm, 0.5).cells) == pytest.approx(4.5 + 1.0, abs=0.3)
+    t.world = dataclasses.replace(t.world, limits=dataclasses.replace(
+        t.world.limits, lot=((-4.0, -5.0), (-4.0, 5.0), (30.0, 5.0), (30.0, -5.0))))
+    assert east(t._unknown_cells(hm, 0.5).cells) <= 5.0 + 0.25     # a cell holding the edge

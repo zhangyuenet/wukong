@@ -241,3 +241,38 @@ def test_a_gimbal_once_reported_is_there_even_when_the_last_report_is_late():
     assert not t.has_gimbal()
     t.gimbal = True                        # said so, as the offline check does
     assert t.has_gimbal()
+
+
+class _Camera:
+    """Stands in for a DepthCamera: answers a capture at once, or later (done kept)."""
+
+    def __init__(self, ready=True, ok=True):
+        self.ready, self.ok, self.asked, self.waiting = ready, ok, [], None
+
+    def capture(self, label, pose, done):
+        self.asked.append(label)
+        self.waiting = done
+
+
+def test_a_scan_takes_both_depth_cameras_and_is_done_when_both_are():
+    from wukong_mission.gutter_task import DOWN_LABEL
+    t = _task(_Judge())
+    t.depth, t.down = _Camera(), _Camera()
+    said = []
+    t._scan('roof ring station 3', (1.0, 2.0, 9.0, 0.0), said.append)
+    assert t.depth.asked == ['roof ring station 3']
+    assert t.down.asked == ['roof ring station 3' + DOWN_LABEL]
+    t.depth.waiting(False)                       # the forward camera saw nothing (sky)
+    assert said == []
+    t.down.waiting(True)
+    assert said == [True]                        # the down camera saw the roof
+
+
+def test_without_the_down_camera_a_scan_is_the_forward_camera_s_alone():
+    t = _task(_Judge())
+    t.depth, t.down = _Camera(), _Camera(ready=False)    # its camera info never came
+    said = []
+    t._scan('look around 1', (0.0, 0.0, 6.0, 0.0), said.append)
+    assert t.down.asked == [] and not t.has_down_camera()
+    t.depth.waiting(True)
+    assert said == [True]

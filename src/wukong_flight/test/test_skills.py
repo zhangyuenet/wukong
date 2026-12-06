@@ -6,8 +6,8 @@ import math
 
 import pytest
 
-from wukong_flight.skills import (Box, check_plan, GoTo, Hover, Land, Limits, ReturnHome,
-                                  Scan, Takeoff, TakePhoto)
+from wukong_flight.skills import (Box, check_plan, GoTo, Hover, Land, leaves_lot, Limits,
+                                  off_lot, on_lot, ReturnHome, Scan, Takeoff, TakePhoto)
 
 # The house in sim/models/wukong_house, 15 m north of home: footprint
 # north 11..19, east -5..5, ridge at 5.3 m.
@@ -197,3 +197,41 @@ def test_a_zone_may_keep_a_margin_of_its_own():
     errors = check_plan([GoTo(0.0, 6.5, 5.0), Scan('x'), ReturnHome()], lim,
                         initial=here).errors
     assert any('within 3.0 m of no-fly box tree: move out of it first' in e for e in errors)
+
+
+# An L-shaped lot round the takeoff point: north -4..30, east -5.5..5.5, and a strip to
+# the east at the front (north -4..4, east 5.5..12). L 形地块。
+LOT = ((-4.0, -5.5), (-4.0, 12.0), (4.0, 12.0), (4.0, 5.5), (30.0, 5.5), (30.0, -5.5))
+
+
+def test_a_point_is_on_the_lot_inside_it_or_on_its_edge():
+    assert on_lot(LOT, 0.0, 0.0) and on_lot(LOT, 2.0, 10.0) and on_lot(LOT, 30.0, 0.0)
+    assert not on_lot(LOT, 10.0, 8.0) and not on_lot(LOT, -5.0, 0.0)
+    assert on_lot((), 100.0, 100.0)                         # no lot given: anywhere
+    assert off_lot(LOT, 10.0, 8.0) == pytest.approx(2.5) and off_lot(LOT, 0.0, 0.0) == 0.0
+
+
+def test_a_leg_may_not_leave_the_lot_even_between_two_points_on_it():
+    assert leaves_lot((2.0, 10.0), (20.0, 4.0), LOT, 0.25) is not None    # across the notch
+    assert leaves_lot((2.0, 10.0), (2.0, 0.0), LOT, 0.25) is None
+    lim = Limits(lot=LOT)
+    plan = [Takeoff(5), GoTo(2, 10, 5), GoTo(20, 4, 5), ReturnHome()]
+    errors = check_plan(plan, lim).errors
+    assert len(errors) == 1 and 'skill 3' in errors[0] and 'leaves the lot' in errors[0]
+    assert check_plan([Takeoff(5), GoTo(2, 10, 5), GoTo(2, 0, 5), GoTo(20, 0, 5), ReturnHome()],
+                      lim).ok
+
+
+def test_a_plan_made_in_flight_off_the_lot_may_only_come_back_onto_it():
+    lim = Limits(lot=LOT)
+    drifted = (10.0, 5.8, 6.0)                                # 0.3 m off its east edge
+    assert check_plan([GoTo(10.0, 4.0, 6.0), ReturnHome()], lim, initial=drifted).ok
+    assert not check_plan([GoTo(10.0, 6.5, 6.0), ReturnHome()], lim, initial=drifted).ok
+    # Back over it, not off again by as much as it started (Codex, PR 19).
+    # 回到地块上方以后，不能再按起点的偏出距离出去。
+    errors = check_plan([GoTo(10.0, 4.0, 6.0), GoTo(20.0, 5.8, 6.0), GoTo(25.0, 5.8, 6.0),
+                         ReturnHome()], lim, initial=drifted).errors
+    assert errors and 'skill 2' in errors[0] and 'leaves the lot' in errors[0]
+    # Still off it, no further off than it is now. 仍在地块外时，不能比此刻更远。
+    assert not check_plan([GoTo(12.0, 5.6, 6.0), GoTo(14.0, 5.8, 6.0), GoTo(14.0, 4.0, 6.0),
+                           ReturnHome()], lim, initial=drifted).ok

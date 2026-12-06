@@ -22,16 +22,18 @@ how to run a full inspection with Claude and score its report.
 
 ### See what it can do today
 
-This is the hardest scene Wukong takes on as of **2026-12-04**: `tree_corner`, a
-two-storey detached house with a garage and a porch, a neighbour 3.5 m away wall
-to wall, a spruce twice the ridge's height in front of the gap between them with
-branches down to the ground, and a narrow conifer against the front wall, taller
-than the eave. It needs the guide completed and a Claude API key in `.env`.
+This is the hardest scene Wukong takes on as of **2026-12-06**: `close_neighbours`, a
+two-storey house with a steep gable roof between two neighbours 3 m away wall to wall,
+too close for the drone to fly between the houses with its margins, tall woods behind
+the back yards where a survey ring would go, and a one-storey addition at the back. The
+owner's lot is given, from the street to the woods and to the middle of each gap, and
+every planned leg stays over it. It needs the guide completed and a Claude API key in
+`.env`.
 
 **Terminal 1 · Start the scene in Gazebo**
 
 ```bash
-SCENARIO=tree_corner ./scripts/sim.sh
+SCENARIO=close_neighbours ./scripts/sim.sh
 ```
 
 **Terminal 2 · Run the mission after Terminal 1 prints `PX4 logger restarted`**
@@ -41,30 +43,29 @@ source scripts/env.sh
 ros2 run wukong_mission run_task "Check all the gutters on the house next to me and tell me which sections need cleaning"
 ```
 
-The drone takes off, looks round and photographs the house so that Claude can
-tell what kind of house it is. It then circles the house at two heights, mapping
-it with a forward depth camera, flies only through space it has seen to be free,
-and treats the trees as obstacles rather than as part of the house, keeping
-3 m from them and never flying under a crown. It goes
-round the neighbour rather than between the houses, photographs each gutter
-section, lands, and writes a report: which sections need cleaning and which
-could not be inspected, and why. To watch it in Gazebo, drag with Shift held (or
-the middle button) to rotate, drag to pan and scroll to zoom; right-click
-`x500_wukong_0` in the entity tree and choose Follow to keep the drone in view.
-Score the report with the path the task prints in place of `RUN_DIR`:
+The drone takes off and, seeing only the gable end from the street, climbs over it to
+find the house. The owner has said before takeoff that the house stands alone, so the
+close neighbours are not taken for a townhouse row. With no room for a ring round the
+house, it surveys from above the roof's edge, mapping the eaves with a forward and a
+down-looking depth camera, and climbs or descends straight only where its cameras have
+seen the way free. It keeps 3 m from the trees, never flies under a crown, and
+photographs each gutter section from above with a gimbal camera, so that the gutter's
+bottom, where wet leaves and silt lie, is in view; then it lands and writes a report:
+which sections need cleaning and which could not be inspected, and why. To watch it in
+Gazebo, drag with Shift held (or the middle button) to rotate, drag to pan and scroll to
+zoom; right-click `x500_wukong_0` in the entity tree and choose Follow to keep the drone
+in view. Score the report with the path the task prints in place of `RUN_DIR`:
 
 ```bash
-python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
+python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth.json
 ```
 
-In the last evaluation (2026-12-04) it flew 26 survey stations, skipping one by
-the neighbour, photographed 21 sections, the north end of the gutter facing the
-neighbour among them, and judged 21 of 22 right, never within 2 m of the
-neighbour, 3 m of a branch, or under a crown. It does not pass yet: the south end
-of that gutter has no viewpoint from which the neighbour's gutter stays out of the
-photo, and the east gutter above the garage roof was not measured.
-Flying near trees and close neighbours is the current work. This section
-follows the hardest scene Wukong can take on as that changes.
+In the last evaluation (2026-12-06) it surveyed from 12 stations, 7 of them above the
+roof's edge, photographed all 12 gutter sections from above and judged all 12 right,
+the debris in the 4 sections that have it among them; the true flight stayed over the
+lot and 3 m from every branch. `tree_corner` (a neighbour 3.5 m away, a spruce in front
+of the gap) does not pass yet: the south half of the gutter facing the neighbour has no
+viewpoint. This section follows the hardest scene Wukong can take on as that changes.
 
 ### Where the project stands
 
@@ -109,6 +110,13 @@ ninth can only be photographed from the side), and a section seen only from the 
 reported as partly inspected, never as clean. Five of the ten scenes pass; in shade, a
 shadow in the gutter was sometimes taken for silt.
 
+Since 2026-12-06 a house between close neighbours, with no room for a ring round it, is
+surveyed from above its roof's edge; every planned leg stays over the owner's lot; and
+the owner's answer before takeoff, whether the house stands alone, stands over what the
+photo seemed to show. Seven of the eleven scenes pass. Open: the south half of
+`tree_corner`'s gutter facing the neighbour across the gap, the end of `tree_front`'s
+front gutter by the garage, and the shadow taken for silt.
+
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
 [detailed roadmap](docs/PLAN.md), [development notes](docs/DEV_SETUP.md), and
@@ -132,15 +140,16 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 ### 看看现在能做什么
 
-截至 **2026-12-04**，Wukong 能应对的最复杂场景是 `tree_corner`：一栋带车库和门廊的
-两层独立屋；邻居与它墙到墙相隔 3.5 米；两栋房子之间的缝前立着一棵约两倍屋脊高、
-枝条垂到地面的云杉；正面墙边贴着一棵比屋檐还高的窄柏。运行前需完成上手指南，并在
-`.env` 中填好 Claude API 密钥。
+截至 **2026-12-06**，Wukong 能应对的最复杂场景是 `close_neighbours`：一栋陡峭双坡屋顶的
+两层住宅，两侧邻居都只隔 3 米（墙到墙），无人机加上余量没法从房子之间飞过；后院之外、
+测绘环线本该经过的地方是高大的树林；房子后面还有一个一层的加建部分。场景给出了业主的
+地块（从街道到树林、两侧到缝隙中线），规划的每一段航线都在地块上方。运行前需完成上手
+指南，并在 `.env` 中填好 Claude API 密钥。
 
 **终端 1 · 在 Gazebo 中启动场景**
 
 ```bash
-SCENARIO=tree_corner ./scripts/sim.sh
+SCENARIO=close_neighbours ./scripts/sim.sh
 ```
 
 **终端 2 · 终端 1 出现 `PX4 logger restarted` 后运行任务**
@@ -150,23 +159,22 @@ source scripts/env.sh
 ros2 run wukong_mission run_task "检查我旁边这栋房子的所有水槽，告诉我哪些段需要清理"
 ```
 
-无人机起飞后先环视，拍一张房子全景照，由 Claude 判断房屋类型；然后在两个高度绕房子
-飞行，用前视深度相机建图，只穿过已确认为空的空间，把树当作障碍而不是房子的一部分，
-离树 3 米，从不飞进树冠下方；
-它从邻居外侧绕过去，而不是从两栋房子之间穿过；最后逐段拍摄水槽、降落，并写出报告：
-哪些段需要清理，哪些段无法检查以及原因。在 Gazebo 窗口中，按住 Shift 拖动（或按住
-中键拖动）旋转视角，拖动平移，滚轮缩放；在实体列表中右键 `x500_wukong_0` 选 Follow
+无人机起飞后，从街上只看得到山墙，于是越过山墙爬升去找房子。业主起飞前已说明这是独立屋，
+所以不会因为邻居很近而把它当成联排。房子周围没有地方绕圈，它就在屋檐内侧的屋顶上方测绘，
+用前视和下视两个深度相机给屋檐建图，只在相机确认为空的地方直上直下。它离树 3 米，从不
+飞进树冠下方，用云台相机从上方逐段拍水槽，让湿叶和泥沙所在的槽底进入画面；最后降落并
+写出报告：哪些段需要清理，哪些段无法检查以及原因。在 Gazebo 窗口中，按住 Shift 拖动（或
+按住中键拖动）旋转视角，拖动平移，滚轮缩放；在实体列表中右键 `x500_wukong_0` 选 Follow
 可让视角跟随无人机。把下方命令中的 `RUN_DIR` 换成任务打印的路径，为报告评分：
 
 ```bash
-python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
+python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth.json
 ```
 
-最近一次评测（2026-12-04）中，它飞了 26 个测绘站点（跳过邻居旁边的一个），拍了
-21 段（包括朝向邻居那条水槽的北端），22 段中判对 21 段，离邻居始终在 2 米以外，离树枝
-在 3 米以外，也没有飞进树冠下方。它还不能通过：那条水槽的南端找不到能让邻居的水槽不进
-照片的视点，车库屋顶上方的东檐也没量到。在树和近邻旁飞行
-正是当前的工作。本节会随着 Wukong 能应对的最复杂场景更新。
+最近一次评测（2026-12-06）中，它在 12 个站点测绘（其中 7 个在屋檐内侧的屋顶上方），
+从上方拍了全部 12 段水槽，12 段全部判对，包括有杂物的 4 段；真实航迹始终在地块上方，
+离每根树枝 3 米以外。`tree_corner`（邻居隔 3.5 米，缝隙前有一棵云杉）还不能通过：朝向
+邻居那条水槽的南半段找不到视点。本节会随着 Wukong 能应对的最复杂场景更新。
 
 ### 当前进度
 
@@ -196,6 +204,11 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/tree_corner/truth.json
 相机，尽量用云台相机从上方逐段拍水槽：在 Gazebo 中，这 9 段里找到了 8 段的杂物（第 9 段
 只能从侧面拍）；只从侧面拍过的段报告为“部分检查”，不再报“干净”。十个场景中五个通过；
 背阴处有时会把槽里的阴影当成泥沙。
+
+2026-12-06 起，夹在近邻之间、周围没地方绕圈的房子改为在屋檐内侧的屋顶上方测绘；规划的
+每一段航线都在业主的地块上方；业主起飞前回答的“是否独立屋”优先于照片的判断。十一个场景
+中七个通过。未解决：`tree_corner` 隔着缝隙朝向邻居那条水槽的南半段、`tree_front` 正面
+水槽靠车库的一端，以及被当成泥沙的阴影。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和

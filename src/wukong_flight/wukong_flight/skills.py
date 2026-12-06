@@ -304,6 +304,66 @@ class Limits:
     # Perception gives such zones this margin of their own.
     tree_margin: float = 3.0
     sample_step: float = 0.25        # m, resolution of the path check
+    # The owner's lot, as (north, east) corners in order, when the map gives it:
+    # every leg stays over it. Neighbours' lots are crossed only in an emergency, which
+    # is not planned (docs/PLAN.md M4, "Landing"). Empty: no lot given.
+    # 业主的地块（按顺序的北、东角点），地图给出时每一段航线都不离开它；只有紧急情况才越过
+    # 邻居的地块，那不在规划之内。为空时表示没有给出地块。
+    lot: Tuple[Tuple[float, float], ...] = ()
+
+
+def on_lot(lot: Sequence[Tuple[float, float]], north: float, east: float) -> bool:
+    """Return whether (north, east) is over the lot (its edge counts as on it); True if none."""
+    if not lot:
+        return True
+    inside = False
+    n = len(lot)
+    for i in range(n):
+        (n1, e1), (n2, e2) = lot[i], lot[(i + 1) % n]
+        # On an edge: on the lot. 在边上算在地块上。
+        cross = (n2 - n1) * (east - e1) - (e2 - e1) * (north - n1)
+        if (abs(cross) <= 1e-9 * max(1.0, math.hypot(n2 - n1, e2 - e1))
+                and min(n1, n2) - 1e-9 <= north <= max(n1, n2) + 1e-9
+                and min(e1, e2) - 1e-9 <= east <= max(e1, e2) + 1e-9):
+            return True
+        if (e1 > east) != (e2 > east):
+            at = n1 + (east - e1) * (n2 - n1) / (e2 - e1)
+            if north < at:
+                inside = not inside
+    return inside
+
+
+def off_lot(lot: Sequence[Tuple[float, float]], north: float, east: float) -> float:
+    """Return how far (north, east) is off the lot, m: 0 over it, or with no lot."""
+    if on_lot(lot, north, east):
+        return 0.0
+    best = math.inf
+    for i in range(len(lot)):
+        (n1, e1), (n2, e2) = lot[i], lot[(i + 1) % len(lot)]
+        dn, de = n2 - n1, e2 - e1
+        k = ((north - n1) * dn + (east - e1) * de) / max(dn * dn + de * de, 1e-12)
+        k = min(1.0, max(0.0, k))
+        best = min(best, math.hypot(north - n1 - k * dn, east - e1 - k * de))
+    return best
+
+
+def leaves_lot(a: Sequence[float], b: Sequence[float], lot: Sequence[Tuple[float, float]],
+               step: float, allowed: float = 0.0) -> Optional[Tuple[float, float]]:
+    """
+    Return the first (north, east) of the straight leg a -> b off the lot, or None.
+
+    allowed: how far off the lot a point may be (a plan made in flight may start a little
+    off it, the drone having drifted; it must not go further off). 允许离开地块的距离：
+    飞行中的计划可能从稍稍偏出地块的地方开始（飞机有漂移），但不能更远。
+    """
+    if not lot:
+        return None
+    n = max(1, int(math.ceil(math.dist(a[:2], b[:2]) / step)))
+    for i in range(n + 1):
+        p = (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
+        if not on_lot(lot, *p) and off_lot(lot, *p) > allowed:
+            return p
+    return None
 
 
 def margin_of(zone: NoFly, limits: Limits) -> float:
@@ -387,6 +447,11 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
 
     home = (float(start[0]), float(start[1]))
     pos = (home[0], home[1], 0.0) if initial is None else tuple(map(float, initial))
+    # Started off the lot (drifted past its edge): no further off, and once back over it,
+    # not off again (Codex, PR 19). 从地块外开始（漂移越过了边界）时，不能更远；回到地块
+    # 上方以后不能再出去。
+    off_allowed = (off_lot(limits.lot, pos[0], pos[1]) + DEPTH_TOLERANCE
+                   if limits.lot and initial is not None else 0.0)
     for i, skill in enumerate(plan, 1):
         where = f'skill {i} ({type(skill).__name__})'
         if isinstance(skill, Takeoff) and (i > 1 or initial is not None):
@@ -421,6 +486,14 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
             away = math.hypot(nxt[0] - home[0], nxt[1] - home[1])
             if away > limits.max_distance:
                 err(f'{where}: {away:.1f} m from home, the limit is {limits.max_distance} m')
+            off = leaves_lot(pos, nxt, limits.lot, limits.sample_step, off_allowed)
+            if off is not None:
+                err(f'{where}: path from {_fmt(pos)} to {_fmt(nxt)} leaves the lot at '
+                    f'(N {off[0]:.1f}, E {off[1]:.1f})')
+            if off_allowed > 0.0:
+                # Only as far off as the plan still is. 只放宽到计划此刻仍在地块外的距离。
+                still = off_lot(limits.lot, nxt[0], nxt[1])
+                off_allowed = 0.0 if still == 0.0 else min(off_allowed, still + DEPTH_TOLERANCE)
             for z, box in enumerate(boxes):
                 path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
                 name, m = box.name or '?', margins[z]

@@ -550,6 +550,83 @@ decisions are the owner's):
     for silt (basic's north gutter, 3 of 7 flights of that house); eaves measured short by
     the survey (two_storey's south, two_storey_below_lip's east, tree_front's south);
     tree_corner's gutter facing the neighbour, its south end within the spruce's margin.
+- **Surveying from above the roof** (2026-12-05, step 4b), on `close_neighbours`: a
+  two-storey house with a steep gable roof (40°), its ridge from the street to the back,
+  so that both long gutters face gaps of 3 m wall to wall to the neighbours; tall woods
+  behind the back yards, where a survey ring would go; a one-storey addition at the back
+  with a gutter towards them. No drone fits in the gaps with its margins, and no ring
+  goes round the house.
+  - **The owner's lot**: the map may give it (`lot`, the owner draws it before takeoff;
+    later a site prior). Every planned leg stays over it (`Limits.lot`: the planner keeps
+    to it, `check_plan` rejects a leg that leaves it; a plan made in flight a little off it
+    may only come back). The house to inspect is the building on it, however a neighbour
+    joins on across the gap (`HouseTask._by_lot`). The score checks the true flight
+    against it (`sim/evaluate.py`, 0.5 m allowed for the vehicle's position error).
+  - **The down camera in the mission** (class A+D): a scan takes both depth cameras, and
+    both cameras' frames in flight go to the voxel map; both are recorded for replay.
+  - **Class A+D's climbs and descents** (OBSTACLE_AVOIDANCE.md section 3):
+    straight down anywhere, flown once what it sweeps is seen free, the down camera looking
+    down from its top first where it is not; straight up only in the open column or back
+    up a column it came down.
+  - **Discovery looks over a gable end**: from 6 m up a house with its gable end to the
+    street shows a wall, too little of it to be a building, and discovery does not move
+    towards what it cannot tell. It now goes back into the open column and climbs over
+    what stands ahead, then moves on over the house.
+  - **The roof ring**: where the high ring could not stand (off the lot, in the woods'
+    margins), class A+D surveys from above the roof's edge instead: a station every 6 m,
+    0.5 m inside the edge, as high as a roof look, facing out; the down camera sees the
+    eave below. A station in a margin moves up to 3 m towards the ridge (the down
+    camera's wider side then lies across the eave). The far side of the steep roof, behind
+    the ridge, was never seen by a scan; the building's unseen cells are now capped also by
+    columns the voxel map has seen free from above (frames in flight), which only steers
+    the planner.
+  - The scene states what can be photographed from above (`trees.expectation`,
+    `expect_from: above`); a vehicle without a gimbal (`--class-a`) is excused those.
+  - Offline (`sim/mission_check.py`): close_neighbours passes, both long gutters
+    measured 13.6 m of 14 m, all 12 sections photographed from above, over the lot and
+    clear of the woods; the other scenes as before, the townhouse rows with shorter
+    flights (row_middle 308 m, was 444 m), class A+D coming straight down to the photos
+    at the back. With pose errors (`--drift 0.2 --heading-drift 3`) the steep roof seen
+    from a corner reads rough, and is taken for a crown: it does not pass yet.
+  - In Gazebo four flights each found a problem, now fixed (knowledge episodes of
+    2026-12-05 and -06): the gable end, plain and between close neighbours, was judged a
+    middle unit of a row (the owner's answer now stands over the photo's, and the scene's
+    gable has its front door and windows); the roof ring stopped at the back corner (a
+    margin left 15 m round, the far side of the roof never looked at, unseen cells over
+    the gap); four photos asked twice had no gimbal pitch. In one flight the node's ticks
+    stopped for 13.7 s right after a decision and PX4 left offboard mode
+    (`log/eval_m2/20261205-235629`, kept); the cause was not found, and the node now logs
+    stalled ticks and long garbage collections.
+  - close_neighbours passes in Gazebo (`log/eval_m2/20261206-005248`, kept): 12 of 12
+    sections right, the debris in all four sections that have it found from above, the
+    true flight over the lot and 3 m from every branch.
+  - The first full evaluation (`log/eval_m2/20261206-010242`, kept) found two more
+    problems (knowledge episodes of 2026-12-06):
+    - With the down camera's stream added, gimbal photos went 5 to 10 s without a frame,
+      though the node kept up: 12 of 157 were asked twice and two never taken (rotated,
+      two_storey). A 6 MB frame comes in about a hundred fragments, and the photo camera
+      was subscribed best effort; it now subscribes reliably when the publisher is
+      (`camera.Camera._qos`).
+    - tree_corner's photo was judged a townhouse middle unit (2 of its 21 Gazebo flights
+      so far judged a townhouse), the rest of the house was taken for its neighbours, and
+      15 problems were scored. Its neighbour is 3.5 m off, as close_neighbours' are; the
+      scene now gives the owner's answer too (`site: {kind: detached}`).
+  - Final evaluation (`log/eval_m2/20261206-010242`, with two_storey, rotated, tree_corner
+    and tree_front flown again after those fixes in `log/eval_m2/20261206-030808`, both
+    kept): 7 of 11 scenes pass (basic_below_lip, clean, close_neighbours, rotated, row_end,
+    row_middle, two_storey; 4a: 5 of 10), 166 of 171 judgements right; after the fix no
+    photo was asked twice (0 of 89).
+  - Open:
+    - the shadow in basic's shaded north gutter taken for silt (as in 4a);
+    - two_storey_below_lip's garage south section 2, debris below the lip seen only from
+      the side, reported partly inspected;
+    - tree_corner's west gutter, facing the neighbour across the gap: its south half has
+      no viewpoint (in 4a none of it had);
+    - tree_front: the east end of the main south gutter, by the garage, skipped (no way
+      there clear); in the first run the garage's south section 3, its viewpoint in the
+      bare tree's margin, which the survey now measures whole (5 m, was 2.4 m);
+    - offline with pose errors close_neighbours' steep roof still reads as a crown;
+    - the 13.7 s stall of `log/eval_m2/20261205-235629`, not seen again.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

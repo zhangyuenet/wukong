@@ -45,3 +45,22 @@ def test_a_record_is_converted_again_only_with_its_own_depth_range():
     other = geometry.DEPTH_RANGE + 8.5
     with pytest.raises(ValueError, match=f'WUKONG_DEPTH_RANGE={other:g}'):
         DepthRecord(other).check_range()
+
+
+def test_a_frame_of_the_down_camera_converts_again_as_the_down_camera(tmp_path):
+    rec = DepthRecord()
+    pose = (1.0, -2.0, 9.0, 0.3, 0.0, 0.0)
+    d = _depth(2)
+    rec.add(SCAN, 'roof ring station 1 (down)', d, 4, K, pose, True, 'down')
+    rec.add(SCAN, 'roof ring station 1', d, 4, K, pose, True)
+    path = str(tmp_path / 'rec.npz')
+    rec.save(path)
+    down, forward = DepthRecord.load(path).frames
+    assert (down.camera, forward.camera) == ('down', 'forward')
+    offset, mount = geometry.DEPTH_CAMERAS['down']
+    want = depth_to_points(d, K, pose, offset, stride=4, mount=mount)
+    np.testing.assert_array_equal(down.points(), want)
+    assert down.points()[:, 2].max() < pose[2]               # all below the vehicle
+    assert not np.array_equal(forward.points(), want)
+    with pytest.raises(ValueError):
+        rec.add(SCAN, 'x', d, 4, K, pose, True, 'up')

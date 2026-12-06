@@ -252,6 +252,8 @@ def expect_segments(truth: dict, world_path: str, limits: dict) -> None:
     """
     Mark each target segment with what the scene allows: "photo", or "skip" and why.
 
+    "photo" from the side, or only from above (expect_from).
+
     By trees.expectation, against the world just written: missing a "photo"
     segment is over-cautious, and a "skip" one must be reported with a reason
     (sim/evaluate.py). 按刚写出的世界判断每段目标水槽能否拍到：漏拍“photo”段算过于保守，
@@ -262,17 +264,19 @@ def expect_segments(truth: dict, world_path: str, limits: dict) -> None:
     import trees
     tris = raycast.load_triangles(world_path)
     boxes = raycast.load_boxes(world_path)
-    envelopes = [trees.envelope(t) for t in truth['obstacles']]
+    envelopes = [trees.envelope(t) for t in truth.get('obstacles', [])]
+    lot = [tuple(p) for p in truth.get('lot', [])]
     for g in truth['gutters']:
         if not g.get('target', True):
             continue
         for seg in g['segments']:
-            ok, why = trees.expectation(tuple(seg['from']), tuple(seg['to']), g['height'],
-                                        g['side_bearing_deg'], tris, boxes, limits,
-                                        envelopes=envelopes)
+            ok, what = trees.expectation(tuple(seg['from']), tuple(seg['to']), g['height'],
+                                         g['side_bearing_deg'], tris, boxes, limits,
+                                         envelopes=envelopes, lot=lot, above=True)
             seg['expect'] = 'photo' if ok else 'skip'
-            if not ok:
-                seg['expect_why'] = why
+            # From above only: class A (no gimbal camera) need not photograph it.
+            # 只能从上方拍：A 级（没有云台相机）可以不拍。
+            seg['expect_from' if ok else 'expect_why'] = what
 
 
 def load(path: str) -> dict:
@@ -339,7 +343,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     world_path = os.path.join(out, f'{world_name}.sdf')
     with open(world_path, 'w', encoding='utf-8') as f:
         f.write(world_sdf(world_name, model))
-    if truth.get('obstacles'):
+    if truth.get('obstacles') or truth.get('lot'):
         expect_segments(truth, world_path, rough['limits'])
     with open(os.path.join(out, 'truth.json'), 'w', encoding='utf-8') as f:
         json.dump(truth, f, indent=2)

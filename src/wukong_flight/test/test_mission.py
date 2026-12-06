@@ -257,6 +257,29 @@ def test_a_gimbal_photo_waits_for_the_gimbal_then_uses_its_camera():
     assert m.photos == [('from above', True)] and m.phase == Phase.DONE
 
 
+def test_a_gimbal_photo_asked_again_keeps_the_attitude_measured_at_its_first_asking():
+    # close_neighbours in Gazebo: by the second asking the gimbal's report was late, and
+    # the photo's pose had no pitch. 第二次请求时云台报告已过时，照片位姿没有俯仰角。
+    m = Mission([Takeoff(5), TakePhoto('from above', gimbal_pitch=-80.0), Land()],
+                MissionConfig(photo_timeout=0.5))
+    v = FakeVehicle()
+    v.s = replace(v.s, gimbal_pitch=math.radians(-80.0), gimbal_roll=math.radians(0.5))
+    asked = []
+    for _ in range(3000):
+        out = m.step(v.s)
+        if out.photo is not None:
+            asked.append(out.photo_attitude)
+            v.s = replace(v.s, gimbal_pitch=math.nan, gimbal_roll=math.nan)   # report late
+            if len(asked) == 2:
+                m.photo_done(True)
+        v.apply(out)
+        if m.finished:
+            break
+    assert len(asked) == 2 and asked[0] == asked[1] == pytest.approx(
+        (math.radians(-80.0), math.radians(0.5)))
+    assert m.photos == [('from above', True)]
+
+
 def test_a_gimbal_already_there_is_not_turned_but_its_camera_still_takes_the_photo():
     # The node must then subscribe to the gimbal camera at the photo (Codex, PR 17).
     # 此时节点要在拍照时订阅云台相机。

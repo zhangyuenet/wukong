@@ -7,8 +7,8 @@ import math
 import numpy as np
 import pytest
 
-from wukong_flight.skills import (check_plan, GoTo, HeightField, Limits, ReturnHome, Takeoff,
-                                  TakePhoto)
+from wukong_flight.skills import (check_plan, GoTo, HeightField, Land, Limits, ReturnHome,
+                                  Takeoff, TakePhoto)
 from wukong_mission.inspection import InspectionConfig, plan_inspection, runs_into_taller
 from wukong_mission.pathplan import (CAMERA_ABOVE_BODY, choose_viewpoint, line_of_sight, Planner,
                                      PointSight, shows_others)
@@ -315,3 +315,17 @@ def test_with_a_gimbal_each_segment_is_photographed_from_above_first():
     # Without one, from the side as before. 没有云台时照旧从侧面拍。
     skills, _, _ = plan_inspection([eave], [house], (4.0, 0.0, 6.4), (0.0, 0.0), lim)
     assert all(s.gimbal_pitch is None for s in skills if isinstance(s, TakePhoto))
+
+
+def test_paths_keep_over_the_owner_s_lot():
+    """A narrow lot: round the house its own way, never over the neighbours' side."""
+    import dataclasses
+    lot = ((-5.0, -6.0), (-5.0, 6.0), (30.0, 6.0), (30.0, -6.0))
+    p = Planner(dataclasses.replace(LIMITS, lot=lot), home=(0.0, 0.0))
+    assert not p.free((5.0, 7.0, 5.0)) and p.free((5.0, 5.0, 5.0))
+    assert 'off the lot' in p.why_blocked((5.0, 5.0, 5.0), (5.0, 7.0, 5.0))
+    route = p.path((5.0, 0.0, 5.0), (22.0, 0.0, 5.0))       # past the house, 6 m tall
+    pts = [(5.0, 0.0, 5.0)] + route
+    assert route and all(-6.0 <= q[1] <= 6.0 for q in pts)
+    plan = [Takeoff(5.0), GoTo(5.0, 0.0, 5.0)] + [GoTo(*q) for q in route] + [Land()]
+    assert check_plan(plan, dataclasses.replace(LIMITS, lot=lot, max_skills=200)).ok

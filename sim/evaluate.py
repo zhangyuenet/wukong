@@ -30,13 +30,15 @@ Three things are checked, separately:
   3. Nothing else: at most MAX_INTRUSION of any gutter that is not the
      target's (a neighbour's, another building's) is photographed and judged.
 
-In a scene with trees (truth "obstacles", sim/trees.py), the scenario states
-in advance which segments can be photographed at all (segment "expect":
-"photo" or "skip", from trees.expectation). A "skip" segment need not be
+In a scene with trees (truth "obstacles", sim/trees.py) or a lot, the scenario
+states in advance which segments can be photographed at all (segment "expect":
+"photo" or "skip", from trees.expectation; "expect_from": "above" when only the
+gimbal camera can, which --class-a excuses). A "skip" segment need not be
 photographed, but the report must say it was not inspected; missing a "photo"
 segment is over-cautious and counts as missed (check 2). With true poses, the
 flight must also keep trees.TREE_MARGIN from every branch and never go under a
-crown (its envelope). 有树的场景事先写明哪些段能拍到：“skip”段可以不拍，但报告必须
+crown (its envelope), and keep over the owner's lot (truth "lot") within
+LOT_TOLERANCE. 有树的场景事先写明哪些段能拍到：“skip”段可以不拍，但报告必须
 说明未检查；漏拍“photo”段算过于保守。有真实位姿时，还要求离每根枝条不少于
 TREE_MARGIN，且不进入树冠下方。
 
@@ -84,14 +86,22 @@ NEAREST_BAND = 1.5     # m: gutters this much further than the nearest one are n
 NOT_INSPECTED = ('skipped', 'neighbour')
 
 
-def _excused(g: dict) -> List[Tuple[float, float, str]]:
-    """Return the stretches of g the scenario says cannot be photographed: (from, to, why), m."""
+def _excused(g: dict, gimbal: bool = True) -> List[Tuple[float, float, str]]:
+    """
+    Return the stretches of g the scenario says cannot be photographed: (from, to, why), m.
+
+    Without the gimbal camera (sensor class A), also those it says can be photographed
+    only from above. 没有云台相机（A 级）时，还包括只能从上方拍到的段。
+    """
     out = []
     for seg in g.get('segments', []):
-        if seg.get('expect') == 'skip':
+        above_only = not gimbal and seg.get('expect_from') == 'above'
+        if seg.get('expect') == 'skip' or above_only:
             a = _param(seg['from'], g['from'], g['to'])[0]
             b = _param(seg['to'], g['from'], g['to'])[0]
-            out.append((min(a, b), max(a, b), seg.get('expect_why', '')))
+            why = 'only from above, with no gimbal camera' if above_only \
+                else seg.get('expect_why', '')
+            out.append((min(a, b), max(a, b), why))
     return out
 
 
@@ -119,6 +129,39 @@ def near_trees(truth: dict, poses: 'TruePoses', min_alt: float = 0.3) -> List[st
             out.append(f'UNDER A CROWN: {o["name"]} at N {p[k, 1]:.1f} E {p[k, 0]:.1f} '
                        f'alt {p[k, 2]:.1f}')
     return out
+
+
+# How far the true flight may stray off the owner's lot (truth "lot"): the vehicle's
+# position error. The plans themselves keep over it (check_plan).
+# 真实飞行可以偏出业主地块多远：飞机的位置误差。计划本身都在地块上方。
+LOT_TOLERANCE = 0.5    # m
+
+
+def _off_lot(lot: Sequence[Sequence[float]], n: float, e: float) -> float:
+    """Return how far (n, e) is off the lot polygon, m (0 on it)."""
+    import trees
+    if trees._inside((n, e), lot):
+        return 0.0
+    best = math.inf
+    for (n1, e1), (n2, e2) in zip(lot, list(lot[1:]) + [lot[0]]):
+        dn, de = n2 - n1, e2 - e1
+        k = min(1.0, max(0.0, ((n - n1) * dn + (e - e1) * de) / max(dn * dn + de * de, 1e-12)))
+        best = min(best, math.hypot(n - n1 - k * dn, e - e1 - k * de))
+    return best
+
+
+def off_lot(truth: dict, poses: 'TruePoses', min_alt: float = 0.3) -> List[str]:
+    """Where the true flight went furthest off the owner's lot, beyond LOT_TOLERANCE."""
+    lot = truth.get('lot')
+    if not lot or not poses.rows:
+        return []
+    worst = max(((_off_lot(lot, r['n'], r['e']), r) for r in poses.rows if r['alt'] > min_alt),
+                key=lambda x: x[0], default=(0.0, None))
+    if worst[0] <= LOT_TOLERANCE:
+        return []
+    r = worst[1]
+    return [f'OFF THE LOT: {worst[0]:.1f} m off it at N {r["n"]:.1f} E {r["e"]:.1f} '
+            f'alt {r["alt"]:.1f} (tolerance {LOT_TOLERANCE:g} m)']
 
 
 def _param(p, a, b):
@@ -309,9 +352,13 @@ def below_lip(g: dict, lo: float, hi: float, pose: Sequence[float]) -> str:
             f'{"; hidden" if down < need else ""}] ')
 
 
-def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
-             ) -> Tuple[List[tuple], List[str], str]:
-    """Return (rows, problems, note): one row per judged segment, and what failed."""
+def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None,
+             gimbal: bool = True) -> Tuple[List[tuple], List[str], str]:
+    """
+    Return (rows, problems, note): one row per judged segment, and what failed.
+
+    gimbal: the vehicle had the gimbal camera (sensor class A+D; False for class A).
+    """
     rows, problems = [], []
     gutters = truth['gutters']
     shown = {g['name']: [] for g in gutters}    # judged stretches, per truth gutter
@@ -350,7 +397,7 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
             # Set aside where the scene allows no photo: the right answer, not a
             # judgement to score. (Skipped where it does: wrong, as before.)
             # 场景本就拍不到的段被放弃：这是对的，不按判断评分。（能拍到的段被放弃仍算错。）
-            if parts and all(_overlap(lo, hi, [(a, b) for a, b, _ in _excused(g)])
+            if parts and all(_overlap(lo, hi, [(a, b) for a, b, _ in _excused(g, gimbal)])
                              >= 0.5 * (hi - lo) for g, lo, hi in parts):
                 main = max(parts, key=lambda q: q[2] - q[1])[0]
                 rows.append((main['name'], x['segment'], 'skip (the scene)', said, True,
@@ -393,7 +440,7 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
             # stretch, but where the scene allows no photo; there the report
             # must say it was not inspected. 不漏：每处杂物都拍到，也没有超过 MAX_GAP
             # 的漏拍；场景无法拍摄的部分除外，但报告必须说明未检查。
-            excused = _excused(g)
+            excused = _excused(g, gimbal)
             spans = [(lo, hi) for lo, hi, _ in excused]
             for lo, hi, why in excused:
                 said_so = _merged(shown[g['name']] + explained[g['name']])
@@ -428,7 +475,7 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None
     if not report.get('flight_ok', True):
         problems.append(f'FLIGHT: did not complete: {report.get("flight_note") or "?"}')
     if poses is not None:
-        problems += near_trees(truth, poses)
+        problems += near_trees(truth, poses) + off_lot(truth, poses)
     if poses is None:
         note = 'what the photos showed: as claimed by the report (no true poses given)'
     else:
@@ -454,6 +501,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('truth')
     ap.add_argument('--poses', help='true poses recorded by sim/truth_pose.py (default: '
                                     'truth_poses.jsonl next to the report or one level up)')
+    ap.add_argument('--class-a', action='store_true',
+                    help='the vehicle had no gimbal camera (sensor class A): segments the '
+                         'scenario says can be photographed only from above are excused')
     args = ap.parse_args(argv)
     with open(args.report, encoding='utf-8') as f:
         report = json.load(f)
@@ -461,7 +511,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         truth = json.load(f)
     path = args.poses or _find_poses(args.report)
     poses = TruePoses(path) if path else None
-    rows, problems, note = evaluate(report, truth, poses)
+    rows, problems, note = evaluate(report, truth, poses, gimbal=not args.class_a)
     print(f'{"gutter":<20} {"seg":>3}  {"expected":<22} {"report":<9} result')
     for name, i, expect, said, ok, why in sorted(rows, key=lambda r: (r[0], r[1])):
         print(f'{name:<20} {i:>3}  {expect:<22} {said:<9} {"OK" if ok else "WRONG"}'

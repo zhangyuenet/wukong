@@ -17,8 +17,19 @@ from typing import Callable, Optional
 
 from PIL import Image as PILImage
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import (DurabilityPolicy, HistoryPolicy, qos_profile_sensor_data,
+                       QoSProfile, ReliabilityPolicy)
 from sensor_msgs.msg import Image
+
+# For a topic every publisher of which is reliable. A 1920 x 1080 frame is 6 MB, sent in
+# about a hundred fragments; best effort, one lost fragment loses the frame. In Gazebo,
+# with the down-looking depth camera's stream added (2026-12-06), photos waited 5 to
+# 10 s with no frame at 5 a second, though the node kept up, and two were never taken.
+# 所有发布者都可靠时使用：一帧大图约 6 MB，分成约一百个分片；尽力而为时丢一片就丢整帧。
+# Gazebo 中加上下视深度相机的数据流后，照片曾等 5 到 10 秒收不到一帧，两张没拍成。
+RELIABLE_PHOTOS = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=2,
+                             reliability=ReliabilityPolicy.RELIABLE,
+                             durability=DurabilityPolicy.VOLATILE)
 
 # ROS encoding -> (Pillow raw mode of the bytes, Pillow image mode)
 _MODES = {'rgb8': ('RGB', 'RGB'), 'bgr8': ('BGR', 'RGB'),
@@ -72,7 +83,24 @@ class Camera:
         self._used = self._now()
         if self._sub is None:
             self._sub = self._node.create_subscription(Image, self._topic, self._on_image,
-                                                       qos_profile_sensor_data)
+                                                       self._qos())
+
+    def _qos(self) -> QoSProfile:
+        """
+        Reliable if every publisher of the topic is, else best effort (sensor data).
+
+        A reliable subscription gets nothing from a best-effort publisher, as a
+        camera driver's may be; best effort gets frames from either.
+        订阅可靠时，尽力而为的发布者（相机驱动可能如此）发的收不到；尽力而为两种都能收。
+        """
+        try:
+            infos = self._node.get_publishers_info_by_topic(self._topic)
+        except (AttributeError, RuntimeError):
+            infos = []
+        if infos and all(i.qos_profile.reliability == ReliabilityPolicy.RELIABLE
+                         for i in infos):
+            return RELIABLE_PHOTOS
+        return qos_profile_sensor_data
 
     def capture(self, path: str, done: Callable[[bool, str], None]) -> None:
         """Save the next frame to path, then call done(ok, path_or_error)."""
