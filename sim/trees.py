@@ -40,7 +40,7 @@ Scenario YAML (a list under trees:; north, east as everywhere):
 
 import math
 import random
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import raycast
@@ -238,6 +238,12 @@ STANDOFFS = (3.5, 4.5, 5.5, 6.5, 8.0)     # m out from the eave
 ABOVES = (0.9, 1.2, 1.6, 2.0)             # m above the gutter lip
 SHIFTS = (0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0)
 MAX_DOWN_DEG = 16.0                       # below the level camera's centre
+# From above with the gimbal camera (class A+D), as the drone's (pathplan.AboveConfig).
+# 用云台相机从上方拍（A+D 级），与无人机的规则相同。
+ABOVE_OUTS = (0.7, 1.0, 1.4, 2.0)         # m out from the gutter
+ABOVE_ABOVES = (2.7, 3.2, 3.7, 4.2, 4.7)  # m above the lip
+ABOVE_MIN_DOWN_DEG = 60.0
+GIMBAL_UP = 0.07                          # m, the gimbal camera's lens above the vehicle
 CAMERA_UP = 0.26                          # m above the vehicle's position
 LIP = 0.13                                # m: the lip above the gutter's bottom
 SAMPLES = 7                               # points along a segment
@@ -264,22 +270,27 @@ def envelope(tree: dict) -> Tuple[float, float, float, float]:
 def expectation(start: Point, end: Point, height: float, outward_bearing: float,
                 tris: np.ndarray, boxes: raycast.Boxes, limits: dict,
                 home: Point = (0.0, 0.0),
-                envelopes: Sequence[Tuple[float, float, float, float]] = ()
-                ) -> Tuple[bool, str]:
+                envelopes: Sequence[Tuple[float, float, float, float]] = (),
+                lot: Sequence[Point] = (), above: bool = False) -> Tuple[bool, str]:
     """
     Whether a gutter segment can be photographed from a viewpoint clear of everything.
 
     Clear: HOUSE_MARGIN from every building (any triangle of the world but the
     trees), TREE_MARGIN from every tree's envelope (envelope(): under a crown
-    is crown), within the altitude limits and the distance from home. Whether
+    is crown), within the altitude limits and the distance from home, and over
+    the owner's lot if there is one. Whether
     it is hidden is asked of the boxes themselves: through the gaps between
-    branches a gutter can be seen. Photographed: from there SEEN of the segment's points
-    on its lip are in view, unhidden, and no more than MAX_DOWN_DEG below the
-    camera. Returns (yes or no, why not). Whether the drone can get there,
-    seeing its way, is not asked: missing a segment this says can be
-    photographed counts as over-cautious. 能否从一个与一切保持余量的视点拍到这段水槽：
-    离建筑 HOUSE_MARGIN、离树 TREE_MARGIN、在高度和距离限制以内；从那里看，水槽外沿上至少
-    SEEN 的点没被挡住，且不低于相机中心 MAX_DOWN_DEG。不问无人机能否飞到那里。
+    branches a gutter can be seen. Photographed from the side: from there SEEN of the
+    segment's points on its lip are in view, unhidden, and no more than MAX_DOWN_DEG
+    below the camera. above: or else from above with the gimbal camera (sensor class
+    A+D), as the drone's viewpoints from above are (pathplan.AboveConfig): straight
+    out from the segment's middle, at least ABOVE_MIN_DOWN_DEG down to it, SEEN of the
+    points unhidden. Returns (True, "side" or "above"), or (False, why not). Whether
+    the drone can get there, seeing its way, is not asked: missing a segment this says
+    can be photographed counts as over-cautious. 能否从一个与一切保持余量的视点拍到这段
+    水槽：离建筑 HOUSE_MARGIN、离树 TREE_MARGIN、在高度和距离限制以内，有地块时在地块上方；
+    从侧面看，水槽外沿上至少 SEEN 的点没被挡住，且不低于相机中心 MAX_DOWN_DEG。above 为真时，
+    侧面不行还可以用云台相机从上方拍（与无人机从上方的视点相同）。不问无人机能否飞到那里。
     """
     a, b = np.array(start, float), np.array(end, float)
     along = (b - a) / max(float(np.linalg.norm(b - a)), 1e-9)
@@ -287,42 +298,61 @@ def expectation(start: Point, end: Point, height: float, outward_bearing: float,
     out = np.array([math.cos(az), math.sin(az)])
     mid = (a + b) / 2
     lip = height + LIP
-    pts = [(mid + s * along + d * out, lip + up) for d in STANDOFFS for up in ABOVES
-           for s in SHIFTS]
-    xy = np.array([p for p, _ in pts])
-    z = np.array([h for _, h in pts])
-    ok = (z >= limits['min_altitude']) & (z <= limits['max_altitude'])
-    ok &= np.hypot(xy[:, 0] - home[0], xy[:, 1] - home[1]) <= limits['max_distance']
-    enu = np.column_stack([xy[:, 1], xy[:, 0], z])
-    if len(tris):
-        ok &= raycast.mesh_distance(enu, tris) >= HOUSE_MARGIN
-    ok &= raycast.box_distance(enu, boxes) >= TREE_MARGIN
-    for n, e, radius, top in envelopes:
-        ok &= (np.hypot(xy[:, 0] - n, xy[:, 1] - e) >= radius + TREE_MARGIN) | \
-            (z >= top + TREE_MARGIN)
-    if not ok.any():
-        return False, (f'no viewpoint {HOUSE_MARGIN:g} m from the buildings and '
-                       f'{TREE_MARGIN:g} m from the trees')
     k = np.linspace(0.0, 1.0, SAMPLES)[:, None]
     targets = a + k * (b - a)
     tgt = np.column_stack([targets[:, 1], targets[:, 0], np.full(SAMPLES, lip)])
-    down_ok = hidden = 0
-    for cam in enu[ok]:
-        cam = cam + np.array([0.0, 0.0, CAMERA_UP])
+
+    def clear(pts):
+        xy = np.array([p for p, _ in pts]).reshape(-1, 2)
+        z = np.array([h for _, h in pts])
+        ok = (z >= limits['min_altitude']) & (z <= limits['max_altitude'])
+        ok &= np.hypot(xy[:, 0] - home[0], xy[:, 1] - home[1]) <= limits['max_distance']
+        if lot:
+            ok &= np.array([_inside(tuple(p), lot) for p in xy], dtype=bool)
+        enu = np.column_stack([xy[:, 1], xy[:, 0], z])
+        if len(tris):
+            ok &= raycast.mesh_distance(enu, tris) >= HOUSE_MARGIN
+        ok &= raycast.box_distance(enu, boxes) >= TREE_MARGIN
+        for n, e, radius, top in envelopes:
+            ok &= (np.hypot(xy[:, 0] - n, xy[:, 1] - e) >= radius + TREE_MARGIN) | \
+                (z >= top + TREE_MARGIN)
+        return enu[ok]
+
+    def seen(cam, max_down: Optional[float]) -> Optional[float]:
+        """Return the share of the lip's points cam sees; None if too many are too far down."""
         d = tgt - cam
         dist = np.linalg.norm(d, axis=1)
-        steep = np.degrees(np.arcsin(-d[:, 2] / dist)) > MAX_DOWN_DEG
+        steep = (np.degrees(np.arcsin(-d[:, 2] / dist)) > max_down if max_down is not None
+                 else np.zeros(len(d), dtype=bool))
         if steep.mean() > 1.0 - SEEN:
-            continue
-        down_ok += 1
+            return None
         # Hits short of the lip by more than 0.3 m hide it (the gutter itself
         # does not). 在外沿前 0.3 米以外的遮挡才算（水槽本身不算）。
         t = np.minimum(raycast.hit_triangles(cam, d, tris) if len(tris) else np.inf,
                        raycast.hit_boxes(cam, d, boxes))
-        seen = (t * dist >= dist - 0.3) & ~steep
-        if seen.mean() >= SEEN:
-            return True, ''
-        hidden += 1
+        return float(((t * dist >= dist - 0.3) & ~steep).mean())
+
+    side = clear([(mid + s * along + d * out, lip + up) for d in STANDOFFS for up in ABOVES
+                  for s in SHIFTS])
+    down_ok = 0
+    for cam in side:
+        share = seen(cam + np.array([0.0, 0.0, CAMERA_UP]), MAX_DOWN_DEG)
+        if share is None:
+            continue
+        down_ok += 1
+        if share >= SEEN:
+            return True, 'side'
+    if above:
+        steep = math.tan(math.radians(ABOVE_MIN_DOWN_DEG))
+        for cam in clear([(mid + d * out, lip + up) for d in ABOVE_OUTS for up in ABOVE_ABOVES
+                          if up + GIMBAL_UP >= steep * d]):
+            if seen(cam + np.array([0.0, 0.0, GIMBAL_UP]), None) >= SEEN:
+                return True, 'above'
+    nor = ', nor from above' if above else ''
+    if not len(side):
+        return False, (f'no viewpoint {HOUSE_MARGIN:g} m from the buildings and '
+                       f'{TREE_MARGIN:g} m from the trees' + (' over the lot' if lot else '')
+                       + nor)
     if not down_ok:
-        return False, 'the clear viewpoints all look down on it too steeply'
-    return False, 'from every clear viewpoint, branches or the house hide it'
+        return False, 'the clear viewpoints all look down on it too steeply' + nor
+    return False, 'from every clear viewpoint, branches or the house hide it' + nor

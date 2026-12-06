@@ -12,9 +12,11 @@ Ctrl+C during flight brakes and lands; a second Ctrl+C exits at once
 飞行中按 Ctrl+C 会先刹车再降落；再按一次立即退出，由 PX4 的失效保护接管。
 """
 
+import gc
 import os
 import re
 import threading
+import time
 from typing import Callable, Optional, Sequence, Tuple, Union
 
 import rclpy
@@ -36,6 +38,16 @@ DecideCallback = Callable[[str, Pose], Tuple[Optional[list], Optional[Limits], s
 # gimbal's measured pitch and roll appended (radians; geometry.gimbal_view).
 # 云台照片的位姿后面追加云台实测的俯仰和横滚。
 PhotoCallback = Callable[[str, str, Pose], None]
+
+
+# A tick slower than this, or a gap between ticks longer, is logged with what took the
+# time; so is a garbage collection longer than SLOW_GC. PX4 leaves offboard mode after
+# COM_OF_LOSS_T (1 s) without a setpoint: in Gazebo (close_neighbours) the ticks stopped
+# for 13.7 s right after a decision, and nothing said why. 比这更慢的一次 tick、或两次
+# tick 之间更长的间隔，连同耗时的部分一起记下；超过 SLOW_GC 的垃圾回收也记下。PX4 在
+# 1 秒收不到设定点后退出 offboard：Gazebo 中 tick 曾在一次决策之后停了 13.7 秒，原因不明。
+SLOW_TICK = 0.3     # s
+SLOW_GC = 0.2       # s
 
 
 def _slug(text: str) -> str:
@@ -69,18 +81,48 @@ class MissionNode(Node):
             self.camera = Camera(self)
         self._last_report = 0.0
         self._had_contact = False
+        self._tick_end: Optional[float] = None
+        self._gc_slow: list = []           # (generation, seconds), logged at the next tick
+        self._gc_start = 0.0
+        gc.callbacks.append(self._on_gc)
         self.create_timer(1.0 / rate_hz, self._tick)
+
+    def _on_gc(self, phase: str, info: dict) -> None:
+        """Note garbage collections that take more than SLOW_GC (logged by the next tick)."""
+        if phase == 'start':
+            self._gc_start = time.monotonic()
+        elif time.monotonic() - self._gc_start > SLOW_GC:
+            self._gc_slow.append((info.get('generation'), time.monotonic() - self._gc_start))
+
+    def destroy_node(self) -> None:
+        if self._on_gc in gc.callbacks:
+            gc.callbacks.remove(self._on_gc)
+        super().destroy_node()
 
     def _tick(self) -> None:
         if self.mission.finished:
             return
+        t0 = time.monotonic()
+        if self._tick_end is not None and t0 - self._tick_end > SLOW_TICK:
+            self.get_logger().warn(f'no tick for {t0 - self._tick_end:.1f} s')
+        while self._gc_slow:
+            gen, took = self._gc_slow.pop(0)
+            self.get_logger().warn(f'garbage collection (generation {gen}) took {took:.1f} s')
+        try:
+            self._tick_body(t0)
+        finally:
+            self._tick_end = time.monotonic()
+
+    def _tick_body(self, t0: float) -> None:
         self._tidy_cameras()
         state = self.link.state()
         if self._had_contact and not (state.connected and state.position_valid):
             # Say which messages stopped, to find out why. 记录哪些消息停了，便于查原因。
             self.get_logger().warn(f'no fresh vehicle state: {self.link.describe_ages()}')
         self._had_contact = state.connected and state.position_valid
+        t1 = time.monotonic()
         out = self.mission.step(state)
+        t2 = time.monotonic()
         if out.setpoint is not None:
             self.link.send_setpoint(out.setpoint)
         for event in out.events:
@@ -99,11 +141,15 @@ class MissionNode(Node):
         if out.gimbal is not None:
             self._point_gimbal(out.gimbal)
         if out.photo is not None:
-            self._take_photo(out.photo, state, out.photo_gimbal)
+            self._take_photo(out.photo, state, out.photo_gimbal, out.photo_attitude)
         if out.scan is not None:
             self._scan(out.scan, state)
         if out.decide is not None:
             self._decide(out.decide, state)
+        t3 = time.monotonic()
+        if t3 - t0 > SLOW_TICK:
+            self.get_logger().warn(f'slow tick, {t3 - t0:.1f} s: cameras {t1 - t0:.1f} s, '
+                                   f'mission {t2 - t1:.1f} s, the rest {t3 - t2:.1f} s')
 
         if state.t - self._last_report >= 2.0 and state.connected:
             self._last_report = state.t
@@ -196,13 +242,15 @@ class MissionNode(Node):
         self.get_logger().info(f'gimbal to {pitch_deg:.0f} deg')
         self.link.point_gimbal(pitch_deg)
 
-    def _take_photo(self, label: str, state, gimbal: bool = False) -> None:
+    def _take_photo(self, label: str, state, gimbal: bool = False,
+                    attitude: Optional[Tuple[float, float]] = None) -> None:
         pose = self._pose(state)
         camera = self.camera
         if gimbal:
             # Also when the gimbal was there already and never had to turn (Codex,
-            # PR 17). 云台本来就在该角度、无需转动时也要有相机。
-            pose = (*pose, state.gimbal_pitch, state.gimbal_roll)
+            # PR 17). 云台本来就在该角度、无需转动时也要有相机。As measured when the photo
+            # was first asked for (Output.photo_attitude). 按第一次请求时的实测值。
+            pose = (*pose, *(attitude or (state.gimbal_pitch, state.gimbal_roll)))
             camera = self._gimbal_camera()
         if camera is None:
             self.mission.photo_done(False)

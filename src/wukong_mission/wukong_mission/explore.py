@@ -195,7 +195,7 @@ def too_steep(a: Sequence[float], b: Sequence[float], max_slope_deg: float = MAX
 
 
 def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Point3, Point3], bool],
-           vertical_ok: Callable[[Point3], bool], max_slope_deg: float = MAX_SLOPE_DEG,
+           steep_ok: Callable[[Point3, Point3], bool], max_slope_deg: float = MAX_SLOPE_DEG,
            lead_in: float = 0.0, seen: Optional[Callable[[Point3, Point3], bool]] = None,
            before: Optional[Sequence[float]] = None,
            why: Optional[List[tuple]] = None) -> Optional[List[Point3]]:
@@ -204,7 +204,8 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
 
     A level camera sees at most 29 deg up and down, so class A changes altitude
     only on a slope it can see ahead (docs/OBSTACLE_AVOIDANCE.md, L0), except
-    where vertical_ok(point) (the open column above the takeoff point). A leg
+    where steep_ok(a, b) (in the open column above the takeoff point; class A+D also
+    straight down, and back up a column it came down). A leg
     too steep gets the run it needs by the shortest of: backing off first,
     overshooting and coming back, taking it from the next leg (a climb) or the
     one before (a descent), or climbing or descending in another direction and
@@ -242,7 +243,7 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
         a, b = seq[j - 1], seq[j]
         run = math.dist(a[:2], b[:2])
         if (lead_in <= 0.0 or run < 0.1 or abs(b[2] - a[2]) <= level * run
-                or vertical_ok(a) and vertical_ok(b)):
+                or steep_ok(a, b)):
             return 0.0
         if seen is not None:
             if (a, b) not in known:
@@ -275,7 +276,7 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
         a, b = seq[j - 1], seq[j]
         run = max(math.dist(a[:2], b[:2]) - lead(seq, j), 0.0)
         steep = abs(b[2] - a[2]) > k * run + 1e-6
-        return (not steep or (vertical_ok(a) and vertical_ok(b))) and free(a, b)
+        return (not steep or steep_ok(a, b)) and free(a, b)
 
     i, changes = 1, 0
     while i < len(pts):

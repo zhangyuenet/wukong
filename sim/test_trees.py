@@ -111,7 +111,7 @@ LIMITS = {'min_altitude': 1.5, 'max_altitude': 18.0, 'max_distance': 45.0}
 def test_a_segment_is_expected_photographed_unless_a_tree_stands_before_it():
     seg = ((11.9, -1.5), (11.9, 1.5))
     tris, boxes, env = _wall_scene(False)
-    assert trees.expectation(*seg, 5.5, 180.0, tris, boxes, LIMITS) == (True, '')
+    assert trees.expectation(*seg, 5.5, 180.0, tris, boxes, LIMITS) == (True, 'side')
     tris, boxes, env = _wall_scene(True)
     ok, why = trees.expectation(*seg, 5.5, 180.0, tris, boxes, LIMITS, envelopes=env)
     assert not ok and 'from the trees' in why
@@ -134,3 +134,23 @@ def test_the_perception_check_surveys_the_trees_too():
     cloud = perception_check.survey_clouds(world, [(0.5, -1.0, 4.0, -math.pi / 2)])[0]
     near = np.hypot(cloud[:, 0] - pole[0], cloud[:, 1] - pole[1]) < 0.3     # north, east
     assert near.sum() > 20                       # the street light, 5.5 m to the west
+
+
+def _gap_scene():
+    """Return a house 5.5 m tall and a neighbour 9 m tall 3 m east of it: a gap no drone fits."""
+    walls = raycast.boxes_from([[0.0, 15.0, 2.75, 0, 0, 0, 8.0, 12.0, 5.5],
+                                [11.0, 15.0, 4.5, 0, 0, 0, 8.0, 12.0, 9.0]])
+    return raycast.box_triangles(walls), raycast.boxes_from([])
+
+
+def test_a_gutter_over_a_narrow_gap_is_expected_photographed_only_from_above():
+    tris, boxes = _gap_scene()
+    seg = ((13.5, 4.1), (16.5, 4.1))                 # along the west wall's top, facing east
+    ok, why = trees.expectation(*seg, 5.4, 90.0, tris, boxes, LIMITS)
+    assert not ok and 'nor from above' not in why
+    assert trees.expectation(*seg, 5.4, 90.0, tris, boxes, LIMITS, above=True) == (True, 'above')
+    # Over the owner's lot only: its edge 0.5 m out from the gutter leaves no viewpoint.
+    # 只在业主地块上方：地块边缘离水槽 0.5 米时没有视点。
+    lot = ((0.0, -10.0), (0.0, 4.6), (30.0, 4.6), (30.0, -10.0))
+    ok, why = trees.expectation(*seg, 5.4, 90.0, tris, boxes, LIMITS, lot=lot, above=True)
+    assert not ok and 'over the lot' in why and 'nor from above' in why

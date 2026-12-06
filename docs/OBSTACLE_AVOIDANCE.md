@@ -179,7 +179,11 @@ straight climb has no live view: it is allowed only above the takeoff point (con
 before takeoff, L0) and back up a column the drone came down on the way in, which the
 down camera saw on the way down; like the takeoff column, such a climb rests on what was
 seen, not on L3. Elsewhere it climbs at class A's slope. An up-looking camera would make
-it class B; that is weighed with the camera models before M6.
+it class B; that is weighed with the camera models before M6. Implemented 2026-12-05
+(step 6b, `HouseTask._steep_ok`): a straight descent is planned anywhere and flown once
+the voxel map has what it sweeps seen free, the down camera looking down from its top
+first where it has not; a straight climb only in the open column or back up a column
+flown down, as far as its top.
 
 **Onboard computer failure**: PX4 return flies in a straight line to the nearest safe point
 (L4). It cannot see obstacles and does not know our way in. Class A cannot use it and can
@@ -280,6 +284,9 @@ tree crown or under a porch roof are not.
 
 **How to observe**:
 
+- The owner gives the lot before takeoff, where neighbours are close (on the map, `lot`;
+  a site prior may give it later): every planned leg stays over it (`Limits.lot`, checked
+  by `check_plan` and kept by the planner), decision 21. Only an emergency leaves it.
 - The operator confirms that the open column above the takeoff point is clear. Class A's
   camera cannot see straight up, nor can class A+D's forward and down-looking cameras, so
   this is the only step that relies on human judgement, a question before takeoff that zero
@@ -2179,7 +2186,10 @@ gimbal, class B):
 6. The viewpoint ladder from above (L1, level 0), and surveying from above the roof, on a
    generic scene with close neighbours on both long sides and woods behind. Split on
    2026-12-05: 6a, photos from above, done ([PLAN.md](PLAN.md) M4); 6b, surveying from above
-   the roof on that scene, next.
+   the roof on that scene (`close_neighbours`), done the same day: the owner's lot bounds
+   every leg, class A+D comes straight down where its down camera sees the column free,
+   and the roof ring surveys from above the roof's edge where the high ring cannot stand
+   ([PLAN.md](PLAN.md) M4).
 7. The site prior's interface; in simulation, priors made from the scene with errors
    (offset, trees grown, a structure missing, snow).
 8. Reading the open lidar point clouds; a private scene of the owner's house, never

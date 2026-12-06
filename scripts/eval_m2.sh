@@ -101,8 +101,12 @@ for sc in "${scenarios[@]}"; do
     kill -TERM "$recorder" 2>/dev/null || true
     wait "$recorder" 2>/dev/null || true
     grep -E '^\[run_task\] (Needs|No |Could)' "$log/run_task.log" || true
+    # Class A (SIM_MODEL=gz_x500_depth, no gimbal camera) is excused what only a view
+    # from above shows. A 级（没有云台相机）可以不拍只能从上方拍到的段。
+    class_a=()
+    [ "${SIM_MODEL:-gz_x500_wukong}" = gz_x500_depth ] && class_a=(--class-a)
     if python3 "$ROOT/sim/evaluate.py" "$log/mission/report.json" "$log/truth.json" \
-            --poses "$log/truth_poses.jsonl" > "$log/score.txt" 2>&1; then
+            --poses "$log/truth_poses.jsonl" "${class_a[@]}" > "$log/score.txt" 2>&1; then
         result[$sc]="PASS"
     else
         result[$sc]="FAIL"

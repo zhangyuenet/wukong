@@ -216,6 +216,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     flight_ok = spin_mission(node)
     mission = node.mission
     _save_flight_frames(task.depth, out_dir, say)
+    if task.has_down_camera():
+        say(f"[run_task] down camera's frames in flight: {task.down.describe_flight()}")
     try:
         say(f'[run_task] decisions recorded for replay: {recorder.save(out_dir)}')
     except OSError as e:

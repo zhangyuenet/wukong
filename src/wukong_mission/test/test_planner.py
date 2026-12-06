@@ -122,3 +122,31 @@ def test_dotenv_does_not_override_environment(tmp_path, monkeypatch):
     llm.load_dotenv(str(env))
     assert os.environ['ANTHROPIC_API_KEY'] == 'from-env'
     assert os.environ['OTHER_TEST_VAR'] == 'quoted'
+
+
+def test_the_owner_s_lot_comes_with_the_map(tmp_path):
+    path = tmp_path / 'map.yaml'
+    path.write_text('name: t\nsearch_radius: 30\n'
+                    'lot: [[-4, -5.5], [-4, 5.5], [30, 5.5], [30, -5.5]]\n')
+    w = load_world(str(path))
+    assert w.limits.lot == ((-4.0, -5.5), (-4.0, 5.5), (30.0, 5.5), (30.0, -5.5))
+    assert "owner's lot" in w.describe()
+    assert load_world(os.path.join(os.path.dirname(__file__), '..', 'config',
+                                   'sim_house.yaml')).limits.lot == ()
+    path.write_text('name: t\nlot: [[0, 0], [1, 1]]\n')
+    with pytest.raises(ValueError):
+        load_world(str(path))
+
+
+def test_the_owner_s_answer_on_the_kind_of_house_comes_with_the_map(tmp_path):
+    path = tmp_path / 'map.yaml'
+    path.write_text('name: t\nsite: {kind: detached}\n')
+    w = load_world(str(path))
+    assert w.house_kind == 'detached' and not w.townhouse
+    path.write_text('name: t\nsite: {townhouse: true}\n')
+    assert load_world(str(path)).house_kind == 'townhouse_row'
+    assert load_world(os.path.join(os.path.dirname(__file__), '..', 'config',
+                                   'sim_house.yaml')).house_kind is None
+    path.write_text('name: t\nsite: {kind: castle}\n')
+    with pytest.raises(ValueError):
+        load_world(str(path))

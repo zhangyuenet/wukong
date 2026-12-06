@@ -26,7 +26,7 @@ from typing import List, Optional, Sequence, Tuple
 import numpy as np
 
 from . import geometry
-from .geometry import depth_rays, depth_to_points, Intrinsics
+from .geometry import DEPTH_CAMERAS, depth_rays, depth_to_points, Intrinsics
 
 SCAN, FLIGHT = 'scan', 'flight'
 
@@ -43,6 +43,7 @@ class Frame:
     k: Intrinsics
     pose: Tuple[float, ...]         # converted with
     free: bool                      # may count space free (the pose of the image time)
+    camera: str = 'forward'         # which depth camera (geometry.DEPTH_CAMERAS)
 
     def image(self) -> np.ndarray:
         """Return a whole image with the recorded pixels where the conversion reads them."""
@@ -52,12 +53,16 @@ class Frame:
 
     def rays(self) -> Tuple[Tuple[float, float, float], np.ndarray, np.ndarray]:
         """Return (camera, ray ends as float32, hit), as the camera gave them."""
-        cam, ends, hit = depth_rays(self.image(), self.k, self.pose, stride=self.stride)
+        offset, mount = DEPTH_CAMERAS[self.camera]
+        cam, ends, hit = depth_rays(self.image(), self.k, self.pose, offset, stride=self.stride,
+                                    mount=mount)
         return cam, ends.astype(np.float32), hit
 
     def points(self) -> np.ndarray:
         """Return the scan's points, as the camera gave them."""
-        return depth_to_points(self.image(), self.k, self.pose, stride=self.stride)
+        offset, mount = DEPTH_CAMERAS[self.camera]
+        return depth_to_points(self.image(), self.k, self.pose, offset, stride=self.stride,
+                               mount=mount)
 
 
 class DepthRecord:
@@ -72,12 +77,14 @@ class DepthRecord:
         self.taken: List[List[int]] = []
 
     def add(self, kind: str, label: str, depth: np.ndarray, stride: int, k: Intrinsics,
-            pose: Sequence[float], free: bool) -> int:
+            pose: Sequence[float], free: bool, camera: str = 'forward') -> int:
         """Keep the pixels of depth a conversion with stride reads; return the frame's number."""
+        if camera not in DEPTH_CAMERAS:
+            raise ValueError(f'unknown depth camera {camera!r}')
         self.frames.append(Frame(kind, label, stride,
                                  np.array(depth[::stride, ::stride], dtype=np.float32),
                                  (int(depth.shape[0]), int(depth.shape[1])), k,
-                                 tuple(float(v) for v in pose), bool(free)))
+                                 tuple(float(v) for v in pose), bool(free), camera))
         return len(self.frames) - 1
 
     def took(self, numbers: Sequence[int]) -> None:
@@ -108,12 +115,16 @@ class DepthRecord:
             k=np.array([(f.k.fx, f.k.fy, f.k.cx, f.k.cy) for f in self.frames]).reshape(-1, 4),
             pose=poses, pose_len=np.array([len(f.pose) for f in self.frames], dtype=np.int64),
             free=np.array([f.free for f in self.frames], dtype=bool),
+            camera=np.array([f.camera for f in self.frames]),
             taken_lengths=lengths, taken=flat, **arrays)
 
     @classmethod
     def load(cls, path: str) -> 'DepthRecord':
         with np.load(path) as z:
             rec = cls(float(z['depth_range']))
+            # Records from before the down camera hold the forward camera's frames only.
+            # 有下视相机之前的记录只有前视相机的帧。
+            cameras = z['camera'] if 'camera' in z.files else ['forward'] * len(z['kind'])
             for i in range(len(z['kind'])):
                 n = int(z['pose_len'][i])
                 rec.frames.append(Frame(str(z['kind'][i]), str(z['label'][i]),
@@ -121,7 +132,7 @@ class DepthRecord:
                                         (int(z['shape'][i][0]), int(z['shape'][i][1])),
                                         Intrinsics(*(float(v) for v in z['k'][i])),
                                         tuple(float(v) for v in z['pose'][i][:n]),
-                                        bool(z['free'][i])))
+                                        bool(z['free'][i]), str(cameras[i])))
             ends = np.cumsum(z['taken_lengths'])
             flat = [int(n) for n in z['taken']]
             rec.taken = [flat[e - m:e] for e, m in zip(ends, z['taken_lengths'])]

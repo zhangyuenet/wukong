@@ -92,6 +92,11 @@ class Output:
     events: List[str] = field(default_factory=list)   # human-readable log lines
     photo: Optional[str] = None           # take a photo now, with this label
     photo_gimbal: bool = False            # ... with the gimbal camera, not the forward one
+    # The gimbal's (pitch, roll) measured at its first asking, radians: asked again, the
+    # photo still has it, though the gimbal's report may be late by then (it was not
+    # turned since). 第一次请求时实测的云台（俯仰，横滚）：再次请求时沿用（其间没有转动），
+    # 那时云台的报告可能已经过时。
+    photo_attitude: Optional[Tuple[float, float]] = None
     # A photo is coming, with this camera (True: the gimbal's): subscribe to it now,
     # so that frames flow by the time it is asked for. 即将拍照：现在就订阅相应的相机。
     photo_soon: Optional[bool] = None
@@ -256,6 +261,7 @@ class Mission:
         self._asked_t: Optional[float] = None        # photo/scan/decide request sent
         self._gimbal_t = -math.inf                   # gimbal command last sent
         self._retries = 0                            # photo asked again, this skill
+        self._attitude: Optional[Tuple[float, float]] = None   # the gimbal's at the asking
         self._still_since: Optional[float] = None
         self._answered = False
         self._answer: object = None
@@ -397,6 +403,7 @@ class Mission:
         self._asked_t = None
         self._gimbal_t = -math.inf
         self._retries = 0
+        self._attitude = None
         self._still_since = None
         self._answered = False
         self._answer = None
@@ -735,6 +742,9 @@ class Mission:
                     self._asked_t = s.t
                     setattr(out, kind, skill.label)
                     out.photo_gimbal = gimbal is not None
+                    self._attitude = ((s.gimbal_pitch, s.gimbal_roll) if gimbal is not None
+                                      else None)
+                    out.photo_attitude = self._attitude
                 elif (kind == 'scan' and self._arrived(s)
                       and s.t - self._skill_start > cfg.scan_settle_timeout):
                     # Hovering never quite still enough (it bobs at about the
@@ -756,6 +766,11 @@ class Mission:
                 self._asked_t = s.t
                 setattr(out, kind, skill.label)
                 out.photo_gimbal = gimbal is not None
+                # In close_neighbours 4 of 12 photos asked again had the gimbal's report
+                # late by then, and their poses no pitch: none could be judged.
+                # close_neighbours 中再次请求的 4 张照片那时云台报告已过时，位姿没有俯仰角，
+                # 一张也没法判断。
+                out.photo_attitude = self._attitude
                 out.events.append(f'photo "{skill.label}": no frame in '
                                   f'{cfg.photo_timeout:g} s, asking again')
             elif s.t - self._asked_t > cfg.photo_timeout:

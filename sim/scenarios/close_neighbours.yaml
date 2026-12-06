@@ -1,0 +1,81 @@
+# A narrow lot between close neighbours, with woods behind (docs/PLAN.md M4, step 4b): a
+# two-storey house with a steep gable roof, its ridge running from the street to the back,
+# so that its two long gutters face the gaps between the houses, 3 m wall to wall, which
+# no drone fits in with its margins. Behind the back yards, where a survey ring would
+# go, tall woods. A one-storey addition at the back has a gutter facing them.
+# The lot is the owner's: planned routes stay over it (docs/PLAN.md M4, "Landing").
+# 窄地块，两侧邻居很近，后面是树林：两层住宅，陡峭的双坡屋顶，屋脊从街道一侧通向后院，
+# 两条长水槽对着房屋之间墙到墙 3 米的缝隙，无人机加上余量进不去。后院之外、测绘环线所在
+# 的地方是高大的树林。后面一层的加建部分有一条水槽朝着树林。规划的航线只在业主的地块上方。
+seed: 23
+target: house
+# The owner's lot (north, east, metres from the takeoff point): to the middle of each
+# gap, from the street to the woods. 业主的地块：两侧到缝隙中线，前到街道，后到树林。
+lot: [[-4.0, -5.5], [-4.0, 5.5], [30.0, 5.5], [30.0, -5.5]]
+# The owner's answer before takeoff: a detached house, however close the neighbours.
+# 业主起飞前的回答：独立屋，邻居再近也是。
+site: {kind: detached}
+buildings:
+  - name: house
+    center: [15.0, 0.0]          # north, east of the takeoff point
+    bearing: 0                   # ridge runs north-south; "right" (-y) faces east
+    blocks:
+      - name: main               # two storeys, gable roof: gutters on the long sides
+        size: [13.0, 8.0]
+        wall_height: 5.6
+        roof: gable
+        pitch: 40
+        front: start             # the door and windows on the gable end, to the street
+        gutters:
+          right: [clean, leaves, clean, clean, blocked]   # east, facing a neighbour
+          left:  [clean, clean, leaves, clean, clean]     # west, facing a neighbour
+      - name: addition           # one storey at the back, its roof falling north
+        offset: [8.0, 0.0]
+        turn: 90                 # its x axis east, "left" (+y) north
+        size: [5.0, 3.0]
+        wall_height: 3.0
+        roof: shed
+        pitch: 15
+        low_side: left
+        details: false
+        gutters:
+          left: [clean, leaves]                           # north, facing the woods
+  - name: west_neighbour         # its east wall 3 m from the house's west wall
+    center: [15.0, -11.0]
+    bearing: 0
+    blocks:
+      - size: [12.0, 8.0]
+        wall_height: 5.4
+        roof: gable
+        pitch: 40
+  - name: east_neighbour         # its west wall 3 m from the house's east wall
+    center: [14.0, 11.5]
+    bearing: 0
+    blocks:
+      - size: [11.0, 9.0]
+        wall_height: 5.8
+        roof: gable
+        pitch: 35
+# The woods behind the back yards, taller than the houses.
+# 后院之外的树林，比房屋高。
+trees:
+  - kind: spruce
+    at: [32.5, -9.0]
+    height: 19.0
+    crown_base: 0.5
+    crown_radius: 3.0
+  - kind: deciduous
+    at: [34.5, -2.0]
+    height: 17.0
+    crown_base: 4.0
+    crown_radius: 4.5
+  - kind: spruce
+    at: [32.5, 4.5]
+    height: 20.0
+    crown_base: 0.6
+    crown_radius: 3.2
+  - kind: deciduous
+    at: [35.0, 11.5]
+    height: 16.0
+    crown_base: 3.5
+    crown_radius: 4.0

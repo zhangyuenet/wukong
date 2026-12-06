@@ -41,8 +41,8 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 
 from .depth_record import DepthRecord, FLIGHT, SCAN
-from .geometry import (CAMERA_OFFSET_FRD, depth_rays, depth_to_points, FLIGHT_STRIDE,
-                       Intrinsics, Mount, new_viewpoint)
+from .geometry import (DEPTH_CAMERAS, depth_rays, depth_to_points, FLIGHT_STRIDE, Intrinsics,
+                       new_viewpoint)
 
 Pose = Tuple[float, ...]   # north, east, height, heading[, roll, pitch]
 # A frame's stamp (us) and its clock -> the pose then, or why it cannot be told
@@ -72,6 +72,9 @@ SCAN_POSE_WAIT = 3.0
 # 中间没有一次决定：Gazebo 中 two_storey 的一轮取了约 400 帧。
 MAP_BACKLOG = 1024
 SCAN_STRIDE = 4            # every 4th pixel of a scan, for its points and its rays
+# s: converting the frames waiting longer than this is logged (it holds the executor that
+# also sends the setpoints). 转换等待中的帧超过这么久时记下（它占用的执行器也负责发设定点）。
+SLOW_DRAIN = 0.3
 
 
 def image_to_depth(msg: Image) -> np.ndarray:
@@ -96,23 +99,21 @@ class DepthCamera:
     def __init__(self, node: Node, pose_at: PoseAt, clock: str,
                  image_topic: str = '/depth/image',
                  info_topic: str = '/depth/camera_info', record: bool = False,
-                 offset_frd: Tuple[float, float, float] = CAMERA_OFFSET_FRD,
-                 mount: Mount = None) -> None:
+                 camera: str = 'forward', share: Optional['DepthCamera'] = None) -> None:
         """
         Subscribe to the depth topics; clock is the one the images are stamped with.
 
         pose_history.PX4_CLOCK for Gazebo's images, COMPANION_CLOCK for a real
         camera's driver. 图像打时间戳用的时钟：Gazebo 用 PX4_CLOCK，真实相机驱动用
         COMPANION_CLOCK。record: keep the depth behind every frame (self.record).
-        offset_frd, mount: where the camera sits and which way it looks (geometry;
-        the forward camera by default, DOWN_OFFSET_FRD and DOWN_MOUNT for class A+D's
-        down-looking one). The record replays the forward camera only.
-        相机安装位置和朝向；默认是前视相机。记录只用于回放前视相机。
+        camera: which one, geometry.DEPTH_CAMERAS ('forward', or class A+D's 'down').
+        share: another camera whose scans, frames for the voxel map and record this one
+        adds to, in the order they come: a vehicle's cameras as one source of depth
+        (its record then replays both). 相机名称；share：与另一台相机共用扫描列表、体素
+        地图的帧队列和记录，按到达顺序加入：一架飞机的几台相机合成一个深度来源。
         """
-        if record and mount is not None:
-            raise ValueError('only the forward camera can be recorded for replay')
-        self._offset = offset_frd
-        self._mount = mount
+        self.camera = camera
+        self._offset, self._mount = DEPTH_CAMERAS[camera]
         self._k: Optional[Intrinsics] = None
         self._pending: Optional[tuple] = None
         self._log = node.get_logger()
@@ -128,6 +129,10 @@ class DepthCamera:
         # (frame number in the record, or -1; frame) 每项：（在记录中的编号，或 -1；帧）
         self._map: Deque[Tuple[int, MapFrame]] = deque(maxlen=MAP_BACKLOG)
         self.record: Optional[DepthRecord] = DepthRecord() if record else None
+        if share is not None:
+            self.clouds, self.labels, self.poses = share.clouds, share.labels, share.poses
+            self.rays, self.stamps, self._map = share.rays, share.stamps, share._map
+            self.record = share.record
         self.flight_poses: List[Tuple[float, ...]] = []   # (stamp s, *pose) per frame in flight
         # A few of each frame's hit points, to check them against the truth.
         # 每帧的少量击中点，用于和真值核对。
@@ -185,6 +190,15 @@ class DepthCamera:
     def _drain(self) -> None:
         """Convert the frames that have waited FLIGHT_DELAY: a scan asked for, or in flight."""
         now = time.monotonic()
+        try:
+            self._drain_frames(now)
+        finally:
+            took = time.monotonic() - now
+            if took > SLOW_DRAIN:
+                self._log.warning(f'{self.camera} depth camera: converting frames took '
+                                  f'{took:.1f} s')
+
+    def _drain_frames(self, now: float) -> None:
         while self._queue and now - self._queue[0][1] >= FLIGHT_DELAY:
             msg, received = self._queue.popleft()
             if self._pending is not None and received >= self._pending[3]:
@@ -213,7 +227,7 @@ class DepthCamera:
         """Record the frame if recording; return its number in the record, or -1."""
         if self.record is None:
             return -1
-        return self.record.add(kind, label, depth, stride, self._k, pose, free)
+        return self.record.add(kind, label, depth, stride, self._k, pose, free, self.camera)
 
     def _scan(self, msg: Image, pose: Pose, at_image_time: bool) -> None:
         """

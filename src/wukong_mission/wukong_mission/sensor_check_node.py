@@ -48,8 +48,7 @@ from wukong_flight.mission_node import MissionNode, spin_mission
 from wukong_flight.pose_history import PX4_CLOCK
 from wukong_flight.skills import describe, GoTo, Limits, ReturnHome, Scan, Takeoff, TakePhoto
 from wukong_perception.depth_camera import DepthCamera
-from wukong_perception.geometry import (body_to_ned, DOWN_MOUNT, DOWN_OFFSET_FRD, gimbal_view,
-                                        project, RGB_GIMBAL)
+from wukong_perception.geometry import body_to_ned, gimbal_view, project, RGB_GIMBAL
 
 LIP = 0.13            # m, the lip's top above the gutter's bottom (sim/buildings.py)
 FLAT_WIDTH = 0.13     # m, across debris lying on the bottom (sim/buildings.py)
@@ -243,8 +242,7 @@ def main(args: Optional[List[str]] = None) -> int:
             print(f'[sensor_check] no takeoff: {e}', file=sys.stderr)
             return 2
         down = DepthCamera(node, node.pose_at, PX4_CLOCK, image_topic='/depth_down/image',
-                           info_topic='/depth_down/camera_info', offset_frd=DOWN_OFFSET_FRD,
-                           mount=DOWN_MOUNT)
+                           info_topic='/depth_down/camera_info', camera='down')
 
         def on_scan(label: str, pose, done) -> None:
             def finished(ok: bool) -> None:

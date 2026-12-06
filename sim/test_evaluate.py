@@ -197,3 +197,24 @@ def test_a_gimbal_photo_is_checked_with_the_gimbals_pitch(tmp_path):
     level = evaluate.seen(photo['extra'], TRUTH['gutters'], pose[:6])
     above = evaluate.seen(photo['extra'], TRUTH['gutters'], pose)
     assert not level and above and above[0][2] - above[0][1] > 3.0
+
+
+def test_a_segment_seen_only_from_above_is_excused_for_a_vehicle_without_a_gimbal():
+    truth = _with_trees(expect_skip=False)
+    truth['gutters'][0]['segments'][1]['expect_from'] = 'above'
+    photos = [_seg(1, -3.0, 0.0),
+              _seg(2, 0.0, 3.0, said='skipped', findings='not inspected: no viewpoint')]
+    rows, _, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos}, truth)
+    assert [r[4] for r in rows] == [True, False]         # class A+D should have taken it
+    rows, problems, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos}, truth,
+                                          gimbal=False)
+    assert problems == [] and [r[4] for r in rows] == [True, True]
+
+
+def test_a_flight_off_the_owner_s_lot_is_a_problem():
+    truth = dict(TRUTH, lot=[[-4.0, -5.5], [-4.0, 5.5], [30.0, 5.5], [30.0, -5.5]])
+    assert evaluate.off_lot(truth, _Poses((0.0, 0.0, 5.0), (10.0, 5.9, 8.0))) == []  # within 0.5
+    off = evaluate.off_lot(truth, _Poses((0.0, 0.0, 5.0), (10.0, 6.5, 8.0), (10.0, 6.2, 8.0)))
+    assert off == ['OFF THE LOT: 1.0 m off it at N 10.0 E 6.5 alt 8.0 (tolerance 0.5 m)']
+    assert evaluate.off_lot(truth, _Poses((10.0, 9.0, 0.1))) == []   # on the ground
+    assert evaluate.off_lot(TRUTH, _Poses((10.0, 9.0, 5.0))) == []     # no lot given

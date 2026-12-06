@@ -550,6 +550,43 @@ decisions are the owner's):
     for silt (basic's north gutter, 3 of 7 flights of that house); eaves measured short by
     the survey (two_storey's south, two_storey_below_lip's east, tree_front's south);
     tree_corner's gutter facing the neighbour, its south end within the spruce's margin.
+- **Surveying from above the roof** (2026-12-05, step 4b), on `close_neighbours`: a
+  two-storey house with a steep gable roof (40°), its ridge from the street to the back,
+  so that both long gutters face gaps of 3 m wall to wall to the neighbours; tall woods
+  behind the back yards, where a survey ring would go; a one-storey addition at the back
+  with a gutter towards them. No drone fits in the gaps with its margins, and no ring
+  goes round the house.
+  - **The owner's lot**: the map may give it (`lot`, the owner draws it before takeoff;
+    later a site prior). Every planned leg stays over it (`Limits.lot`: the planner keeps
+    to it, `check_plan` rejects a leg that leaves it; a plan made in flight a little off it
+    may only come back). The house to inspect is the building on it, however a neighbour
+    joins on across the gap (`HouseTask._by_lot`). The score checks the true flight
+    against it (`sim/evaluate.py`, 0.5 m allowed for the vehicle's position error).
+  - **The down camera in the mission** (class A+D): a scan takes both depth cameras, and
+    both cameras' frames in flight go to the voxel map; both are recorded for replay.
+  - **Class A+D's climbs and descents** (OBSTACLE_AVOIDANCE.md section 3):
+    straight down anywhere, flown once what it sweeps is seen free, the down camera looking
+    down from its top first where it is not; straight up only in the open column or back
+    up a column it came down.
+  - **Discovery looks over a gable end**: from 6 m up a house with its gable end to the
+    street shows a wall, too little of it to be a building, and discovery does not move
+    towards what it cannot tell. It now goes back into the open column and climbs over
+    what stands ahead, then moves on over the house.
+  - **The roof ring**: where the high ring could not stand (off the lot, in the woods'
+    margins), class A+D surveys from above the roof's edge instead: a station every 6 m,
+    0.5 m inside the edge, as high as a roof look, facing out; the down camera sees the
+    eave below. A station in a margin moves up to 3 m towards the ridge (the down
+    camera's wider side then lies across the eave). The far side of the steep roof, behind
+    the ridge, was never seen by a scan; the building's unseen cells are now capped also by
+    columns the voxel map has seen free from above (frames in flight), which only steers
+    the planner.
+  - The scene states what can be photographed from above (`trees.expectation`,
+    `expect_from: above`); a vehicle without a gimbal (`--class-a`) is excused those.
+  - Offline (`sim/mission_check.py`): close_neighbours passes, both long gutters
+    measured 13.6 m of 14 m, all 12 sections photographed from above, over the lot and
+    clear of the woods; the other scenes as before, the townhouse rows with shorter
+    flights (row_middle 308 m, was 444 m), class A+D coming straight down to the photos
+    at the back.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

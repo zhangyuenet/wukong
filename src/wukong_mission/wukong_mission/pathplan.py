@@ -18,7 +18,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from wukong_flight.skills import HeightField, Limits, margin_of
+from wukong_flight.skills import HeightField, Limits, margin_of, on_lot
 
 Point3 = Tuple[float, float, float]      # north, east, altitude
 CAMERA_ABOVE_BODY = 0.26                 # m, x500_depth camera mount
@@ -49,6 +49,8 @@ class Planner:
         if (self.home is not None
                 and math.hypot(p[0] - self.home[0], p[1] - self.home[1]) > lim.max_distance):
             return False
+        if not on_lot(lim.lot, p[0], p[1]):
+            return False
         return not any(z.contains(*p) for z in self.zones)
 
     def segment_free(self, a: Point3, b: Point3) -> bool:
@@ -74,6 +76,8 @@ class Planner:
             if (self.home is not None and math.hypot(p[0] - self.home[0], p[1] - self.home[1])
                     > lim.max_distance):
                 return f'more than {lim.max_distance:g} m from home'
+            if not on_lot(lim.lot, p[0], p[1]):
+                return f'off the lot at N {p[0]:.1f} E {p[1]:.1f}'
             for z in self.zones:
                 if z.contains(*p):
                     return (f'{z.name or "a no-fly zone"} with its margin, at N {p[0]:.1f} '

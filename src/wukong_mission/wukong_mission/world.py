@@ -10,7 +10,7 @@ check does not rely on it having listened.
 """
 
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from wukong_flight.skills import Box, Cylinder, Limits
 import yaml
@@ -83,6 +83,10 @@ class WorldMap:
     # Confirmed once by the homeowner for a real site (sim: from the scenario):
     # the target is one unit of a townhouse row. 用户确认过的场地信息：目标是联排中的一户。
     townhouse: bool = False
+    # The owner's answer before takeoff, if asked: 'detached' or 'townhouse_row'. It
+    # stands over the overview photo's judgement (HouseTask._classify). 起飞前业主的回答
+    # （如果问了）：独立屋还是联排；照片判断与它不同时以它为准。
+    house_kind: Optional[str] = None
 
     @property
     def find_house(self) -> bool:
@@ -121,6 +125,10 @@ class WorldMap:
             f'point, and at least {lim.margin:g} m from every house (including its overhang, '
             f'and above its ridge). Paths between points are straight lines and must keep '
             f'that distance too.')
+        if lim.lot:
+            corners = ', '.join(f'({n:g}, {e:g})' for n, e in lim.lot)
+            lines.append(f"The owner's lot has the corners {corners}: every path stays over "
+                         f"it, never over a neighbour's.")
         lines.append(
             f'Camera: fixed, facing forward and level, {self.camera_hfov_deg:g} deg '
             f'horizontal by {self.camera_vfov_deg:g} deg vertical field of view. Point it '
@@ -132,6 +140,16 @@ def _pair(v) -> Tuple[float, float]:
     if not isinstance(v, (list, tuple)) or len(v) != 2:
         raise ValueError(f'expected [north, east], got {v!r}')
     return float(v[0]), float(v[1])
+
+
+def _lot(v) -> Tuple[Tuple[float, float], ...]:
+    """Return the owner's lot from the map: its (north, east) corners in order, or none."""
+    if not v:
+        return ()
+    corners = tuple(_pair(p) for p in v)
+    if len(corners) < 3:
+        raise ValueError(f'a lot needs at least 3 corners, got {len(corners)}')
+    return corners
 
 
 def load_world(path: str) -> WorldMap:
@@ -159,12 +177,17 @@ def load_world(path: str) -> WorldMap:
         max_distance=float(lim.get('max_distance', Limits.max_distance)),
         margin=float(lim.get('margin', Limits.margin)),
         tree_margin=float(lim.get('tree_margin', Limits.tree_margin)),
-        no_fly=tuple(h.box() for h in houses) + tuple(r.zone() for r in rough))
+        no_fly=tuple(h.box() for h in houses) + tuple(r.zone() for r in rough),
+        lot=_lot(data.get('lot')))
     cam = data.get('camera', {})
+    site = data.get('site') or {}
+    kind = 'townhouse_row' if site.get('townhouse') else site.get('kind')
+    if kind not in (None, 'detached', 'townhouse_row'):
+        raise ValueError(f'site kind must be detached or townhouse_row, not {kind!r}')
     return WorldMap(name=str(data.get('name', 'map')), houses=tuple(houses), limits=limits,
                     camera_hfov_deg=float(cam.get('horizontal_fov_deg', 90)),
                     camera_vfov_deg=float(cam.get('vertical_fov_deg', 60)),
                     rough_houses=tuple(rough),
                     search_radius=float(data.get('search_radius', 0.0)),
                     max_building_height=float(data.get('max_building_height', 12.0)),
-                    townhouse=bool((data.get('site') or {}).get('townhouse', False)))
+                    townhouse=kind == 'townhouse_row', house_kind=kind)
