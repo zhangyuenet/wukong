@@ -14,7 +14,8 @@ conditions:
   phase: judging what kind of house it is, before the survey
 sources:
   commits: []
-  runs: [log/eval_m2/20261205-234958/close_neighbours]
+  runs: [log/eval_m2/20261206-000742/close_neighbours,
+    log/eval_m2/20261206-010242/tree_corner]
   cases: []
 ---
 
@@ -46,12 +47,26 @@ neighbour. A real gable end to the street has the front door.
   unit is still read off the photo, and without one it is still not inspected.
 - A block's door and windows can be put on any face (`front:` in a scenario);
   close_neighbours has them on the gable end, to the street.
+- tree_corner, its neighbour 3.5 m off, gives the owner's answer too: its photo, with
+  the door to the street, was taken for a middle unit as well (Evidence).
 
 ## Evidence
 
-- `log/eval_m2/20261205-234958/close_neighbours`: the judgement above, then "photographing
-  the gutters from the side (no gimbal camera, or a townhouse unit)", "1 eave(s): east
-  gutter (3.0 m at 5.2 m)", both sections skipped, 0/2 right.
+- The first Gazebo flight of close_neighbours (`log/eval_m2/20261205-234958`, cleaned up
+  since, as no station was skipped; quoted from its `run_task.log`): the judgement above,
+  then "photographing the gutters from the side (no gimbal camera, or a townhouse unit)",
+  "1 eave(s): east gutter (3.0 m at 5.2 m)", both sections skipped, 0/2 right.
+- With the door and windows on the gable (`log/eval_m2/20261206-000742`, kept): "detached,
+  2 storey(s) (model, medium confidence): ... a single beige two-storey facade with one
+  front door, one gable roof, and two windows per floor".
+- A door does not settle it. tree_corner, a hip-roofed house with its door and windows to
+  the street and a neighbour 3.5 m off (`log/eval_m2/20261206-010242/tree_corner`,
+  kept): "townhouse row, a middle unit ... (model, low confidence): The beige hip-roofed
+  home ... appears to directly abut a grey-walled neighbour on the left (about 2.3 m) and
+  a red-walled building on the right"; the rest of the house was then taken for
+  neighbouring units, four survey stations fell in their margins, and 15 problems were
+  scored. In the 21 Gazebo flights of tree_corner kept or logged, the photo was judged a
+  townhouse twice.
 
 ## Lesson
 

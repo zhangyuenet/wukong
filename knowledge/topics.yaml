@@ -53,3 +53,9 @@ software-under-load:
     How the onboard software behaves when it is busy: callbacks held back, messages
     late, timeouts, and what then still holds.
   skills: []
+  no_skill_yet: >-
+    All three episodes are one path: Gazebo's images through one ros_gz bridge into a
+    single Python node. Their common ground, taking one frame on request (subscribe ahead,
+    take it reliably, withdraw it on timeout, ask again under the same conditions), is a
+    candidate; which of it holds on the real camera's driver and computer is not known
+    yet. Drafted when the owner asks, or once that path is flown.

@@ -10,6 +10,12 @@
 # 贴着正面墙，略高于屋檐。
 seed: 11
 target: house
+# The owner's answer before takeoff (docs/PLAN.md M4, 4b): with the neighbour 3.5 m
+# off, the overview photo was taken for a townhouse row in 2 of 21 Gazebo flights,
+# once for a middle unit, and then most of the house went uninspected.
+# 业主起飞前的回答：邻居只隔 3.5 米，21 次 Gazebo 飞行中有 2 次总览照片被当成联排，
+# 一次当成中间户，房屋大部分没有检查。
+site: {kind: detached}
 buildings:
   - name: house
     center: [17.0, 0.0]          # north, east of the takeoff point

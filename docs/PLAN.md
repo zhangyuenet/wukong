@@ -586,7 +586,47 @@ decisions are the owner's):
     measured 13.6 m of 14 m, all 12 sections photographed from above, over the lot and
     clear of the woods; the other scenes as before, the townhouse rows with shorter
     flights (row_middle 308 m, was 444 m), class A+D coming straight down to the photos
-    at the back.
+    at the back. With pose errors (`--drift 0.2 --heading-drift 3`) the steep roof seen
+    from a corner reads rough, and is taken for a crown: it does not pass yet.
+  - In Gazebo four flights each found a problem, now fixed (knowledge episodes of
+    2026-12-05 and -06): the gable end, plain and between close neighbours, was judged a
+    middle unit of a row (the owner's answer now stands over the photo's, and the scene's
+    gable has its front door and windows); the roof ring stopped at the back corner (a
+    margin left 15 m round, the far side of the roof never looked at, unseen cells over
+    the gap); four photos asked twice had no gimbal pitch. In one flight the node's ticks
+    stopped for 13.7 s right after a decision and PX4 left offboard mode
+    (`log/eval_m2/20261205-235629`, kept); the cause was not found, and the node now logs
+    stalled ticks and long garbage collections.
+  - close_neighbours passes in Gazebo (`log/eval_m2/20261206-005248`, kept): 12 of 12
+    sections right, the debris in all four sections that have it found from above, the
+    true flight over the lot and 3 m from every branch.
+  - The first full evaluation (`log/eval_m2/20261206-010242`, kept) found two more
+    problems (knowledge episodes of 2026-12-06):
+    - With the down camera's stream added, gimbal photos went 5 to 10 s without a frame,
+      though the node kept up: 12 of 157 were asked twice and two never taken (rotated,
+      two_storey). A 6 MB frame comes in about a hundred fragments, and the photo camera
+      was subscribed best effort; it now subscribes reliably when the publisher is
+      (`camera.Camera._qos`).
+    - tree_corner's photo was judged a townhouse middle unit (2 of its 21 Gazebo flights
+      so far judged a townhouse), the rest of the house was taken for its neighbours, and
+      15 problems were scored. Its neighbour is 3.5 m off, as close_neighbours' are; the
+      scene now gives the owner's answer too (`site: {kind: detached}`).
+  - Final evaluation (`log/eval_m2/20261206-010242`, with two_storey, rotated, tree_corner
+    and tree_front flown again after those fixes in `log/eval_m2/20261206-030808`, both
+    kept): 7 of 11 scenes pass (basic_below_lip, clean, close_neighbours, rotated, row_end,
+    row_middle, two_storey; 4a: 5 of 10), 166 of 171 judgements right; after the fix no
+    photo was asked twice (0 of 89).
+  - Open:
+    - the shadow in basic's shaded north gutter taken for silt (as in 4a);
+    - two_storey_below_lip's garage south section 2, debris below the lip seen only from
+      the side, reported partly inspected;
+    - tree_corner's west gutter, facing the neighbour across the gap: its south half has
+      no viewpoint (in 4a none of it had);
+    - tree_front: the east end of the main south gutter, by the garage, skipped (no way
+      there clear); in the first run the garage's south section 3, its viewpoint in the
+      bare tree's margin, which the survey now measures whole (5 m, was 2.4 m);
+    - offline with pose errors close_neighbours' steep roof still reads as a crown;
+    - the 13.7 s stall of `log/eval_m2/20261205-235629`, not seen again.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
