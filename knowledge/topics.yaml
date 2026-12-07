@@ -12,8 +12,14 @@ eave-measurement:
   skills: []
 
 scan-alignment:
-  about: Lining up depth scans taken from different places.
+  about: Lining up depth scans taken from different places, or a map with them.
   skills: []
+  no_skill_yet: >-
+    One episode lines scans up with each other; two place a map from open data (the
+    site prior) on the scans, all in simulation. Their common ground, binning both sides
+    alike, bearing what changed since, and claiming an error that holds, is a candidate;
+    it is drafted once a prior made from real lidar has been placed on real scans (M4
+    step 6, M6), where the misfit is not Gazebo's.
 
 planning-on-a-changing-map:
   about: >-
@@ -54,8 +60,9 @@ software-under-load:
     late, timeouts, and what then still holds.
   skills: []
   no_skill_yet: >-
-    All three episodes are one path: Gazebo's images through one ros_gz bridge into a
-    single Python node. Their common ground, taking one frame on request (subscribe ahead,
-    take it reliably, withdraw it on timeout, ask again under the same conditions), is a
-    candidate; which of it holds on the real camera's driver and computer is not known
-    yet. Drafted when the owner asks, or once that path is flown.
+    All the episodes are one setup: Gazebo's images through one ros_gz bridge into a
+    single Python node, in one virtual machine that now and then pauses whole. Their
+    common ground, taking one frame on request (subscribe ahead, take it reliably,
+    withdraw it on timeout, ask again under the same conditions), is a candidate; which
+    of it holds on the real camera's driver and computer is not known yet. Drafted when
+    the owner asks, or once that path is flown.

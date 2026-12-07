@@ -1,0 +1,10 @@
+# tree_front with a site prior from open data (docs/PLAN.md M4, step 5): the bare tree's
+# whole crown is in it, as lidar flown with the leaves off shows the branches, where the
+# depth cameras see only some of them; the street light too. The prior lies 1.3 m off
+# (0.8 m south, 1.0 m east), and the tree has grown 1 m since.
+base: tree_front
+prior:
+  offset: [-0.8, 1.0]
+  trees_grown: 1.0
+  position_error: 2.5
+  date: '2023-05-20'

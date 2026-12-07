@@ -10,10 +10,13 @@ check does not rely on it having listened.
 """
 
 from dataclasses import dataclass
+import os
 from typing import List, Optional, Tuple
 
 from wukong_flight.skills import Box, Cylinder, Limits
 import yaml
+
+from .prior import load_prior, SitePrior
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,8 @@ class WorldMap:
     # stands over the overview photo's judgement (HouseTask._classify). 起飞前业主的回答
     # （如果问了）：独立屋还是联排；照片判断与它不同时以它为准。
     house_kind: Optional[str] = None
+    # What open data showed of the site before takeoff (prior.py): it only adds caution.
+    prior: Optional[SitePrior] = None
 
     @property
     def find_house(self) -> bool:
@@ -129,6 +134,10 @@ class WorldMap:
             corners = ', '.join(f'({n:g}, {e:g})' for n, e in lim.lot)
             lines.append(f"The owner's lot has the corners {corners}: every path stays over "
                          f"it, never over a neighbour's.")
+        if self.prior is not None:
+            lines.append(f'A site prior from open data: {self.prior.describe()}. It only adds '
+                         f'caution: what it shows is kept clear of, and the drone measures the '
+                         f'rest in flight.')
         lines.append(
             f'Camera: fixed, facing forward and level, {self.camera_hfov_deg:g} deg '
             f'horizontal by {self.camera_vfov_deg:g} deg vertical field of view. Point it '
@@ -190,4 +199,6 @@ def load_world(path: str) -> WorldMap:
                     rough_houses=tuple(rough),
                     search_radius=float(data.get('search_radius', 0.0)),
                     max_building_height=float(data.get('max_building_height', 12.0)),
-                    townhouse=kind == 'townhouse_row', house_kind=kind)
+                    townhouse=kind == 'townhouse_row', house_kind=kind,
+                    prior=(load_prior(data['prior'], os.path.dirname(os.path.abspath(path)))
+                           if data.get('prior') else None))

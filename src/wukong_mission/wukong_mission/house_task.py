@@ -54,6 +54,9 @@ from .inspection import (InspectionConfig, plan_inspection, Skipped,
                          surfaces_from_heightmap)
 from .judge import Judge
 from .pathplan import Planner, PointSight, route_home
+from .prior import (as_built, building_cells, building_labels, measured_as_given,
+                    over_column, place, place_each, target_mask, unplaced, whole_pieces,
+                    zones as prior_zones)
 from .world import RoughHouse, WorldMap
 
 DISCOVERY = 'discovery'
@@ -507,8 +510,42 @@ class HouseTask(GutterTask):
         self.progress = 0.0            # radians travelled round the building in this ring
         self.stations = 0
         self.eaves = []
+        # The site prior (prior.py): where it lies, placed by what is measured; its
+        # zones, worked out again when that or the house's outline changes.
+        self.prior = world.prior
+        self.placement = unplaced(world.prior) if world.prior is not None else None
+        self._prior_cache: Optional[tuple] = None
+        self._placed_for: Optional[int] = None      # scans the prior was placed by
+        self._prior_seen: Optional[HeightMap] = None   # the height map its zones agree with
+        # Its buildings told apart, and those placed each by itself (prior.place_each).
+        self._prior_labels = (building_labels(world.prior) if world.prior is not None
+                              and world.prior.has_heights else None)
+        self._prior_each: dict = {}
 
     # -- before takeoff ------------------------------------------------------------------
+
+    def before_takeoff(self) -> Optional[str]:
+        """
+        Return why not to take off, from what is known before it; None to fly.
+
+        Snow lying on the site: the gutters may be under it, and stereo depth finds
+        little on smooth snow (docs/PLAN.md M4, "Seasons"). Something the site prior
+        shows standing over the open column: the operator confirms the column clear,
+        and a prior that may put a crown there asks for another spot
+        (docs/OBSTACLE_AVOIDANCE.md, "Where to land").
+        """
+        p = self.prior
+        if p is None:
+            return None
+        if p.snow:
+            when = f' ({p.weather_date})' if p.weather_date else ''
+            return (f'snow lies on the site{when}: the gutters may be under it, and the '
+                    f'depth cameras find little on smooth snow')
+        over = over_column(p, self.start, self.survey.open_column_radius,
+                           self.world.limits.min_altitude)
+        if over:
+            return f'{over}; place the drone where nothing stands over it'
+        return None
 
     def plan(self) -> List[Skill]:
         """Climb above the takeoff point and look all around; the rest is decided in flight."""
@@ -623,6 +660,9 @@ class HouseTask(GutterTask):
         hm = self._heightmap()
         if hm is None:
             return None, None, 'no depth scans'
+        # Placed as soon as buildings are seen: until then its zones keep their
+        # margins as far off as it may lie.
+        self._place_prior(hm)
         found = self._found(hm)
         if not found:
             self.decide_note = self._nothing_found(pose)
@@ -1980,7 +2020,92 @@ class HouseTask(GutterTask):
     def _limits(self, zones) -> Limits:
         lim = self.world.limits
         return dataclasses.replace(lim, max_skills=max(lim.max_skills, 200),
-                                   no_fly=tuple(zones))
+                                   no_fly=tuple(zones) + self._prior_zones())
+
+    def _prior_zones(self) -> tuple:
+        """
+        Return the site prior's no-fly zones where it now lies, the house left out.
+
+        With the zones of what was seen, from the survey on, once the prior is placed
+        by what was measured (_place_prior). Discovery flies by no zones: it moves only
+        where the voxel map has seen the way free and nothing stands ahead (_advance),
+        in and near the open column, and has no way out of a margin. Unplaced, the
+        prior's margins grow by all of its position error, 2.5 m: in tree_front_prior
+        they reached the takeoff point (a crown and a lamp 5.1 m off), and the overview
+        photo, 3 m on, was refused (offline). The house is the prior's building
+        overlapping the outline measured (prior.target_mask).
+        """
+        p = self.prior
+        if p is None or not p.has_heights or not self.placement.support:
+            return ()
+        hm = self._prior_seen
+        each = tuple(sorted((k, v.shift, v.error) for k, v in self._prior_each.items()))
+        key = (self.placement, self.full_rect, id(hm), each)
+        if self._prior_cache is None or self._prior_cache[0] != key:
+            target = self._prior_target()
+            seen = measured_as_given(p, self.placement, hm) if hm is not None else None
+            lim = self.world.limits
+            self._prior_cache = (key, prior_zones(
+                p, self.placement, target, lim.margin, lim.tree_margin, seen,
+                self._prior_labels[0], self._prior_each))
+        return self._prior_cache[1]
+
+    def _prior_target(self) -> np.ndarray:
+        """Return the prior's cells of the house to inspect, where the prior now lies."""
+        near = self.hint.approx_center if self.hint is not None else self.start
+        return target_mask(self.prior, self.world.limits.lot, near, self.placement.shift,
+                           around=self.full_rect)
+
+    def _agreed_buildings(self, hm: HeightMap) -> np.ndarray:
+        """
+        Return the cells of hm the placed site prior and the measurement agree are buildings.
+
+        Without it, a piece of close_neighbours' own roof near its back end, seen from
+        the side, was taken for a crown, filled out to its top 1 m above the roof, and
+        its 3 m margin closed the trail home along the west eave (offline,
+        close_neighbours_prior): the drone held for the pilot. None without a placed prior.
+        """
+        p = self.prior
+        if p is None or not p.has_heights or not self.placement.support:
+            return np.zeros(hm.top.shape, dtype=bool)
+        return building_cells(p, self.placement, hm)
+
+    def _place_prior(self, hm: Optional[HeightMap]) -> None:
+        """
+        Place the site prior by the scans, when there are new ones (prior.place).
+
+        Each time afresh, from where it was given, by all the scans: narrowing only
+        what an earlier placement found kept a first one, made from the look round
+        alone, 0.58 m off in Gazebo (tree_front_prior), where more scans placed it
+        0.2 m off. The scans as they are, not lined up (_lined_up): lining 14 of them up
+        at every decision took seconds of the node's time in Gazebo, its vehicle status
+        went 2 s stale, and it landed.
+        """
+        p = self.prior
+        if p is None or not p.has_heights or hm is None or not self.depth:
+            return
+        clouds = list(self.depth.clouds)
+        if len(clouds) == self._placed_for:
+            return
+        self._placed_for = len(clouds)
+        pts = merge(clouds)
+        new = place(p, pts, unplaced(p))
+        if not new.support:
+            return
+        moved = (new.shift, new.error) != (self.placement.shift, self.placement.error)
+        self.placement = new
+        if moved:
+            self.log(f'[house] site prior placed by what was measured: {new.describe()}')
+        # Each building by itself too, the house to inspect left out (prior.place_each).
+        labels, count = self._prior_labels
+        skip = set(np.unique(labels[self._prior_target()]).tolist()) - {0}
+        each = place_each(p, pts, new, labels, count, skip)
+        if {k: (v.shift, v.error) for k, v in each.items()} != {
+                k: (v.shift, v.error) for k, v in self._prior_each.items()} and each:
+            self.log('[house] site prior buildings placed each by itself: ' + '; '.join(
+                f'{v.shift[0]:+.2f} m north, {v.shift[1]:+.2f} m east within {v.error:g} m'
+                for _, v in sorted(each.items())))
+        self._prior_each = each
 
     def _survey_limits(self, hm: HeightMap) -> Limits:
         """
@@ -1993,6 +2118,8 @@ class HouseTask(GutterTask):
         obstacle. 外接矩形内没有任何数据的格子按地图允许的最高建筑高度禁飞，
         已看到的格子按实测高度：未知空间就是障碍。
         """
+        self._place_prior(hm)
+        self._prior_seen = hm
         seen = self._seen_zones(hm, self.survey.bare_clear)
         zones = seen + (self._unknown_cells(hm, seen[0].res),)
         return self._limits(zones + self._seen_in_flight(zones, hm.ground_level))
@@ -2031,6 +2158,14 @@ class HouseTask(GutterTask):
         inside = [c for c in pieces if 2 * (c & np.isfinite(rest)).sum() > c.sum()]
         if inside:
             built &= ~np.any(inside, axis=0)
+            rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
+        # Where the placed site prior has a building, and no tree, no lower than what
+        # was measured, that is the building (prior.as_built), a piece of it as a whole
+        # (prior.whole_pieces): measured geometry agrees, so its margin is the
+        # buildings' (docs/OBSTACLE_AVOIDANCE.md, L0).
+        agreed = whole_pieces(seen & ~built, self._agreed_buildings(hm))
+        if agreed.any():
+            built |= agreed
             rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
         rest[built] = np.nan                 # a crown trimmed to a roof is not over it
         bare = bare_crowns(hm, seen & ~built, min_top=s.min_building_height) & np.isfinite(rest)
@@ -2109,10 +2244,32 @@ class HouseTask(GutterTask):
                     gap[c] = min(gap.get(c, math.inf), float(g))
             seeds += [(g, c, k) for c, g in gap.items()]
         kind = _nearest_along(seeds, set(tops), int(round(same / v.res)), v.res)
+        # Where the placed site prior has a building no lower, a building, whatever is
+        # nearest (_agreed_buildings): behind tree_front's garage, its roof's back slope,
+        # seen in flight, took the kind of a bare crown's zone nearby, and its 4.5 m
+        # closed the trail home (offline, tree_front_prior).
+        cols = list(tops)
+        agreed = set()
+        if self.prior is not None and self.placement is not None and self.placement.support:
+            cn = np.array([v.origin[0] + (c[0] + 0.5) * v.res for c in cols])
+            ce = np.array([v.origin[1] + (c[1] + 0.5) * v.res for c in cols])
+            ok = as_built(self.prior, self.placement, cn, ce,
+                          np.array([tops[c] for c in cols]) - v.res / 2)
+            # Piece by piece, as the scans' (prior.whole_pieces).
+            ij = np.array(cols)
+            lo = ij.min(axis=0)
+            grid = np.zeros(tuple(ij.max(axis=0) - lo + 1), dtype=bool)
+            yes = np.zeros(grid.shape, dtype=bool)
+            grid[tuple((ij - lo).T)] = True
+            yes[tuple((ij - lo).T)] = ok
+            whole = whole_pieces(grid, yes)
+            agreed = {c for c, w in zip(cols, whole[tuple((ij - lo).T)]) if w}
         groups: dict = {}
         for c, top in tops.items():
             k = kind.get(c)
             name = None if k is None else fields[k].name
+            if c in agreed:
+                name = SEEN_BUILDINGS
             if name in (SEEN_BUILDINGS, UNSEEN_HOUSE):
                 n = v.origin[0] + (c[0] + 0.5) * v.res
                 e = v.origin[1] + (c[1] + 0.5) * v.res
@@ -2453,7 +2610,13 @@ class HouseTask(GutterTask):
         s, r = self.survey, self.rect
         if r is None:
             return []
-        faced = [f for ring, f, _ in self._faces.values() if ring == 'high']
+        # Only a station standing out from the house faced the edge: one moved over the
+        # roof (_station_near), its scan along the roof, did not. With a site prior, high
+        # ring station 2 of close_neighbours_prior stood over the west eave's back end,
+        # facing its middle, and 5 m of the eave was neither surveyed nor photographed
+        # (offline).
+        faced = [f for ring, f, at in self._faces.values()
+                 if ring == 'high' and self._outside(r, at) >= s.high_offset / 2]
         out = []
         for (n, e), _ in ring_stations(r, -s.roof_inset, s.roof_spacing):
             u, v = r.to_uv((n, e))
@@ -2465,6 +2628,12 @@ class HouseTask(GutterTask):
                 continue
             out.append(((n, e), r.to_ne(u + ou * 10.0, v + ov * 10.0)))
         return out
+
+    @staticmethod
+    def _outside(r: Rectangle, p: Sequence[float]) -> float:
+        """Return how far p is outside the rectangle r (0 inside)."""
+        u, v = r.to_uv(p[:2])
+        return math.hypot(max(abs(u) - r.length / 2, 0.0), max(abs(v) - r.width / 2, 0.0))
 
     def _roof_spot(self, planner: Planner, at: Tuple[float, float], face: Tuple[float, float],
                    alt: float, step: float = 0.5) -> Optional[Tuple[float, float]]:

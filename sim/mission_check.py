@@ -45,6 +45,7 @@ if depth_range_arg(sys.argv[1:]) is not None:
 import evaluate  # noqa: E402
 import numpy as np  # noqa: E402
 from perception_check import compare, K  # noqa: E402
+import prior as site_prior  # noqa: E402
 import raycast  # noqa: E402
 from raycast import mesh_distance  # noqa: E402
 import trees  # noqa: E402
@@ -56,6 +57,7 @@ from wukong_mission.explore import too_steep  # noqa: E402
 from wukong_mission.gutter_task import crop_box, DOWN_LABEL, GutterRequest  # noqa: E402
 from wukong_mission.house_task import HouseTask, OVERVIEW  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
+from wukong_mission.prior import load_prior  # noqa: E402
 from wukong_mission.replay import Recorder  # noqa: E402
 from wukong_mission.world import load_world  # noqa: E402
 from wukong_perception.depth_record import DepthRecord, FLIGHT, SCAN  # noqa: E402
@@ -352,12 +354,17 @@ def task_ground(task: HouseTask) -> float:
 def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool = True,
           classify: bool = True, fly_unseen: bool = False, heading_drift: float = 0.0,
           steep_seen_free: bool = False, record: Optional[str] = None,
-          gimbal: bool = True) -> bool:
+          gimbal: bool = True, prior: Optional[dict] = None) -> bool:
     gen = os.path.join(HERE, 'generated', name)
     truth = json.load(open(os.path.join(gen, 'truth.json')))
     world = load_world(os.path.join(gen, 'map.yaml'))
     tris = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'))
     out = tempfile.mkdtemp(prefix=f'mission_{name}_')
+    if prior is not None:
+        # A site prior made here with these errors, in place of the scene's own.
+        spec: dict = {}
+        site_prior.write(out, os.path.join(gen, f'wukong_{name}.sdf'), truth, spec, prior)
+        world = dataclasses.replace(world, prior=load_prior(spec['prior'], out))
     start = (0.0, 0.0)
     # An M2 map names its house (a rough position); an M3 map none.
     # M2 的地图给出房屋名和大概位置；M3 的地图不给。
@@ -385,8 +392,17 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
         # Only to measure what the slope rule costs. 只用于测量坡度规则的代价。
         task.explore = dataclasses.replace(task.explore, steep_seen_free=True)
     recorder = Recorder(task, os.path.join(gen, 'map.yaml')) if record is not None else None
-    plan = task.plan()
     print(f'== {name} (depth range {DEPTH_RANGE:g} m)')
+    if world.prior is not None:
+        print(f'   site prior: {world.prior.describe()} (errors put in: '
+              f'{json.dumps(truth.get("prior", {}))})')
+    why = task.before_takeoff()
+    if why:
+        # Right only where the scene says so: snow lies on it.
+        good = bool(truth.get('prior', {}).get('snow'))
+        print(f'   no takeoff: {why}\n   ' + ('OK' if good else 'NOT OK'))
+        return good
+    plan = task.plan()
     t0 = time.time()
     solid = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'), skip_debris=True)
     flight = fly(task, plan, start, world.limits, solid, trees_,
@@ -415,6 +431,11 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     good = not problems and not missed
     if getattr(task, 'refusal', None):
         print(f'   not inspected: {task.refusal}')
+    if task.placement is not None:
+        print(f'   site prior placed {task.placement.describe()}')
+    if truth.get('prior', {}).get('snow'):
+        print('   took off with snow on the site')
+        good = False
     _, scored, _ = evaluate.evaluate(planned_report(task), truth, gimbal=gimbal)
     for p in scored:
         print('  ', p)
@@ -453,6 +474,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('--class-a', action='store_true',
                     help='no gimbal camera, no down-looking depth camera: photograph from the '
                          'side only, change altitude as class A (sensor class A)')
+    ap.add_argument('--prior', metavar='JSON',
+                    help='fly with a site prior made from the scene with these errors, in '
+                         'place of its own: the keys of sim/prior.py as JSON, e.g. {} or '
+                         '{"offset": [1, -1]}')
     ap.add_argument('--record', metavar='DIR',
                     help="record every decision's inputs in DIR/<scenario> for "
                          'sim/decision_replay.py, as run_task does in flight')
@@ -460,7 +485,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     # Every scenario is checked, also after one fails. 一个场景失败后其余的照样检查。
     results = [check(n, args.verbose, args.drift, not args.no_register, not args.no_classify,
                      args.fly_unseen, args.heading_drift, args.steep_seen_free, args.record,
-                     not args.class_a)
+                     not args.class_a, json.loads(args.prior) if args.prior else None)
                for n in args.scenarios]
     return 0 if all(results) else 1
 

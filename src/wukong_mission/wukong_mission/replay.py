@@ -26,11 +26,13 @@ import dataclasses
 from dataclasses import dataclass
 import json
 import os
+import shutil
 import tempfile
 from typing import Callable, Dict, List, Optional, Sequence
 
 from wukong_perception import geometry
 from wukong_perception.depth_record import DepthRecord, SCAN
+import yaml
 
 from .classify import Classification
 from .explore import ExploreConfig
@@ -38,10 +40,12 @@ from .gutter_task import GutterRequest
 from .house_task import HouseTask, OVERVIEW, SurveyConfig
 from .inspection import InspectionConfig
 from .judge import FakeJudge
+from .prior import save_heights, spec_of
 from .world import load_world
 
 DECISIONS = 'decisions.json'
 DEPTH = 'depth_record.npz'
+PRIOR = 'site_prior.npz'        # the site prior's heights the flight had, if any
 
 
 class _RecordingClassifier:
@@ -83,6 +87,13 @@ class Recorder:
         self.events: List[dict] = []
         with open(world_path, encoding='utf-8') as f:
             world_yaml = f.read()
+        # The site prior as the task has it, its heights saved beside the decisions
+        # (save()): a replay reads the map from the record, not from where it was.
+        self.prior = getattr(task, 'prior', None)
+        if self.prior is not None:
+            data = yaml.safe_load(world_yaml) or {}
+            data['prior'] = spec_of(self.prior, PRIOR)
+            world_yaml = yaml.safe_dump(data, sort_keys=False)
         self.meta = {
             'version': 1, 'world_yaml': world_yaml, 'start': list(task.start),
             'facing': task.facing, 'instruction': task.instruction,
@@ -137,6 +148,9 @@ class Recorder:
             # 云台相机做的：飞行中由飞机告知，重放时没有飞机可问。
             gimbal = getattr(self.task, 'gimbal_used', None)
             json.dump(dict(self.meta, events=self.events, gimbal=gimbal), f)
+        if self.prior is not None and self.prior.has_heights:
+            p = self.prior
+            save_heights(os.path.join(out_dir, PRIOR), p.origin, p.res, p.buildings, p.other)
         decided = sum(1 for e in self.events if 'decide' in e)
         if record is None:
             return f'{decided} decision(s), no depth record (the camera did not record)'
@@ -261,6 +275,8 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
         path = os.path.join(tmp, 'map.yaml')
         with open(path, 'w', encoding='utf-8') as f:
             f.write(meta['world_yaml'])
+        if os.path.isfile(os.path.join(where, PRIOR)):
+            shutil.copy(os.path.join(where, PRIOR), tmp)
         world = load_world(path)
     unknown: List[str] = []
     task = HouseTask(world, GutterRequest(**meta['request']), tuple(meta['start']), out_dir,

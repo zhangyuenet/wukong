@@ -626,7 +626,80 @@ decisions are the owner's):
       there clear); in the first run the garage's south section 3, its viewpoint in the
       bare tree's margin, which the survey now measures whole (5 m, was 2.4 m);
     - offline with pose errors close_neighbours' steep roof still reads as a crown;
-    - the 13.7 s stall of `log/eval_m2/20261205-235629`, not seen again.
+    - the 13.7 s stall of `log/eval_m2/20261205-235629`: the whole simulation paused,
+      the true poses too (knowledge episode of 2026-12-06), as once more on 2026-12-06.
+- **The site prior** (2026-12-06, step 5; [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md),
+  L0): what open data shows of the site before takeoff, as heights over 0.5 m cells in
+  two layers, buildings and everything else, each cell keeping the highest surface in it
+  as a lidar's surface does; with the date the data was taken, how far off its positions
+  may be (2.5 m by default), and today's weather if known (`wukong_mission/prior.py`, the
+  map's `prior:`). In simulation it is made from the scene, its surfaces seen straight
+  down, with errors put in (`sim/prior.py`: `offset`, `trees_grown`, `missing`, `snow`);
+  from the town's open lidar in step 6.
+  - **Before takeoff**: snow on the site, no flight; something the prior shows in the
+    open column above the takeoff point, another spot is asked for.
+  - **Placed by what is measured**: each time there are new scans, afresh, every shift
+    within its stated error is scored by the heights of its buildings against the points
+    scanned, binned into the same cells; the shifts scoring nearly as well as the best,
+    more of them where heights fit worse, say how far off it may still be. Offline, over
+    80 placements of close_neighbours' prior shifted up to 2.3 m, it was 0.12 m off on
+    average and 0.28 m at most; replayed from five Gazebo flights of the two prior scenes,
+    none of 147 placements was further off than it claimed (0.88 m claimed on average). On
+    the way, a prior was pulled half a metre towards the end of the house seen, until both
+    sides were binned alike and the simulated grid's lines kept off the scene's round
+    numbers; and in Gazebo a first placement from the look round alone was 0.58 m off
+    claiming 0.5 m, until the tie grew with the misfit and placements started afresh
+    (knowledge episode of 2026-12-06). Lining the scans up first, as the survey does, took
+    seconds of the node's time at every decision: in Gazebo its vehicle status went 2 s
+    stale and it landed; the scans are used as they are.
+  - **Only adds caution, once placed**: its buildings but the house, and its trees, are
+    no-fly zones from the survey on, with their margins grown by its error. A building
+    cell measured as tall as the prior gives it is left to the zones of what was seen,
+    and a building measured in part is placed by itself, its margin grown by its own
+    error (in Gazebo the whole prior's 1.04 m, on a neighbour's unmeasured part, closed
+    4 of the 5 viewpoints of close_neighbours_prior's east gutter). A prior said to be
+    within half a metre is confirmed rather than narrowed (Codex, PR 20). Where the
+    prior has a building, no tree near, and the drone measured no higher, a piece of
+    what it measured lying on the building whole is that building, whatever the frozen
+    rules made of it (decision 18): two offline flights with a prior held for the pilot,
+    a piece of roof and a garage's walls taken for crowns closing the way home
+    (knowledge episode of 2026-12-06). Unplaced, the prior adds nothing in flight.
+  - Scenes: `close_neighbours_prior` (the prior 2 m off, its trees 2 m lower, the
+    addition and a spruce missing), `tree_front_prior` (1.3 m off, the bare tree's
+    whole crown in it), `basic_snow` (snow reported: no takeoff).
+  - **A station moved over the roof faced nothing**: with a prior, close_neighbours'
+    high ring station 2, with no room on the west side, was moved over the roof's back
+    corner, and the roof ring took the west eave's middle as surveyed from it; 5 m of the
+    eave went unmeasured. A high ring station now counts as facing the edge only if it
+    stood 5 m or more out from the house (knowledge episode of 2026-12-06). Without a
+    prior this also shortens two_storey's flights (391 m, was 420) and photographs all of
+    tree_front's sections planned (26, was 25).
+  - Offline (`sim/mission_check.py`): without a prior, basic, basic_below_lip, clean,
+    close_neighbours, rotated, row_end, row_middle, tree_front, two_storey and
+    two_storey_below_lip pass, tree_corner fails as on main. With an exact prior the
+    scenes without trees fly exactly as without, and close_neighbours passes; tree_front
+    and tree_corner fly otherwise, with their open problems (tree_front's garage south
+    gutter, 3.2 m that cannot be photographed, not explained in the report;
+    tree_corner's west gutter's south end). close_neighbours_prior (12 of 12 from
+    above), tree_front_prior and basic_snow (no takeoff) pass. `mission_check.py --prior
+    JSON` flies any scene with a prior made with those errors.
+  - Gazebo, the final code (`log/eval_m2/20261206-225721`, kept): close_neighbours_prior
+    12 of 12, all photographed from above, the true flight over the lot;
+    tree_front_prior 26 of 26. Before Codex's review (`20261206-214128`, kept): the
+    same, but for one clean section of close_neighbours_prior judged to need cleaning.
+    Earlier code:
+    close_neighbours_prior 12 of 12 (`20261206-160703`), basic_snow stayed on the
+    ground. Flown again without a prior after the roof ring's fix: close_neighbours 12 of
+    12, two_storey and two_storey_below_lip 26 of 26 (`20261206-171648`); tree_front 25
+    of 25 right, the 3.2 m of the garage's south gutter that cannot be photographed not
+    explained (`20261206-160703`); tree_corner 23 of 24, the west gutter's south end, as
+    on main. Five flights ended for other reasons and were flown again: the computer
+    paused (the whole simulation, 7.7 and 5.2 s), PX4 started without ekf2's data, a
+    photo was judged a townhouse middle unit, and a photo-planning decision took over
+    30 s, Mission's limit, so no photo was taken.
+  - Open: the photo-planning decision on big houses takes 10 to 30 s in Gazebo; the
+    model's judgement of a clean gutter in shade or texture; a prior from real lidar
+    (step 6).
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

@@ -199,6 +199,13 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
         return 2
     sides = ', '.join(request.sides) or 'all'
     say(f'[run_task] task: {request.understood} (house "{request.house}", gutters: {sides})')
+    if world.prior is not None:
+        say(f'[run_task] site prior: {world.prior.describe()}')
+    why = task.before_takeoff()
+    if why:
+        say(f'[run_task] no takeoff: {why}')
+        write_report(out_dir, args.instruction, None, False, why, [])
+        return 2
     skills = task.plan()
     say('[run_task] first steps; the rest is planned in flight from what the drone sees:')
     for i, s in enumerate(skills, 1):
