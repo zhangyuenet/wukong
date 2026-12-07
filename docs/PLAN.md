@@ -683,9 +683,11 @@ decisions are the owner's):
     tree_corner's west gutter's south end). close_neighbours_prior (12 of 12 from
     above), tree_front_prior and basic_snow (no takeoff) pass. `mission_check.py --prior
     JSON` flies any scene with a prior made with those errors.
-  - Gazebo, the final code (`log/eval_m2/20261206-214128`, kept): close_neighbours_prior
-    photographed all 12 sections from above, the true flight over the lot, 0 problems,
-    one clean section judged to need cleaning; tree_front_prior 26 of 26. Earlier code:
+  - Gazebo, the final code (`log/eval_m2/20261206-225721`, kept): close_neighbours_prior
+    12 of 12, all photographed from above, the true flight over the lot;
+    tree_front_prior 26 of 26. Before Codex's review (`20261206-214128`, kept): the
+    same, but for one clean section of close_neighbours_prior judged to need cleaning.
+    Earlier code:
     close_neighbours_prior 12 of 12 (`20261206-160703`), basic_snow stayed on the
     ground. Flown again without a prior after the roof ring's fix: close_neighbours 12 of
     12, two_storey and two_storey_below_lip 26 of 26 (`20261206-171648`); tree_front 25
