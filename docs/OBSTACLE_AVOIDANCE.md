@@ -1651,6 +1651,10 @@ review, and items 12–16 were added)
      coarse planes, later rounds add the finest level. Compared with the true errors, the
      RMS heading residual after alignment is 0.3–0.4° (before: 1.4–2.4°); 30 scans take
      about 5 s, computed only once, when the survey ends and the eaves are measured.
+     (2026-12-07: with the down camera a survey lines up about 46 scans, and making the
+     other scans' planes afresh for each took 9 s offline, over 30 s once in Gazebo with
+     the rest of the decision; the planes are now kept as sums over all the scans, one
+     scan's taken away, 1.5 s for the same; knowledge episode of that date.)
      Remeasuring the eaves on 38 Gazebo runs that saved the ground truth
      (`scan_replay.py`): without alignment 15 eaves missed and 38 extra, with the old
      translation-only registration 22 and 54, with the new registration 1 and 2; without

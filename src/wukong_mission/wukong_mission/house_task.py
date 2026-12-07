@@ -621,8 +621,8 @@ class HouseTask(GutterTask):
         Return the scans with the survey scans lined up with each other.
 
         Each is turned about where the vehicle was (register.align_scans); made
-        once for the scans there are, a few seconds for a survey of 30.
-        每次扫描绕当时飞机的位置旋转对齐；对已有的扫描只算一次，30 次扫描约需几秒。
+        once for the scans there are, a second or two offline for a survey of 46.
+        每次扫描绕当时飞机的位置旋转对齐；对已有的扫描只算一次。
         """
         clouds = list(self.depth.clouds)
         if self._aligned is not None and self._aligned[0] == len(clouds):

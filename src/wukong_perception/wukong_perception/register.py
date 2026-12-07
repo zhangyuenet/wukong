@@ -61,25 +61,77 @@ def _downsample(p: np.ndarray, res: float) -> np.ndarray:
     return sums / counts
 
 
+# The least spread of a voxel's points across a plane (standard deviation, m)
+# for it to be one: a millimetre, far under any real plane's (a tenth of a
+# voxel or more) and far over rounding's.
+SPREAD = 1e-3
+
+
+@dataclass
+class _Sums:
+    """Per voxel of a cloud, keys sorted: its points' count, sum and sum of outer products."""
+
+    keys: np.ndarray        # (V,) int64
+    count: np.ndarray       # (V,) int64
+    total: np.ndarray       # (V, 3)
+    outer: np.ndarray       # (V, 3, 3)
+
+
+def _sums(p: np.ndarray, res: float) -> _Sums:
+    if not len(p):
+        return _Sums(np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros((0, 3)),
+                     np.zeros((0, 3, 3)))
+    keys = _voxel_keys(p, res)
+    order = np.argsort(keys)
+    k, start, counts = np.unique(keys[order], return_index=True, return_counts=True)
+    ps = p[order]
+    return _Sums(k, counts, np.add.reduceat(ps, start, axis=0),
+                 np.add.reduceat(ps[:, :, None] * ps[:, None, :], start, axis=0))
+
+
+def _planes(count: np.ndarray, total: np.ndarray, outer: np.ndarray, min_points: int
+            ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per voxel, from its sums: whether its points lie on a plane, their mean, the normal."""
+    n = len(count)
+    flat, centre, normal = np.zeros(n, bool), np.zeros((n, 3)), np.zeros((n, 3))
+    many = np.nonzero(count >= min_points)[0]
+    if len(many):
+        c = count[many]
+        mean = total[many] / c[:, None]
+        cov = outer[many] / c[:, None, None] - mean[:, :, None] * mean[:, None, :]
+        w, v = np.linalg.eigh(cov)
+        # Not a corner, nor clutter; nor a line, which has no normal. Points in
+        # a row have both smaller spreads at rounding's size (1e-13 m^2 and
+        # under), and which is the smaller, so the normal, was rounding's
+        # choice: 17 of the 2595 planes at 1 m of two_storey's survey in Gazebo
+        # (2026-12-06); the next least spread was 1.1 mm.
+        flat[many] = (w[:, 0] <= 0.2 * w[:, 1]) & (w[:, 1] > SPREAD ** 2)
+        centre[many] = mean
+        normal[many] = v[:, :, 0]
+    return flat, centre, normal
+
+
 class PlaneModel:
     """Per voxel of a cloud: centre and plane normal, where the points there lie on a plane."""
 
     def __init__(self, p: np.ndarray, res: float, min_points: int = 6) -> None:
+        s = _sums(np.asarray(p, dtype=np.float64), res)
+        self._keep(res, s.keys, *_planes(s.count, s.total, s.outer, min_points))
+
+    @classmethod
+    def of(cls, res: float, keys: np.ndarray, flat: np.ndarray, centre: np.ndarray,
+           normal: np.ndarray) -> 'PlaneModel':
+        """Make one of every voxel's keys (sorted), and whether, where and how it is a plane."""
+        m = cls.__new__(cls)
+        m._keep(res, keys, flat, centre, normal)
+        return m
+
+    def _keep(self, res: float, keys: np.ndarray, flat: np.ndarray, centre: np.ndarray,
+              normal: np.ndarray) -> None:
         self.res = res
-        keys = _voxel_keys(p, res)
-        order = np.argsort(keys)
-        k, start, counts = np.unique(keys[order], return_index=True, return_counts=True)
-        ps = p[order]
-        many = counts >= min_points
-        mean = np.add.reduceat(ps, start, axis=0) / counts[:, None]
-        outer = (np.add.reduceat(ps[:, :, None] * ps[:, None, :], start, axis=0)
-                 / counts[:, None, None])
-        cov = (outer - mean[:, :, None] * mean[:, None, :])[many]
-        w, v = np.linalg.eigh(cov) if len(cov) else (np.zeros((0, 3)), np.zeros((0, 3, 3)))
-        planar = w[:, 0] <= 0.2 * w[:, 1]          # not a corner, nor clutter
-        self.keys = k[many][planar]
-        self.centres = mean[many][planar]
-        self.normals = v[planar][:, :, 0]
+        self.keys = keys[flat]
+        self.centres = centre[flat]
+        self.normals = normal[flat]
 
     def lookup(self, p: np.ndarray) -> np.ndarray:
         """Return the index of the plane in each point's voxel, or -1."""
@@ -88,6 +140,62 @@ class PlaneModel:
         keys = _voxel_keys(p, self.res)
         i = np.clip(np.searchsorted(self.keys, keys), 0, len(self.keys) - 1)
         return np.where(self.keys[i] == keys, i, -1)
+
+
+class _Together:
+    """
+    The voxels of several scans together, at one resolution, as the scans move.
+
+    Each scan is lined up with all the others, so the planes are wanted of
+    every scan but one, in turn. Made afresh from the others' points each time,
+    they took 9 of the 13 s a survey's last decision took offline with 46 scans
+    (the cost grows with the square of their number), and over Mission's 30 s
+    once in Gazebo (two_storey_below_lip, 2026-12-06). A voxel's plane comes
+    from its points' count, sum and sum of outer products, which add up: so
+    the sums of all the scans are kept, and those of one taken away where it
+    has points; the planes elsewhere are the same as all the scans' together.
+    """
+
+    def __init__(self, sums: Sequence[_Sums], res: float, min_points: int = 6) -> None:
+        self.res, self.min_points = res, min_points
+        self.keys = np.unique(np.concatenate([s.keys for s in sums]))
+        v = len(self.keys)
+        self.count = np.zeros(v, np.int64)
+        self.total, self.outer = np.zeros((v, 3)), np.zeros((v, 3, 3))
+        for s in sums:
+            self._add(s, 1)
+        self.flat, self.centre, self.normal = _planes(self.count, self.total, self.outer,
+                                                      min_points)
+
+    def _add(self, s: _Sums, sign: int) -> np.ndarray:
+        i = np.searchsorted(self.keys, s.keys)       # every key is there
+        self.count[i] += sign * s.count
+        self.total[i] += sign * s.total
+        self.outer[i] += sign * s.outer
+        return i
+
+    def without(self, s: _Sums) -> PlaneModel:
+        """Return the planes of all the scans but the one whose sums are s."""
+        i = np.searchsorted(self.keys, s.keys)
+        flat, centre, normal = self.flat.copy(), self.centre.copy(), self.normal.copy()
+        flat[i], centre[i], normal[i] = _planes(self.count[i] - s.count, self.total[i] - s.total,
+                                                self.outer[i] - s.outer, self.min_points)
+        return PlaneModel.of(self.res, self.keys, flat, centre, normal)
+
+    def move(self, old: _Sums, new: _Sums) -> None:
+        """Take away a scan's sums where it was, and add them where it is now."""
+        keys = np.union1d(self.keys, new.keys)
+        if len(keys) > len(self.keys):
+            at = np.searchsorted(keys, self.keys)
+            for name in ('count', 'total', 'outer', 'flat', 'centre', 'normal'):
+                a = getattr(self, name)
+                grown = np.zeros((len(keys),) + a.shape[1:], a.dtype)
+                grown[at] = a
+                setattr(self, name, grown)
+            self.keys = keys
+        i = np.union1d(self._add(old, -1), self._add(new, 1))
+        self.flat[i], self.centre[i], self.normal[i] = _planes(
+            self.count[i], self.total[i], self.outer[i], self.min_points)
 
 
 def _turn(p: np.ndarray, centre: np.ndarray, x: np.ndarray) -> np.ndarray:
@@ -223,14 +331,16 @@ def align_scans(clouds: Sequence[np.ndarray], centres: Sequence[Sequence[float]]
     frac = [0.0] * n
     active = [k for k in range(n) if small[k] is not None]
     cs = [np.asarray(centres[k][:2], float) for k in range(n)]
-    for p in range(passes):
+    # Each scan's voxel sums, as it is turned and shifted by then (_Together).
+    sums = {res: {k: _sums(_turn(dense[k], cs[k], xs[k]), res) for k in active}
+            for res in levels}
+    for p in range(passes if len(active) > 1 else 0):
         use = levels[:-1] if p == 0 and len(levels) > 1 else levels
+        # Made afresh each pass: what moving scans adds and takes away does not
+        # build up rounding errors for long.
+        together = {res: _Together([sums[res][k] for k in active], res) for res in use}
         for k in active:
-            others = [_turn(dense[j], cs[j], xs[j]) for j in active if j != k]
-            if not others:
-                continue
-            ref = np.vstack(others)
-            models = [PlaneModel(ref, res) for res in use]
+            models = [together[res].without(sums[res][k]) for res in use]
             # The heading is searched for until the scan has been moved; then
             # only refined. 扫描移动过之前粗搜索航向，之后只细调。
             x = _search_heading(small[k], cs[k], models[-1], xs[k]) if not frac[k] else xs[k]
@@ -239,6 +349,13 @@ def align_scans(clouds: Sequence[np.ndarray], centres: Sequence[Sequence[float]]
                 x, f = align_one(small[k], cs[k], model, x)
                 first = f if first is None else first
             if first >= min_match:
+                if not np.array_equal(x, xs[k]):
+                    moved = _turn(dense[k], cs[k], x)
+                    for res in levels:
+                        new = _sums(moved, res)
+                        if res in together:
+                            together[res].move(sums[res][k], new)
+                        sums[res][k] = new
                 xs[k], frac[k] = x, first
     out = [_turn(c, cs[k], xs[k]) if frac[k] else c for k, c in enumerate(clouds)]
     return out, Alignment([round(math.degrees(x[0]), 2) for x in xs],
