@@ -353,11 +353,18 @@ tree crown or under a porch roof are not.
     margins reached the takeoff point of `tree_front_prior`. Discovery flies by no zones
     at all: it moves only where the voxel map has seen the way free and nothing stands
     ahead, near the open column.
-  - A margin is narrowed only where measured geometry agrees (decision 20), in two ways:
+  - A margin is narrowed only where measured geometry agrees (decision 20), in three
+    ways:
     - A building cell the drone has measured as tall as the prior gives it is left to
       the zones of what was seen, whose margins are measured, rather than keeping the
       prior's error on top (across close_neighbours' 2.4 m gap that half metre kept the
       roof ring off the east eave).
+    - A building of the prior measured in part is placed by itself, near where the
+      whole prior lies, and the rest of it keeps its margin grown by its own error, where
+      that is smaller (`prior.place_each`): a building is rigid. In Gazebo the whole
+      prior was placed within 1.04 m, and the unmeasured part of close_neighbours_prior's
+      east neighbour, its margin grown by that, closed every viewpoint of the house's
+      east gutter over the 2.4 m gap; placed by itself, within 0.75 m.
     - What the drone measured within the placed prior's error of one of its buildings,
       with none of its trees that near, and no more than 0.5 m above the building's
       roof, is that building and keeps the buildings' margin, whatever the rules that

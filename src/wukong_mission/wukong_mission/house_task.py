@@ -54,8 +54,9 @@ from .inspection import (InspectionConfig, plan_inspection, Skipped,
                          surfaces_from_heightmap)
 from .judge import Judge
 from .pathplan import Planner, PointSight, route_home
-from .prior import (as_built, building_cells, measured_as_given, over_column, place,
-                    target_mask, unplaced, zones as prior_zones)
+from .prior import (as_built, building_cells, building_labels, measured_as_given,
+                    over_column, place, place_each, target_mask, unplaced,
+                    zones as prior_zones)
 from .world import RoughHouse, WorldMap
 
 DISCOVERY = 'discovery'
@@ -516,6 +517,10 @@ class HouseTask(GutterTask):
         self._prior_cache: Optional[tuple] = None
         self._placed_for: Optional[int] = None      # scans the prior was placed by
         self._prior_seen: Optional[HeightMap] = None   # the height map its zones agree with
+        # Its buildings told apart, and those placed each by itself (prior.place_each).
+        self._prior_labels = (building_labels(world.prior) if world.prior is not None
+                              and world.prior.has_heights else None)
+        self._prior_each: dict = {}
 
     # -- before takeoff ------------------------------------------------------------------
 
@@ -2034,16 +2039,22 @@ class HouseTask(GutterTask):
         if p is None or not p.has_heights or not self.placement.support:
             return ()
         hm = self._prior_seen
-        key = (self.placement, self.full_rect, id(hm))
+        each = tuple(sorted((k, v.shift, v.error) for k, v in self._prior_each.items()))
+        key = (self.placement, self.full_rect, id(hm), each)
         if self._prior_cache is None or self._prior_cache[0] != key:
-            near = self.hint.approx_center if self.hint is not None else self.start
-            target = target_mask(p, self.world.limits.lot, near, self.placement.shift,
-                                 around=self.full_rect)
+            target = self._prior_target()
             seen = measured_as_given(p, self.placement, hm) if hm is not None else None
             lim = self.world.limits
-            self._prior_cache = (key, prior_zones(p, self.placement, target, lim.margin,
-                                                  lim.tree_margin, seen))
+            self._prior_cache = (key, prior_zones(
+                p, self.placement, target, lim.margin, lim.tree_margin, seen,
+                self._prior_labels[0], self._prior_each))
         return self._prior_cache[1]
+
+    def _prior_target(self) -> np.ndarray:
+        """Return the prior's cells of the house to inspect, where the prior now lies."""
+        near = self.hint.approx_center if self.hint is not None else self.start
+        return target_mask(self.prior, self.world.limits.lot, near, self.placement.shift,
+                           around=self.full_rect)
 
     def _agreed_buildings(self, hm: HeightMap) -> np.ndarray:
         """
@@ -2077,13 +2088,24 @@ class HouseTask(GutterTask):
         if len(clouds) == self._placed_for:
             return
         self._placed_for = len(clouds)
-        new = place(p, merge(clouds), unplaced(p))
+        pts = merge(clouds)
+        new = place(p, pts, unplaced(p))
         if not new.support:
             return
         moved = (new.shift, new.error) != (self.placement.shift, self.placement.error)
         self.placement = new
         if moved:
             self.log(f'[house] site prior placed by what was measured: {new.describe()}')
+        # Each building by itself too, the house to inspect left out (prior.place_each).
+        labels, count = self._prior_labels
+        skip = set(np.unique(labels[self._prior_target()]).tolist()) - {0}
+        each = place_each(p, pts, new, labels, count, skip)
+        if {k: (v.shift, v.error) for k, v in each.items()} != {
+                k: (v.shift, v.error) for k, v in self._prior_each.items()} and each:
+            self.log('[house] site prior buildings placed each by itself: ' + '; '.join(
+                f'{v.shift[0]:+.2f} m north, {v.shift[1]:+.2f} m east within {v.error:g} m'
+                for _, v in sorted(each.items())))
+        self._prior_each = each
 
     def _survey_limits(self, hm: HeightMap) -> Limits:
         """

@@ -11,8 +11,8 @@ from wukong_flight.skills import check_plan, GoTo, Land, Limits
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import HouseTask
 from wukong_mission.judge import FakeJudge
-from wukong_mission.prior import (building_cells, load_prior, measured_as_given, over_column,
-                                  place,
+from wukong_mission.prior import (building_cells, building_labels, load_prior,
+                                  measured_as_given, over_column, place, place_each,
                                   Placement, PRIOR_BUILDINGS, PRIOR_OTHER, save_heights,
                                   SitePrior, target_mask, unplaced, zones)
 from wukong_mission.world import load_world, WorldMap
@@ -183,6 +183,25 @@ def test_what_is_measured_within_the_prior_s_building_and_no_higher_is_that_buil
     wall = np.column_stack([np.arange(12.0, 18.0, 0.05), np.full(120, 4.4), np.full(120, 3.0)])
     wall = HeightMap.from_points(wall, res=0.2, ground_level=0.0)
     assert building_cells(p, placed, wall)[wall.cell(15.0, 4.4)]      # a wall, seen from the side
+
+
+def test_a_building_measured_in_part_is_placed_by_itself_more_closely():
+    """The whole prior within 1 m; the neighbour, its west half seen, within 0.5 m."""
+    p = _prior(offset=(0.0, 0.5))
+    whole = Placement((0.0, -0.5), 1.0, support=100.0)
+    labels, count = building_labels(p)
+    n, e = p.cell_centres()
+    house = labels[int((15.0 - ORIGIN[0]) / RES), int((0.0 - ORIGIN[1]) / RES)]
+    neighbour = labels[int((14.0 - ORIGIN[0]) / RES), int((11.5 - ORIGIN[1]) / RES)]
+    west_half = _points(lambda n, e: (e > 6.0) & (e < 11.5), step=0.1)
+    each = place_each(p, west_half, whole, labels, count, skip={house})
+    assert house not in each and neighbour in each
+    assert each[neighbour].error < 1.0 and math.dist(each[neighbour].shift, (0.0, -0.5)) <= \
+        each[neighbour].error
+    built = [z for z in zones(p, whole, labels == house, 2.0, 3.0, None, labels, each)
+             if z.name == PRIOR_BUILDINGS]
+    assert sorted(z.margin for z in built)[0] == pytest.approx(2.0 + each[neighbour].error)
+    assert max(z.margin for z in built) == pytest.approx(3.0)        # the shed: as a whole
 
 
 def test_something_over_the_open_column_asks_for_another_spot():

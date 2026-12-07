@@ -655,7 +655,9 @@ decisions are the owner's):
   - **Only adds caution, once placed**: its buildings but the house, and its trees,
     are no-fly zones from the survey on, with their margins grown by its error. A
     building cell measured as tall as the prior gives it is left to the zones of what
-    was seen. Where the prior has a building, no tree near, and the drone measured no
+    was seen, and a building measured in part is placed by itself, its margin grown by
+    its own error (in Gazebo the whole prior's 1.04 m, on a neighbour's unmeasured
+    part, closed 4 of the 5 viewpoints of close_neighbours_prior's east gutter). Where the prior has a building, no tree near, and the drone measured no
     higher, what it measured is that building, whatever the frozen rules made of it
     (decision 18): two offline flights with a prior held for the pilot, a piece of
     roof and a garage's walls taken for crowns closing the way home (knowledge episode

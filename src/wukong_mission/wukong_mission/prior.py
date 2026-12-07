@@ -26,10 +26,11 @@ The house to inspect is left out of the zones: the drone measures it closely, an
 photos from above need margins as tight as measured geometry allows.
 """
 
+import dataclasses
 from dataclasses import dataclass
 import math
 import os
-from typing import Optional, Sequence, Tuple, TYPE_CHECKING
+from typing import Dict, Optional, Sequence, Tuple, TYPE_CHECKING
 
 import numpy as np
 from wukong_flight.skills import HeightField, on_lot
@@ -256,6 +257,43 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
                      round(error, 3), round(support, 1), round(score, 3))
 
 
+def building_labels(prior: SitePrior) -> Tuple[np.ndarray, int]:
+    """Return the prior's buildings told apart by gaps: each cell's label (0: none), how many."""
+    return _label(np.nan_to_num(prior.buildings, nan=0.0) >= MIN_HEIGHT)
+
+
+def place_each(prior: SitePrior, points: Optional[np.ndarray], placement: Placement,
+               labels: np.ndarray, count: int, skip: Sequence[int] = (),
+               min_support: float = 15.0) -> Dict[int, Placement]:
+    """
+    Place each building of the placed prior by itself, near where the whole prior lies.
+
+    By its own cells only, within the whole prior's error of where it lies (place), the
+    rest of the site left out; kept only where it narrows that error. A building is
+    rigid: where the drone has measured part of it, the rest of it lies as that part
+    does. In Gazebo, with heights fitting worse, the whole prior was placed within
+    1.04 m, and the unmeasured part of close_neighbours_prior's east neighbour, its
+    margin grown by that, reached over the 2.4 m gap and closed every viewpoint of the
+    house's east gutter, 4 of its 5 sections; its west half, next to the gap, had been
+    measured. skip: the labels left out (the house to inspect).
+    """
+    out: Dict[int, Placement] = {}
+    if not prior.has_heights or points is None or not len(points) or not placement.support:
+        return out
+    reach = (placement.error + 1.0) / prior.res
+    for k in range(1, count + 1):
+        mask = labels == k
+        if k in skip or mask.sum() * prior.res ** 2 < min_support:
+            continue
+        near = np.isfinite(_highest_near(np.where(mask, 1.0, -np.inf), reach))
+        alone = dataclasses.replace(prior, buildings=np.where(mask, prior.buildings, np.nan),
+                                    other=np.where(near, prior.other, 1.0))
+        pl = place(alone, points, placement, min_support=min_support)
+        if pl is not placement and pl.support and pl.error < placement.error:
+            out[k] = pl
+    return out
+
+
 # -- what the prior forbids ----------------------------------------------------------------
 
 def target_mask(prior: SitePrior, lot: Sequence[Tuple[float, float]],
@@ -385,8 +423,9 @@ def building_cells(prior: SitePrior, placement: Placement, measured: 'HeightMap'
 
 
 def zones(prior: SitePrior, placement: Placement, target: Optional[np.ndarray],
-          margin: float, tree_margin: float, seen: Optional[np.ndarray] = None
-          ) -> Tuple[HeightField, ...]:
+          margin: float, tree_margin: float, seen: Optional[np.ndarray] = None,
+          labels: Optional[np.ndarray] = None,
+          each: Optional[Dict[int, Placement]] = None) -> Tuple[HeightField, ...]:
     """
     Return the prior's no-fly zones where it now lies, the house to inspect left out.
 
@@ -394,7 +433,8 @@ def zones(prior: SitePrior, placement: Placement, target: Optional[np.ndarray],
     which keeps the margin from it wherever it may lie: buildings keep margin, the rest
     tree_margin, as what the drone sees does. One margin, grown once: growing the
     grid by the error first, and then by the margin, would count a cell's width twice
-    (HeightField.inflated reaches a cell's diagonal past its margin).
+    (HeightField.inflated reaches a cell's diagonal past its margin). A building placed
+    by itself (each, by its labels: place_each) lies and grows as that says.
 
     seen, the building cells measured as the prior gives them (measured_as_given), are
     left to the zones of what was seen, whose margins are measured: there the prior and
@@ -405,20 +445,26 @@ def zones(prior: SitePrior, placement: Placement, target: Optional[np.ndarray],
     """
     if not prior.has_heights:
         return ()
-    origin = (prior.origin[0] + placement.shift[0], prior.origin[1] + placement.shift[1])
     out = []
-    for grid, name, keep in ((prior.buildings, PRIOR_BUILDINGS, margin),
-                             (prior.other, PRIOR_OTHER, tree_margin)):
-        g = np.array(grid, dtype=float)
-        if name == PRIOR_BUILDINGS:
-            for drop in (target, seen):
-                if drop is not None and drop.shape == g.shape:
-                    g[drop] = np.nan
-        i, j = np.nonzero(np.nan_to_num(g, nan=-1.0) >= MIN_HEIGHT)
+
+    def field(grid: np.ndarray, name: str, keep: float, at: Placement) -> None:
+        i, j = np.nonzero(np.nan_to_num(grid, nan=-1.0) >= MIN_HEIGHT)
         if not len(i):
-            continue
-        cells = {(int(a), int(b)): float(g[a, b]) for a, b in zip(i, j)}
-        out.append(HeightField(origin, prior.res, cells, name, keep + placement.error))
+            return
+        cells = {(int(a), int(b)): float(grid[a, b]) for a, b in zip(i, j)}
+        origin = (prior.origin[0] + at.shift[0], prior.origin[1] + at.shift[1])
+        out.append(HeightField(origin, prior.res, cells, name, keep + at.error))
+
+    built = np.array(prior.buildings, dtype=float)
+    for drop in (target, seen):
+        if drop is not None and drop.shape == built.shape:
+            built[drop] = np.nan
+    if each and labels is not None and labels.shape == built.shape:
+        for k, at in sorted(each.items()):
+            field(np.where(labels == k, built, np.nan), PRIOR_BUILDINGS, margin, at)
+        built[np.isin(labels, list(each))] = np.nan
+    field(built, PRIOR_BUILDINGS, margin, placement)
+    field(np.array(prior.other, dtype=float), PRIOR_OTHER, tree_margin, placement)
     return tuple(out)
 
 
