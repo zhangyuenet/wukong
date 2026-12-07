@@ -2060,7 +2060,16 @@ class HouseTask(GutterTask):
         return building_cells(p, self.placement, hm)
 
     def _place_prior(self, hm: Optional[HeightMap]) -> None:
-        """Place the site prior by the scans, when there are new ones (prior.place)."""
+        """
+        Place the site prior by the scans, when there are new ones (prior.place).
+
+        Each time afresh, from where it was given, by all the scans: narrowing only
+        what an earlier placement found kept a first one, made from the look round
+        alone, 0.58 m off in Gazebo (tree_front_prior), where more scans placed it
+        0.2 m off. The scans as they are, not lined up (_lined_up): lining 14 of them up
+        at every decision took seconds of the node's time in Gazebo, its vehicle status
+        went 2 s stale, and it landed.
+        """
         p = self.prior
         if p is None or not p.has_heights or hm is None or not self.depth:
             return
@@ -2068,9 +2077,12 @@ class HouseTask(GutterTask):
         if len(clouds) == self._placed_for:
             return
         self._placed_for = len(clouds)
-        new = place(p, merge(clouds), self.placement)
-        if new != self.placement:
-            self.placement = new
+        new = place(p, merge(clouds), unplaced(p))
+        if not new.support:
+            return
+        moved = (new.shift, new.error) != (self.placement.shift, self.placement.error)
+        self.placement = new
+        if moved:
             self.log(f'[house] site prior placed by what was measured: {new.describe()}')
 
     def _survey_limits(self, hm: HeightMap) -> Limits:

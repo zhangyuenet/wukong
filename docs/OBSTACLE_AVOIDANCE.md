@@ -336,10 +336,12 @@ tree crown or under a porch roof are not.
     clear, and the prior checks that look rather than doubting it as far off as the
     prior may be.
   - It is placed by what the drone measures (`prior.place`): from the first look round,
-    every shift within its error is scored by how far its buildings' heights lie from the
-    points measured, binned into the same cells the same way; the shifts scoring nearly
-    as well as the best say how far off it may still be, at least 0.5 m. A prior that
-    lines up with nothing within its stated error stays unplaced.
+    each time there are new scans and afresh, every shift within its stated error is
+    scored by how far its buildings' heights lie from the points measured, binned into
+    the same cells the same way; the shifts scoring nearly as well as the best, more of
+    them where heights fit worse, and a step more, say how far off it may still be, at
+    least 0.5 m. A prior that lines up with nothing within its stated error stays
+    unplaced.
   - Once placed, from the survey on, its buildings other than the house to inspect, and
     everything else on it, are no-fly zones beside those of what the drone has seen,
     with the margins of their kind, each grown by how far off the prior may still be.

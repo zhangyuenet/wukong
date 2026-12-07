@@ -175,7 +175,7 @@ def unplaced(prior: SitePrior) -> Placement:
 
 def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
           step: float = 0.25, cap: float = 2.0, raised: float = 1.0, min_support: float = 30.0,
-          tie: float = 0.05, min_error: float = 0.5) -> Placement:
+          tie: float = 0.05, tie_share: float = 0.2, min_error: float = 0.5) -> Placement:
     """
     Place the prior by the points measured; return now if that does not narrow it.
 
@@ -190,16 +190,21 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
     towards the end seen"). Only cells with points count, where either they or the
     prior's buildings stand raised metres or more, and not those under the prior's
     trees and the rest, as trees grow and sway. The shifts scoring within tie of the
-    best are where the prior may lie: their spread, and half a step's diagonal (the
-    truth lies off the lattice), and at least min_error, is how far off it may still
-    be. Offline, over 80 placements of close_neighbours' prior shifted up to 2.3 m, from
-    5 points of a recorded flight, it was off by 0.12 m on average and 0.28 m at most,
-    and claimed 0.51 m on average. A placement is taken by at least min_support square
-    metres of buildings, not at the edge of the search, and only if it narrows now: a
-    prior that lines up with nothing within its stated error stays where it was, as
-    far off as it was. The house's own cells count too: buildings do not move, and a
-    structure built since, or one taken down, costs only cap on the cells it covers,
-    at every shift alike.
+    best, or within tie_share of the best's score where heights fit worse, are where the
+    prior may lie: their spread and a step more (the truth lies off the lattice), at
+    least min_error, is how far off it may still be. Offline, over 80 placements of
+    close_neighbours' prior shifted up to 2.3 m, from 5 points of a recorded flight, it
+    was off by 0.12 m on average and 0.28 m at most. In Gazebo the heights fit worse,
+    0.3 to 0.6 m apart on average: placed from the first look round, by 32 m^2 of
+    tree_front_prior's buildings, it was 0.58 m off and, with tie alone, claimed 0.5 m.
+    Over 147 placements replayed from five Gazebo flights of close_neighbours_prior and
+    tree_front_prior, with tie_share 0.2 and half a step's diagonal, two were 7 mm
+    further off than they claimed; with the step, none (0.88 m claimed on average). A
+    placement is taken by at least min_support square metres of buildings, not at the
+    edge of the search, and only if it narrows now: a prior that lines up with nothing
+    within its stated error stays where it was, as far off as it was. The house's own
+    cells count too: buildings do not move, and a structure built since, or one taken
+    down, costs only cap on the cells it covers, at every shift alike.
     """
     if not prior.has_heights or points is None or not len(points):
         return now
@@ -238,10 +243,12 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
     if best is None or best[3] < min_support:
         return now
     score, a0, b0, support = best
+    tie = max(tie, tie_share * score)
     spread = max(math.hypot(a - a0, b - b0) * step
                  for (a, b), s in scores.items() if s <= score + tie)
-    # Off the lattice, the truth lies up to half a step's diagonal from a shift tried.
-    error = max(min_error, spread + step * math.sqrt(0.5))
+    # Off the lattice the truth lies up to half a step's diagonal from a shift tried;
+    # a step allows for that, and for 7 mm more seen in Gazebo.
+    error = max(min_error, spread + step)
     moved = math.hypot(a0, b0) * step
     if error >= now.error - 1e-9 or moved > now.error - step + 1e-9:
         return now

@@ -15,7 +15,11 @@ conditions:
   phase: placing the site prior by the buildings measured, after discovery
 sources:
   commits: []
-  runs: []
+  runs: [log/eval_m2/20261206-160703/tree_front_prior,
+    log/eval_m2/20261206-171648/tree_front_prior,
+    log/eval_m2/20261206-191729/tree_front_prior,
+    log/eval_m2/20261206-160703/close_neighbours_prior,
+    log/eval_m2/20261206-191729/close_neighbours_prior]
   cases: []
 ---
 
@@ -62,6 +66,15 @@ Placed by heights measured from right above, the same prior came out where it wa
 - Leaving the prior's edge cells out of the score was tried as well: the error it
   claimed rose to 0.93 m and the shift was no better. The edges are what places a prior
   along a roof's ridge.
+- In Gazebo the heights fit worse, 0.3 to 0.6 m apart on average where offline 0.1 m.
+  tree_front_prior's first placement, from the look round alone, by 32 m^2 of its
+  buildings, was 0.58 m off and claimed 0.5 m, in both of its flights, and each later
+  one could only narrow it, so it stayed. Now the shifts scoring within 20% of the
+  best's score count as tied too, a step is added rather than half its diagonal, and
+  each placement starts afresh from where the prior was given, with all the scans.
+  Replayed from five Gazebo flights of the two prior scenes, none of 147 placements was
+  further off than it claimed (0.88 m claimed on average); with 15% and half the
+  diagonal, four were, by up to 5 cm.
 
 ## Evidence
 
