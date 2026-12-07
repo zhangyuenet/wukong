@@ -681,6 +681,21 @@ decisions are the owner's):
     tree_corner's west gutter's south end). close_neighbours_prior (12 of 12 from
     above), tree_front_prior and basic_snow (no takeoff) pass. `mission_check.py --prior
     JSON` flies any scene with a prior made with those errors.
+  - Gazebo, the final code (`log/eval_m2/20261206-214128`, kept): close_neighbours_prior
+    photographed all 12 sections from above, the true flight over the lot, 0 problems,
+    one clean section judged to need cleaning; tree_front_prior 26 of 26. Earlier code:
+    close_neighbours_prior 12 of 12 (`20261206-160703`), basic_snow stayed on the
+    ground. Flown again without a prior after the roof ring's fix: close_neighbours 12 of
+    12, two_storey and two_storey_below_lip 26 of 26 (`20261206-171648`); tree_front 25
+    of 25 right, the 3.2 m of the garage's south gutter that cannot be photographed not
+    explained (`20261206-160703`); tree_corner 23 of 24, the west gutter's south end, as
+    on main. Five flights ended for other reasons and were flown again: the computer
+    paused (the whole simulation, 7.7 and 5.2 s), PX4 started without ekf2's data, a
+    photo was judged a townhouse middle unit, and a photo-planning decision took over
+    30 s, Mission's limit, so no photo was taken.
+  - Open: the photo-planning decision on big houses takes 10 to 30 s in Gazebo; the
+    model's judgement of a clean gutter in shade or texture; a prior from real lidar
+    (step 6).
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
