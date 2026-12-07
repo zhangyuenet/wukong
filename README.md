@@ -124,9 +124,9 @@ no takeoff. In flight the drone places the prior by the buildings it measures, k
 clear of the neighbours and trees it shows, and, where the prior and its own
 measurement agree that something is a building, no longer takes it for a crown. With a
 prior 2 m off and out of date, `close_neighbours_prior` (12 of 12, all from above) and
-`tree_front_prior` (26 of 26) pass in Gazebo. Open: a prior from real lidar (next),
-and a photo-planning decision that takes up to 30 s on big houses, at the limit Mission
-waits for.
+`tree_front_prior` (26 of 26) pass in Gazebo. Open: a prior from real lidar (next).
+The photo-planning decision on big houses, which took up to 30 s, the limit Mission
+waits for, takes 7 to 11 s in Gazebo since 2026-12-07.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
@@ -225,8 +225,8 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 的高度，附带数据采集日期和可能的位置误差。先验只增加谨慎：报告场地有积雪就不起飞；飞行中
 用实测到的建筑把先验对齐，避开先验显示的邻居和树木；先验和实测一致认为是建筑的地方，不再
 误当成树冠。在先验偏差 2 米且数据过时的情况下，Gazebo 中 `close_neighbours_prior`（12 段
-全对，全部从上方拍）和 `tree_front_prior`（26 段全对）通过。未解决：用真实激光雷达数据生成先验（下一步），
-以及大房子的拍照规划决策最长要 30 秒，已到任务等待的上限。
+全对，全部从上方拍）和 `tree_front_prior`（26 段全对）通过。未解决：用真实激光雷达数据生成先验（下一步）。
+大房子的拍照规划决策原来最长要 30 秒，已到任务等待的上限；2026-12-07 起在 Gazebo 中为 7 到 11 秒。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和

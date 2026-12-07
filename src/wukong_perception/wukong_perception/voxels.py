@@ -220,8 +220,12 @@ class VoxelMap:
         h = self.hits.ravel()[flat].astype(np.int32)
         f = self.frees.ravel()[flat].astype(np.int32)
         occupied = (h > 0) & (f < self.cfg.clear_ratio * h)
-        free = ~occupied & (f >= np.where(h > 0, self.cfg.clear_ratio * h, self.cfg.min_free))
-        return np.where(occupied, OCCUPIED, np.where(free, FREE, UNKNOWN))
+        return np.where(occupied, OCCUPIED, np.where(self._free(h, f), FREE, UNKNOWN))
+
+    def _free(self, hits: np.ndarray, frees: np.ndarray) -> np.ndarray:
+        """Return whether voxels with these counts are free: crossed enough since their hits."""
+        h = hits.astype(np.int32)
+        return frees >= np.where(h > 0, self.cfg.clear_ratio * h, self.cfg.min_free)
 
     def first_blocked(self, a: Sequence[float], b: Sequence[float], radius: float,
                       half_height: Optional[float] = None) -> Optional[float]:
@@ -260,23 +264,38 @@ class VoxelMap:
         dh, dv = np.arange(-rh, rh + 1), np.arange(-rv, rv + 1)
         box = np.stack(np.meshgrid(dh, dh, dv, indexing='ij'), axis=-1).reshape(-1, 3)
         ijk = np.floor((centres - self.origin) / self.res).astype(np.int64)
-        cells = ijk[:, None, :] + box[None, :, :]                        # (samples, box, 3)
-        mid = self.origin + (cells + 0.5) * self.res
+        # Which voxels are free, once over the box around the whole path (outside the
+        # map: not free); each sample's box is then a look-up there.
+        reach = np.array([rh, rh, rv])
+        lo, hi = ijk.min(axis=0) - reach, ijk.max(axis=0) + reach + 1
+        dims = hi - lo
+        free = np.zeros(tuple(dims), bool)
+        clo, chi = np.maximum(lo, 0), np.minimum(hi, self.shape)
+        if np.all(chi > clo):
+            part = tuple(slice(i, j) for i, j in zip(clo, chi))
+            free[tuple(slice(i, j) for i, j in zip(clo - lo, chi - lo))] = self._free(
+                self.hits[part], self.frees[part])
+        rel = ijk - lo
+        first = (rel[:, 0] * dims[1] + rel[:, 1]) * dims[2] + rel[:, 2]
+        step = ((dh[:, None, None] * dims[1] + dh[None, :, None]) * dims[2]
+                + dv[None, None, :]).ravel()                              # in box's order
+        # Only a voxel not seen free can block: measure the gaps to those alone, most
+        # of the box is free (2026-12-07: the photo planning spent half its time
+        # measuring gaps to free voxels).
+        s, c = np.nonzero(~free.ravel()[first[:, None] + step[None, :]])  # (sample, box)
+        if not len(s):
+            return None
+        mid = self.origin + (ijk[s] + box[c] + 0.5) * self.res
         # Nearest gaps from the sample to each voxel. 采样点到各体素的最近距离。
-        gap = np.maximum(np.abs(centres[:, None, :] - mid) - self.res / 2, 0.0)
-        near = (np.linalg.norm(gap[..., :2], axis=2) < radius) & (gap[..., 2] < half_height)
-        inside = np.all((cells >= 0) & (cells < np.array(self.shape)), axis=2)
-        flat = np.ravel_multi_index(
-            tuple(np.clip(cells, 0, np.array(self.shape) - 1).reshape(-1, 3).T), self.shape)
-        ok = ~near | ((self._state(flat).reshape(near.shape) == FREE) & inside)
+        gap = np.maximum(np.abs(centres[s] - mid) - self.res / 2, 0.0)
+        bad = (np.linalg.norm(gap[:, :2], axis=1) < radius) & (gap[:, 2] < half_height)
         if length > 0:
             # The drone is already at a: the half of its margin behind it is never
             # entered (a level camera does not see beside or behind the drone).
             # 飞机已经在 a 处，身后那一半余量不会进入（水平的相机看不到机身旁边和后方）。
             u = (b - a) / length
-            ok |= ((mid - a) @ u) < -self.res / 2
-        bad = np.flatnonzero(~ok.all(axis=1))
-        return float(t[bad[0]]) if len(bad) else None
+            bad &= ((mid - a) @ u) >= -self.res / 2
+        return float(t[s[bad].min()]) if bad.any() else None
 
 
 @dataclass(frozen=True)

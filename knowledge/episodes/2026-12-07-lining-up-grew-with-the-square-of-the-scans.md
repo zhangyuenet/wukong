@@ -18,7 +18,10 @@ conditions:
 sources:
   commits: []
   runs: [log/eval_m2/20261206-160703/two_storey_below_lip,
-    log/eval_m2/20261206-171648/two_storey]
+    log/eval_m2/20261206-171648/two_storey,
+    log/eval_m2/20261207-123248/two_storey_below_lip,
+    log/eval_m2/20261207-133028/two_storey_below_lip,
+    log/eval_m2/20261207-141258/two_storey]
   cases: []
 ---
 
@@ -45,7 +48,8 @@ four passes, each scan in turn, at two or three voxel sizes. The planes of "all 
 others" were made afresh from their points every time: 46 scans x 11 models, each from
 some 130,000 points. The cost grows with the square of the number of scans; with 46 it
 was 9 of the 13 s the decision took offline. In flight the same work, beside Gazebo and
-PX4 on the same machine, takes about 1.6 times as long.
+PX4 on the same six cores, takes 2 to 3 times as long: the decision's thread needs about
+twice the processor time, and waits about a third more for the node's other threads.
 
 ## What changed
 
@@ -62,6 +66,12 @@ fifth of the middle one) passed or failed them by rounding, and gave them a norm
 random. In two_storey's survey, 17 of the 2595 planes at 1 m were such rows, and summing
 in another order changed which. A plane now needs a spread of a millimetre or more across
 it (`register.SPREAD`); the next least spread there was 1.1 mm.
+
+The photos' routes are then checked against the voxel map (`VoxelMap.first_blocked`):
+every sample along a route against every voxel of a box around it, some 70 million pairs
+in tree_front's last decision, nearly all of them voxels seen free, which cannot block.
+Which voxels are free is now found once over the box around the whole route, and the gaps
+are measured to the others only.
 
 ## Evidence
 
@@ -80,15 +90,26 @@ it (`register.SPREAD`); the next least spread there was 1.1 mm.
   two_storey (2026-12-06), one extra; close_neighbours (2026-12-06), one missed and one
   extra fewer. In basic the scans' headings moved less than 0.05 deg; main's code with
   the same floor gives the same eaves as now.
-- The survey's last decision, replayed (offline, before / now): two_storey_below_lip
-  10.7 / 4.8 s (30.1 s in Gazebo, timed out); two_storey 11.6 / 4.7 s (20.8 s);
-  tree_front 9.1 / 7.4 s (23.9 s), most of what is left checking the photo routes
-  through the voxel map (`VoxelMap.first_blocked`), which grows with the house, not with
-  the square of the scans. In Gazebo the same decisions took 2 to 3 times as long.
+- The route checks: the same answers as before in all 4129 checks of seven recorded
+  flights, 4.5 to 11 times faster over a flight.
+- The survey's last decision, replayed (offline: before, with the lining up made linear,
+  with the route checks too): two_storey_below_lip 10.7, 4.8, 3.6 s (30.1 s in Gazebo,
+  timed out); two_storey 11.6, 4.7, 3.5 s (20.8 s); tree_front 9.1, 7.4, 5.2 s (23.9 s).
+- In Gazebo, with the lining up made linear, `log/eval_m2/20261207-123248/
+  two_storey_below_lip`'s last decision took 19.0 s; replayed offline, 7.3 s. Its thread
+  used 14.8 s of the processor, the node's other threads 5.0 s (`mission_node` now logs
+  both for every decision). So the work itself cost twice the processor time beside
+  Gazebo, and the thread waited about 4 s more.
+- In Gazebo with both changes (`log/eval_m2/20261207-133028`, `-141258`), the survey's
+  last decision took 6.9 to 10.7 s in two_storey_below_lip, two_storey, tree_front and
+  tree_corner (9.6 to 30.1 s on 2026-12-06); no decision of those flights took over
+  13.7 s. two_storey passed, 26 of 26.
 
 ## Lesson
 
 A step that runs once per flight is still on the clock: its cost grows with the data,
 and the data grows with each sensor added. Time it when a sensor is added, and keep work
 that pairs every item with every other out of a decision with a deadline: keep sums
-that add up, and take one item away.
+that add up, and take one item away. To find why a step is slower in flight than
+offline, log the thread's processor time beside the time: it tells work that costs more
+from a thread kept waiting.
