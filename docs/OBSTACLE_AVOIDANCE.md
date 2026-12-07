@@ -365,11 +365,14 @@ tree crown or under a porch roof are not.
       prior was placed within 1.04 m, and the unmeasured part of close_neighbours_prior's
       east neighbour, its margin grown by that, closed every viewpoint of the house's
       east gutter over the 2.4 m gap; placed by itself, within 0.75 m.
-    - What the drone measured within the placed prior's error of one of its buildings,
-      with none of its trees that near, and no more than 0.5 m above the building's
-      roof, is that building and keeps the buildings' margin, whatever the rules that
-      tell a roof from a crown made of it (decision 18 froze them). Lower is the
-      building too: its walls and gutters, seen from the side. Without this, offline, a
+    - A piece of what the drone measured lying on one of the placed prior's buildings,
+      90% of its cells or more within the prior's error, but no more than half a metre,
+      of the building, with none of its trees that near, and no more than 0.5 m above
+      the building's roof, is that building and keeps the buildings' margin, whatever
+      the rules that tell a roof from a crown made of it (decision 18 froze them). Lower
+      is the building too: its walls and gutters, seen from the side. A whole piece, not
+      cell by cell, and not further: a tree missing from the prior, standing by a wall
+      or in a 3 m gap, lies mostly off the buildings, and stays a crown (Codex, PR 20). Without this, offline, a
       piece of close_neighbours' own roof, seen from the side, was taken for a crown and
       filled out to 1 m above the roof, and its 3 m margin closed the trail home along
       the west eave; behind tree_front's garage, its walls and edges were taken for a

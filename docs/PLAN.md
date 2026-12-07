@@ -652,16 +652,18 @@ decisions are the owner's):
     (knowledge episode of 2026-12-06). Lining the scans up first, as the survey does, took
     seconds of the node's time at every decision: in Gazebo its vehicle status went 2 s
     stale and it landed; the scans are used as they are.
-  - **Only adds caution, once placed**: its buildings but the house, and its trees,
-    are no-fly zones from the survey on, with their margins grown by its error. A
-    building cell measured as tall as the prior gives it is left to the zones of what
-    was seen, and a building measured in part is placed by itself, its margin grown by
-    its own error (in Gazebo the whole prior's 1.04 m, on a neighbour's unmeasured
-    part, closed 4 of the 5 viewpoints of close_neighbours_prior's east gutter). Where the prior has a building, no tree near, and the drone measured no
-    higher, what it measured is that building, whatever the frozen rules made of it
-    (decision 18): two offline flights with a prior held for the pilot, a piece of
-    roof and a garage's walls taken for crowns closing the way home (knowledge episode
-    of 2026-12-06). Unplaced, the prior adds nothing in flight.
+  - **Only adds caution, once placed**: its buildings but the house, and its trees, are
+    no-fly zones from the survey on, with their margins grown by its error. A building
+    cell measured as tall as the prior gives it is left to the zones of what was seen,
+    and a building measured in part is placed by itself, its margin grown by its own
+    error (in Gazebo the whole prior's 1.04 m, on a neighbour's unmeasured part, closed
+    4 of the 5 viewpoints of close_neighbours_prior's east gutter). A prior said to be
+    within half a metre is confirmed rather than narrowed (Codex, PR 20). Where the
+    prior has a building, no tree near, and the drone measured no higher, a piece of
+    what it measured lying on the building whole is that building, whatever the frozen
+    rules made of it (decision 18): two offline flights with a prior held for the pilot,
+    a piece of roof and a garage's walls taken for crowns closing the way home
+    (knowledge episode of 2026-12-06). Unplaced, the prior adds nothing in flight.
   - Scenes: `close_neighbours_prior` (the prior 2 m off, its trees 2 m lower, the
     addition and a spruce missing), `tree_front_prior` (1.3 m off, the bare tree's
     whole crown in it), `basic_snow` (snow reported: no takeoff).

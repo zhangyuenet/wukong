@@ -55,7 +55,7 @@ from .inspection import (InspectionConfig, plan_inspection, Skipped,
 from .judge import Judge
 from .pathplan import Planner, PointSight, route_home
 from .prior import (as_built, building_cells, building_labels, measured_as_given,
-                    over_column, place, place_each, target_mask, unplaced,
+                    over_column, place, place_each, target_mask, unplaced, whole_pieces,
                     zones as prior_zones)
 from .world import RoughHouse, WorldMap
 
@@ -2160,9 +2160,10 @@ class HouseTask(GutterTask):
             built &= ~np.any(inside, axis=0)
             rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
         # Where the placed site prior has a building, and no tree, no lower than what
-        # was measured, that is the building (prior.as_built): measured geometry agrees,
-        # so its margin is the buildings' (docs/OBSTACLE_AVOIDANCE.md, L0).
-        agreed = self._agreed_buildings(hm) & seen & ~built
+        # was measured, that is the building (prior.as_built), a piece of it as a whole
+        # (prior.whole_pieces): measured geometry agrees, so its margin is the
+        # buildings' (docs/OBSTACLE_AVOIDANCE.md, L0).
+        agreed = whole_pieces(seen & ~built, self._agreed_buildings(hm))
         if agreed.any():
             built |= agreed
             rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
@@ -2254,7 +2255,15 @@ class HouseTask(GutterTask):
             ce = np.array([v.origin[1] + (c[1] + 0.5) * v.res for c in cols])
             ok = as_built(self.prior, self.placement, cn, ce,
                           np.array([tops[c] for c in cols]) - v.res / 2)
-            agreed = {c for c, a in zip(cols, ok) if a}
+            # Piece by piece, as the scans' (prior.whole_pieces).
+            ij = np.array(cols)
+            lo = ij.min(axis=0)
+            grid = np.zeros(tuple(ij.max(axis=0) - lo + 1), dtype=bool)
+            yes = np.zeros(grid.shape, dtype=bool)
+            grid[tuple((ij - lo).T)] = True
+            yes[tuple((ij - lo).T)] = ok
+            whole = whole_pieces(grid, yes)
+            agreed = {c for c, w in zip(cols, whole[tuple((ij - lo).T)]) if w}
         groups: dict = {}
         for c, top in tops.items():
             k = kind.get(c)

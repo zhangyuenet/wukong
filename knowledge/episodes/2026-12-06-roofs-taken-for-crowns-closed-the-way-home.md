@@ -49,12 +49,17 @@ inside them every way home went nearer.
 
 Where the placed prior has a building, what the drone measured is that building and
 keeps the buildings' margin, whatever the frozen rules made of it, when the prior and
-the measurement agree (`prior.as_built`): within the prior's error of one of its
-buildings, none of its trees that near, and no more than 0.5 m above the prior's roof.
-Lower is the building too, its walls and gutters; higher is not, a branch over a roof.
-It applies to the scans' zones (`HouseTask._seen_zones`) and to what the frames in
-flight add (`_seen_in_flight`). This narrows margins, which a prior alone may not do
-(decision 20): measured geometry agrees with it here.
+the measurement agree (`prior.as_built`, `prior.whole_pieces`): a piece of it 90% or
+more within the prior's error, but no more than half a metre, of one of its buildings,
+none of its trees that near, and no more than 0.5 m above the prior's roof. Lower is the
+building too, its walls and gutters; higher is not, a branch over a roof. Codex's review
+(PR 20) found that cell by cell, without the half-metre bound, a tree missing from the
+prior and standing by a wall, or in a 3 m gap between two buildings, would have taken
+the buildings' margin: less caution than without a prior. As a piece it lies mostly off
+the buildings, and stays a crown. It applies to the scans' zones
+(`HouseTask._seen_zones`) and to what the frames in flight add (`_seen_in_flight`). This
+narrows margins, which a prior alone may not do (decision 20): measured geometry agrees
+with it here.
 
 ## Evidence
 

@@ -178,7 +178,7 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
           step: float = 0.25, cap: float = 2.0, raised: float = 1.0, min_support: float = 30.0,
           tie: float = 0.05, tie_share: float = 0.2, min_error: float = 0.5) -> Placement:
     """
-    Place the prior by the points measured; return now if that does not narrow it.
+    Place the prior by the points measured; return now if that places it no better.
 
     points are (north, east, altitude), the altitude above the takeoff point's ground as
     the prior's heights are. Every
@@ -202,8 +202,11 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
     tree_front_prior, with tie_share 0.2 and half a step's diagonal, two were 7 mm
     further off than they claimed; with the step, none (0.88 m claimed on average). A
     placement is taken by at least min_support square metres of buildings, not at the
-    edge of the search, and only if it narrows now: a prior that lines up with nothing
-    within its stated error stays where it was, as far off as it was. The house's own
+    edge of the search (a step past min_error at least, so that a prior given within
+    less can be confirmed), and only if it narrows now or claims no more than min_error:
+    a prior said to be within half a metre was never placed, and added no zone (Codex,
+    PR 20). A prior that lines up with nothing within its stated error stays where it
+    was, as far off as it was. The house's own
     cells count too: buildings do not move, and a structure built since, or one taken
     down, costs only cap on the cells it covers, at every shift alike.
     """
@@ -212,7 +215,8 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
     q = int(round(prior.res / step))
     if q < 1 or abs(q * step - prior.res) > 1e-9:
         raise ValueError(f"step {step} must divide the prior's cell {prior.res}")
-    k = int(math.floor(now.error / step + 1e-9))
+    reach = max(now.error, min_error + step)
+    k = int(math.floor(reach / step + 1e-9))
     rows, cols = prior.buildings.shape
     # The points' highest, step metres a cell, on the lattice of every shift tried: a
     # prior cell, wherever it is tried, is q x q of these cells.
@@ -229,7 +233,7 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
     scores = {}
     for a in range(-k, k + 1):
         for b in range(-k, k + 1):
-            if math.hypot(a, b) * step > now.error + 1e-9:
+            if math.hypot(a, b) * step > reach + 1e-9:
                 continue
             m = grid[a + k:a + k + rows * q, b + k:b + k + cols * q]
             m = m.reshape(rows, q, cols, q).max(axis=(1, 3))
@@ -251,7 +255,9 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
     # a step allows for that, and for 7 mm more seen in Gazebo.
     error = max(min_error, spread + step)
     moved = math.hypot(a0, b0) * step
-    if error >= now.error - 1e-9 or moved > now.error - step + 1e-9:
+    if moved > reach - step + 1e-9:
+        return now
+    if error >= now.error - 1e-9 and error > min_error + 1e-9:
         return now
     return Placement((round(now.shift[0] + a0 * step, 3), round(now.shift[1] + b0 * step, 3)),
                      round(error, 3), round(support, 1), round(score, 3))
@@ -368,19 +374,22 @@ def as_built(prior: SitePrior, placement: Placement, n: np.ndarray, e: np.ndarra
     """
     Return where heights h measured at (n, e) are of the prior's buildings.
 
-    Where the prior now lies, within its error of a building cell of it, none of its
-    trees or anything else that near, and h no more than above metres over the highest
-    of those cells. Lower is that building too: its walls and gutters, seen from the
-    side; behind tree_front's garage, walls seen so, lower than its roof, and its edges,
-    a quarter of a metre past where the prior lay, were taken for a bare crown
-    (offline). Higher is not: a branch over a roof stands above it. above allows for
-    the prior's error over a roof's slope: 0.42 m on 40 deg over half a metre.
+    Where the prior now lies, within its error but no more than a cell of a building
+    cell of it, none of its trees or anything else that near, and h no more than above
+    metres over the highest of those cells. Lower is that building too: its walls and
+    gutters, seen from the side; behind tree_front's garage, walls seen so, lower than
+    its roof, and its edges, a quarter of a metre past where the prior lay, were taken
+    for a bare crown (offline). Not further: with the error's metre, a tree in a 3 m gap
+    between two buildings lay within it of both (Codex, PR 20). Higher is not either: a
+    branch over a roof stands above it. above allows for the prior's error over a
+    roof's slope: 0.42 m on 40 deg over half a metre. Whole pieces only
+    (whole_pieces).
     """
     n, e, h = np.asarray(n, float), np.asarray(e, float), np.asarray(h, float)
     out = np.zeros(n.shape, dtype=bool)
     if not prior.has_heights or not n.size:
         return out
-    reach = placement.error / prior.res
+    reach = min(placement.error, prior.res) / prior.res
     built = _highest_near(np.nan_to_num(prior.buildings, nan=-np.inf), reach)
     other = _highest_near(np.where(np.isfinite(prior.other), 1.0, -np.inf), reach)
     a = np.floor((n - prior.origin[0] - placement.shift[0]) / prior.res).astype(int)
@@ -406,6 +415,28 @@ def _highest_near(grid: np.ndarray, cells: float) -> np.ndarray:
                 dst = out[max(0, di):rows - max(0, -di), max(0, dj):cols - max(0, -dj)]
                 np.maximum(dst, src, out=dst)
     return out
+
+
+def whole_pieces(candidate: np.ndarray, agree: np.ndarray, share: float = 0.9) -> np.ndarray:
+    """
+    Return the candidate cells whose piece, 8-connected, agrees in share of its cells or more.
+
+    A piece of what was measured is the prior's building as a whole, or not at all. Cell
+    by cell, a tree missing from the prior and standing by a wall gave its branches next
+    to the wall, lower than the roof and within the prior's error of it, the buildings'
+    margin (Codex, PR 20); as a piece, most of its crown lies off the building, and it
+    stays a crown. A piece of roof taken for a crown, or a wall seen from the side, lies
+    on the building whole.
+    """
+    labels, count = _label(candidate)
+    if not count:
+        return np.zeros(candidate.shape, dtype=bool)
+    every = np.bincount(labels.ravel(), minlength=count + 1)
+    agreed = np.bincount(labels.ravel(), weights=(agree & candidate).ravel().astype(float),
+                         minlength=count + 1)
+    good = agreed >= share * every
+    good[0] = False
+    return good[labels]
 
 
 def building_cells(prior: SitePrior, placement: Placement, measured: 'HeightMap'

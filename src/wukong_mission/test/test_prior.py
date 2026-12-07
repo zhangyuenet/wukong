@@ -14,7 +14,7 @@ from wukong_mission.judge import FakeJudge
 from wukong_mission.prior import (building_cells, building_labels, load_prior,
                                   measured_as_given, over_column, place, place_each,
                                   Placement, PRIOR_BUILDINGS, PRIOR_OTHER, save_heights,
-                                  SitePrior, target_mask, unplaced, zones)
+                                  SitePrior, target_mask, unplaced, whole_pieces, zones)
 from wukong_mission.world import load_world, WorldMap
 from wukong_perception.heightmap import HeightMap, Rectangle
 
@@ -108,6 +108,20 @@ def test_placing_bears_a_structure_missing_and_trees_grown():
     assert got.shift == pytest.approx((1.0, -1.0), abs=0.25)
 
 
+def test_a_prior_given_within_less_than_half_a_metre_is_confirmed():
+    """Codex, PR 20: it was never placed, and added no zone all the flight."""
+    p = _prior(error=0.3)
+    got = place(p, _points(), unplaced(p))
+    assert got.support > 0 and got.error == pytest.approx(0.5)      # no closer than that
+    assert math.dist(got.shift, (0.0, 0.0)) <= 0.25
+    far = _prior(offset=(0.0, 1.0), error=0.3)                       # 1 m off, said 0.3 m
+    assert place(far, _points(), unplaced(far)).support == 0
+    t = _task(p)
+    t.depth = _Scans(_points(step=0.1))
+    t._place_prior(HeightMap.from_points(t.depth.clouds[0], res=0.2, ground_level=0.0))
+    assert PRIOR_OTHER in [getattr(z, 'name', '') for z in t._limits(()).no_fly]
+
+
 def test_too_little_seen_does_not_place_the_prior():
     p = _prior(offset=(1.0, 0.0))
     corner = _points(lambda n, e: (n < 9.5) & (np.abs(e) < 3.0))     # the gable end's foot
@@ -183,6 +197,24 @@ def test_what_is_measured_within_the_prior_s_building_and_no_higher_is_that_buil
     wall = np.column_stack([np.arange(12.0, 18.0, 0.05), np.full(120, 4.4), np.full(120, 3.0)])
     wall = HeightMap.from_points(wall, res=0.2, ground_level=0.0)
     assert building_cells(p, placed, wall)[wall.cell(15.0, 4.4)]      # a wall, seen from the side
+
+
+def test_a_tree_missing_from_the_prior_in_the_gap_stays_a_crown():
+    """Codex, PR 20: cell by cell, its branches by the walls took the buildings' margin."""
+    p = _prior()                                     # the gap from east 4.5 to 7.5, no tree
+    placed = Placement((0.0, 0.0), 1.0, support=100.0)
+    n, e = np.meshgrid(np.arange(13.0, 17.0, 0.1), np.arange(4.6, 7.4, 0.1), indexing='ij')
+    crown = np.hypot(n - 15.0, e - 6.0) <= 1.4
+    tree = np.column_stack([n[crown], e[crown], np.full(crown.sum(), 4.0)])
+    roof = _points(lambda n, e: (np.abs(n - 15.0) < 1.0) & (np.abs(e + 2.0) < 1.0))
+    hm = HeightMap.from_points(np.vstack([tree, roof]), res=0.2, ground_level=0.0)
+    raised = np.nan_to_num(hm.top, nan=-1.0) >= 0.8
+    cells = building_cells(p, placed, hm)
+    assert cells[hm.cell(15.0, 4.8)]                 # by the wall, cell by cell: agreed
+    assert not cells[hm.cell(15.0, 6.0)]             # the gap's middle: no building near
+    whole = whole_pieces(raised, cells)
+    assert not whole[hm.cell(15.0, 4.8)] and not whole[hm.cell(15.0, 6.0)]   # the tree
+    assert whole[hm.cell(15.0, -2.0)]                # the piece of roof
 
 
 def test_a_building_measured_in_part_is_placed_by_itself_more_closely():
