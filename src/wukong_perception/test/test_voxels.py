@@ -168,6 +168,51 @@ def test_the_swept_check_never_reports_a_contact_late():
             assert d is not None and d <= touch + 1e-9, (b, voxel, touch, d)
 
 
+def _first_blocked_sample_by_sample(m, a, b, radius, half_height):
+    """first_blocked as it was until 2026-12-07: every sample against every voxel of its box."""
+    a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
+    length = float(np.linalg.norm(b - a))
+    n = max(1, int(math.ceil(length / (m.res / 2))))
+    t = np.linspace(0.0, length, n + 1)[:-1]
+    half_move = (b - a) / n / 2
+    centres = a + (t / max(length, 1e-9))[:, None] * (b - a) + half_move
+    radius = radius + float(np.linalg.norm(half_move[:2]))
+    half_height = half_height + abs(float(half_move[2]))
+    rh = int(math.ceil(radius / m.res)) + 1
+    rv = int(math.ceil(half_height / m.res)) + 1
+    dh, dv = np.arange(-rh, rh + 1), np.arange(-rv, rv + 1)
+    box = np.stack(np.meshgrid(dh, dh, dv, indexing='ij'), axis=-1).reshape(-1, 3)
+    cells = np.floor((centres - m.origin) / m.res).astype(np.int64)[:, None, :] + box[None]
+    mid = m.origin + (cells + 0.5) * m.res
+    gap = np.maximum(np.abs(centres[:, None, :] - mid) - m.res / 2, 0.0)
+    near = (np.linalg.norm(gap[..., :2], axis=2) < radius) & (gap[..., 2] < half_height)
+    inside = np.all((cells >= 0) & (cells < np.array(m.shape)), axis=2)
+    flat = np.ravel_multi_index(
+        tuple(np.clip(cells, 0, np.array(m.shape) - 1).reshape(-1, 3).T), m.shape)
+    ok = ~near | ((m._state(flat).reshape(near.shape) == FREE) & inside)
+    if length > 0:
+        ok |= ((mid - a) @ ((b - a) / length)) < -m.res / 2
+    bad = np.flatnonzero(~ok.all(axis=1))
+    return float(t[bad[0]]) if len(bad) else None
+
+
+def test_the_swept_check_is_each_sample_against_each_voxel_of_its_box():
+    """Looked up in one box around the path, also where it leaves the map."""
+    rng = np.random.default_rng(7)
+    m = VoxelMap((0.0, 0.0), VoxelConfig(size=8.0, floor=-1.0, top=7.0))
+    m.frees[...] = rng.integers(1, 4, m.shape) * (rng.random(m.shape) > 3e-4)   # unseen
+    m.hits[...] = rng.integers(1, 3, m.shape) * (rng.random(m.shape) < 3e-4)
+    blocked = 0
+    for _ in range(300):
+        a = rng.uniform((-3.0, -3.0, 1.0), (3.0, 3.0, 5.0))
+        b = a + rng.normal(0.0, 2.5, 3) * (rng.random() > 0.05)   # some do not move
+        radius, half_height = rng.choice([0.5, 1.0, 1.5, 2.0]), rng.choice([0.5, 0.75, 2.0])
+        want = _first_blocked_sample_by_sample(m, a, b, radius, half_height)
+        assert m.first_blocked(a, b, radius, half_height) == want, (a, b, radius, half_height)
+        blocked += want is not None
+    assert 30 < blocked < 270                       # both kinds of answer are tested
+
+
 def test_something_behind_the_drone_does_not_block_moving_away():
     m = VoxelMap((0.0, 0.0))
     m.assume_free(Ball(CAM, 2.0))

@@ -130,3 +130,33 @@ def test_planes_are_found_on_walls_and_roofs_but_not_at_corners():
     assert at[0] >= 0 and abs(m.normals[at[0]][0]) > 0.99     # the south wall faces north-south
     assert at[1] >= 0 and abs(m.normals[at[1]][2]) > 0.99     # the roof is level
     assert at[2] == -1                                         # a corner is no plane
+
+
+def test_points_in_a_row_are_no_plane():
+    # A row along a wall's top edge, as a scan's points can lie: neither of the
+    # two smaller spreads tells a normal; only rounding did.
+    row = np.column_stack([np.full(12, 12.3), np.linspace(0.05, 0.95, 12), np.full(12, 5.5)])
+    m = PlaneModel(row, 1.0)
+    assert m.lookup(row[:1])[0] == -1
+
+
+def test_the_planes_of_all_scans_but_one_are_those_of_the_others_points():
+    # Lining each scan up with the others takes the planes of all of them but
+    # one, in turn: kept as sums and one taken away, they are the planes made
+    # from the other scans' points, also after scans have moved.
+    from wukong_perception.register import _sums, _Together, _turn
+    stations, clouds = _ring([2.0, -1.0, 1.0, 0.0, 1.5, -2.0])
+    res = 0.6
+    sums = [_sums(c, res) for c in clouds]
+    together = _Together(sums, res)
+    for k, x in ((1, [0.03, 0.1, -0.2, 0.05]), (4, [-0.02, 0.0, 0.3, 0.0])):
+        moved = _turn(clouds[k], np.asarray(stations[k][:2]), np.array(x))
+        new = _sums(moved, res)
+        together.move(sums[k], new)
+        sums[k], clouds[k] = new, moved
+    for k in range(len(clouds)):
+        a = together.without(sums[k])
+        b = PlaneModel(np.vstack([c for j, c in enumerate(clouds) if j != k]), res)
+        assert np.array_equal(a.keys, b.keys)
+        assert np.allclose(a.centres, b.centres, atol=1e-9)
+        assert np.allclose(np.abs(np.einsum('ij,ij->i', a.normals, b.normals)), 1.0, atol=1e-9)

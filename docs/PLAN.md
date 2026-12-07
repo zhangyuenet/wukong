@@ -697,9 +697,29 @@ decisions are the owner's):
     paused (the whole simulation, 7.7 and 5.2 s), PX4 started without ekf2's data, a
     photo was judged a townhouse middle unit, and a photo-planning decision took over
     30 s, Mission's limit, so no photo was taken.
-  - Open: the photo-planning decision on big houses takes 10 to 30 s in Gazebo; the
-    model's judgement of a clean gutter in shade or texture; a prior from real lidar
-    (step 6).
+  - Open: the photo-planning decision on big houses takes 10 to 30 s in Gazebo (since
+    handled, next item); the model's judgement of a clean gutter in shade or texture; a
+    prior from real lidar (step 6).
+- **The survey's last decision in time** (2026-12-07): lining the scans up, measuring
+  the eaves and planning the photos took 2 to 5 s in Gazebo until the down camera
+  doubled the scans lined up (about 46), then 10 to 24 s, once 30.1 s, over Mission's
+  limit: no photo was taken (two_storey_below_lip). Two costs had grown. Lining each scan
+  up with all the others made their planes afresh every time, a cost growing with the
+  square of the scans; the planes now come from sums kept over all the scans, one scan's
+  taken away (`register._Together`), the same planes. Checking the photos' routes
+  measured the gap from every sample to every voxel around it, nearly all seen free;
+  only voxels not seen free are measured now (`VoxelMap.first_blocked`), the same
+  answers. A voxel whose points lie in a row is no longer taken for a plane by rounding.
+  Replayed offline the decision takes 3.5 to 5.2 s, was 9.1 to 11.6 s. In Gazebo it took
+  6.9 to 10.7 s (`20261207-133028`, `-141258`), 9.6 to 30.1 s on 2026-12-06 in the
+  same four scenes; the slowest decision of any of those flights took 13.7 s. Every
+  decision now logs its thread's processor time and the node's other threads': beside
+  Gazebo the same work costs about twice the processor time, and the thread waits about
+  a third longer for the others (knowledge episode of 2026-12-07). Open: time it on the
+  companion computer. Separately, 4 of the 15 flights that day ended on lost vehicle
+  state, PX4's status over 2 s old, in two of them with the node stalled 0.5 to 1.7 s
+  while no decision ran; 10 flights had ended so since 2026-12-01. An environment fault
+  to look into: after such a stop the status kept arriving about 2 s apart.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

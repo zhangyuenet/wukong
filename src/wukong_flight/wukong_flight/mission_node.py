@@ -192,11 +192,18 @@ class MissionNode(Node):
         pose = (*self.mission.hold_position(state), state.heading, state.roll, state.pitch)
 
         def work() -> None:
+            # Time and processor time, to tell slow work from a thread kept waiting.
+            t, mine, all_ = time.monotonic(), time.thread_time(), time.process_time()
             try:
                 skills, limits, note = self.on_decide(label, pose)
             except Exception as e:   # noqa: B902 - any failure: insert nothing, fly on
                 self.get_logger().error(f'decide "{label}" failed: {e!r}')
                 skills, limits, note = None, None, f'error: {e}'
+            mine = time.thread_time() - mine
+            self.get_logger().info(
+                f'decide "{label}" took {time.monotonic() - t:.1f} s: {mine:.1f} s of the '
+                f"processor here, {time.process_time() - all_ - mine:.1f} s in the node's "
+                f'other threads; load {os.getloadavg()[0]:.1f} on {os.cpu_count()} cores')
             self.mission.decide_done(skills, limits, note)
 
         self.get_logger().info(f'deciding "{label}" (holding position)...')
