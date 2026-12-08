@@ -65,7 +65,7 @@ cd ~/wip/wukong
 # 4. Import px4_msgs / px4_ros_com, build the workspace, and add env.sh to ~/.bashrc
 ./scripts/setup/04_workspace.sh
 
-# 5. Python packages for the task layer (Claude API SDK), installed in ~/.local
+# 5. Python packages for the task layer (Claude API SDK, lidar tiles), installed in ~/.local
 ./scripts/setup/05_python_deps.sh
 
 # Self-check after opening a new terminal

@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'run_task = wukong_mission.run_task_node:main',
             'sensor_check = wukong_mission.sensor_check_node:main',
+            'lidar_prior = wukong_mission.lidar_prior:main',
         ],
     },
 )

@@ -469,9 +469,11 @@ decisions are the owner's):
 - **A site prior from open data** (principle 6): footprints, the heights of roofs, trees
   and neighbours, and the weather, fetched for the address before takeoff, to choose the
   strategy (from above the roof rather than a ring, which side is open) and to seed the
-  survey. Ontario's open airborne lidar covers the owner's town twice (flown in May 2023,
-  about 31 points per square metre in a sample tile, and in spring 2018, leaves off,
-  about 13), as classified point clouds in 1 km tiles. Google Maps Platform content is not used (section 10).
+  survey. Ontario's open airborne lidar covers the owner's town twice, as classified point
+  clouds in 1 km tiles: flown in April 2023, before the leaves (by its points' own times;
+  its tiles are named for a day in May), about 30 points per square metre, its buildings
+  classified and its trees left unclassified; and in March 2018, leaves off, about 17,
+  nothing classified but the ground and noise. Google Maps Platform content is not used (section 10).
 - **Seasons**: snow on roofs and ground, bare trees, a pool cover seen from above. A prior,
   and even the drone's last flight, can be wrong for the season; on smooth snow stereo
   depth may find nothing; when the gutters are under snow, the right decision before
@@ -635,7 +637,7 @@ decisions are the owner's):
   may be (2.5 m by default), and today's weather if known (`wukong_mission/prior.py`, the
   map's `prior:`). In simulation it is made from the scene, its surfaces seen straight
   down, with errors put in (`sim/prior.py`: `offset`, `trees_grown`, `missing`, `snow`);
-  from the town's open lidar in step 6.
+  from the town's open lidar by `wukong_mission/lidar_prior.py` (step 6, below).
   - **Before takeoff**: snow on the site, no flight; something the prior shows in the
     open column above the takeoff point, another spot is asked for.
   - **Placed by what is measured**: each time there are new scans, afresh, every shift
@@ -826,6 +828,37 @@ decisions are the owner's):
   eave was measured, on a leg 4.5 m from a bare crown. The house's front eave was not
   measured short in these flights (knowledge episode of 2026-12-08). Next: the site
   prior from the town's open lidar (step 6).
+- **The site prior from the town's open lidar** (2026-12-08, step 6, its first half):
+  `wukong_mission/lidar_prior.py` (`ros2 run wukong_mission lidar_prior TILE.laz ... --at
+  LAT,LON --out DIR`) reads the points round the takeoff point from the tiles of one
+  survey (LAS or LAZ, COPC or not; laspy and lazrs, `scripts/setup/05_python_deps.sh`)
+  and writes the site prior and the map's `prior:` section. Buildings are the points
+  classified so; trees and the rest every other point 0.5 m or more over the ground
+  under it, but noise and water: in the 2023 tiles trees are unclassified with cars,
+  fences and wires, and the lawn's returns too, lower. A cloud with no buildings
+  classified is refused (the 2018 one): its house would be a tree. The date is the
+  points' own (GPS time): the tiles' names are a month off. The UTM grid is turned into
+  the local frame by its own north at the takeoff point (about a degree from true north
+  in southern Ontario); its datum and the satellite fix's differ by about a metre, not
+  corrected but counted: `position_error` 3.5 m by default (2.5 m for the fix). The
+  owner's site, read into `private/` (never committed), shows what PLAN said of it: close
+  neighbours on both long sides, the woods behind, the spruce at the front corner over
+  the eave; next to the house's walls only low things (shrubs, fences) and that spruce
+  are unclassified, so no rule was needed to keep its gutters clear of tree margins.
+  - **Placed by another survey**: the 2023 prior, placed by the 2018 survey's points as
+    if the drone had measured them, lies where it was given (0.00 m, within 0.60 m,
+    heights 0.41 m apart on average over 1576 m^2 of buildings); shifted by up to 2.6 m,
+    12 times, it was found 0.04 to 0.18 m off, claiming 0.60 to 0.81 m (knowledge
+    episode of 2026-12-08). Not yet the drone's own scans of it (M6).
+  - **Placing it in time**: 160 x 160 cells, 3.5 m off, a placement took 0.4 s of the
+    decision thread and placing each building by itself 0.2 s more, 8 times the
+    simulated priors', at every survey decision. `prior.place` now takes the blocks'
+    highest points once for each of the q x q phases of a shift, not once a shift, and
+    only over the cells some shift puts a point in: 9 times faster, the same placements
+    to the last digit over 345 cases (simulated priors and the lidar prior, parts of
+    them, other parameters).
+  - Next: a private scene of the owner's house (step 6's second half), flown with this
+    prior.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

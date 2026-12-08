@@ -326,10 +326,11 @@ tree crown or under a porch roof are not.
   layers, buildings and everything else (trees, poles), each cell keeping the highest
   surface in it, as a lidar's surface does. It says when the data was taken and how far
   off its positions may be (`position_error`, 2.5 m by default: the takeoff point's
-  position comes from a satellite fix), and may carry today's weather. The map points at
-  it (`prior:`); in simulation it is made from the scene with errors put in
-  (`sim/prior.py`), from the owner's town's open lidar later (PLAN.md M4, step 6). What
-  it does, never more than add caution:
+  position comes from a satellite fix; 3.5 m from the open lidar, whose datum differs from
+  the fix's by about a metre), and may carry today's weather. The map points at it
+  (`prior:`); in simulation it is made from the scene with errors put in
+  (`sim/prior.py`), from the owner's town's open lidar by `wukong_mission/lidar_prior.py`
+  (PLAN.md M4, step 6). What it does, never more than add caution:
   - Before takeoff: snow lying on the site means no flight (the gutters may be under it);
     something it shows in the open column above the takeoff point asks for another spot.
     It shows it where it shows it: the operator looked at the column and confirmed it
@@ -2259,7 +2260,8 @@ gimbal, class B):
    (offset, trees grown, a structure missing, snow). Done 2026-12-06 (L0, "The site
    prior"; [PLAN.md](PLAN.md) M4, step 5).
 8. Reading the open lidar point clouds; a private scene of the owner's house, never
-   committed.
+   committed. Reading done 2026-12-08 (`wukong_mission/lidar_prior.py`; [PLAN.md](PLAN.md)
+   M4, step 6); the private scene next.
 9. Depth noise measured on real data; the way home under it (the trail home within 4.5 m
    of a bare crown seen since, `log/eval_m2/20261203-172647`).
 10. Real-time braking (L3), evacuation and the failure table (L5) with fault injection,

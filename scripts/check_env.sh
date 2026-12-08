@@ -40,6 +40,7 @@ check "env.sh in ~/.bashrc" grep -qF "scripts/env.sh" ~/.bashrc
 echo "Mission layer / 任务层"
 check "anthropic SDK ${ANTHROPIC_SDK_VERSION}" bash -c "python3 -c 'import anthropic; print(anthropic.__version__)' | grep -qx '${ANTHROPIC_SDK_VERSION}' && echo ok"
 check "Brotli ${BROTLI_VERSION} (for the SDK)" bash -c "python3 -c 'import brotli; print(brotli.__version__)' | grep -qx '${BROTLI_VERSION}' && echo ok"
+check "laspy ${LASPY_VERSION} with LAZ (for the site prior)" bash -c "python3 -c 'import laspy; assert laspy.LazBackend.detect_available(); print(laspy.__version__)' | grep -qx '${LASPY_VERSION}' && echo ok"
 check "Pillow"            bash -c "python3 -c 'import PIL; print(PIL.__version__)'"
 if [ -n "${ANTHROPIC_API_KEY:-}" ] || grep -qE '^ANTHROPIC_API_KEY=.+' "$ROOT/.env" 2>/dev/null; then
     ok "Claude API key (environment or .env)"
