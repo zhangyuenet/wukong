@@ -11,7 +11,7 @@ Wukong explores how a drone can take a plain-language request, find a house,
 survey its roofline, photograph each gutter section, and return with a local
 report. PX4 flies the vehicle, ROS 2 runs perception and mission logic, and
 Gazebo provides the test environment. Claude interprets requests, classifies
-houses from a photo, and judges gutter images. Onboard geometry and flight
+houses from photos, and judges gutter images. Onboard geometry and flight
 checks govern where the vehicle can go.
 
 ### Get started
@@ -44,8 +44,9 @@ ros2 run wukong_mission run_task "Check all the gutters on the house next to me 
 ```
 
 The drone takes off and, seeing only the gable end from the street, climbs over it to
-find the house. The owner has said before takeoff that the house stands alone, so the
-close neighbours are not taken for a townhouse row. With no room for a ring round the
+find the house. Above the takeoff point it photographs the house three times, turning
+left to right, and judges from the photos whether it stands alone; the owner has said so
+before takeoff too, and that answer stands should the photos seem to show a row. With no room for a ring round the
 house, it surveys from above the roof's edge, mapping the eaves with a forward and a
 down-looking depth camera, and climbs or descends straight only where its cameras have
 seen the way free. It keeps 3 m from the trees, never flies under a crown, and
@@ -63,7 +64,8 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 In the last evaluation (2026-12-06) it surveyed from 12 stations, 7 of them above the
 roof's edge, photographed all 12 gutter sections from above and judged all 12 right,
 the debris in the 4 sections that have it among them; the true flight stayed over the
-lot and 3 m from every branch. `tree_corner` (a neighbour 3.5 m away, a spruce in front
+lot and 3 m from every branch. Flown again on 2026-12-07 with the three overview photos:
+12 of 12. `tree_corner` (a neighbour 3.5 m away, a spruce in front
 of the gap) does not pass yet: the south half of the gutter facing the neighbour has no
 viewpoint. This section follows the hardest scene Wukong can take on as that changes.
 
@@ -128,6 +130,15 @@ prior 2 m off and out of date, `close_neighbours_prior` (12 of 12, all from abov
 The photo-planning decision on big houses, which took up to 30 s, the limit Mission
 waits for, takes 7 to 11 s in Gazebo since 2026-12-07.
 
+Since 2026-12-07 a flight no longer stops when the simulation runs slowly: PX4's status
+is judged by PX4's own time, and the front colour camera renders only the 5 frames a
+second its photos need. The house is photographed above the takeoff point, three times,
+turned left to right, so that a house wider than one picture and what lies beyond its
+ends show; the model is told that from one spot a gap between houses can hide behind a
+corner. Of 12 Gazebo flights that day one stopped, when the whole machine stalled; the
+model judged the house right in 10, and the owner's answer stood in the other two
+(`close_neighbours`).
+
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
 [detailed roadmap](docs/PLAN.md), [development notes](docs/DEV_SETUP.md), and
@@ -170,8 +181,9 @@ source scripts/env.sh
 ros2 run wukong_mission run_task "检查我旁边这栋房子的所有水槽，告诉我哪些段需要清理"
 ```
 
-无人机起飞后，从街上只看得到山墙，于是越过山墙爬升去找房子。业主起飞前已说明这是独立屋，
-所以不会因为邻居很近而把它当成联排。房子周围没有地方绕圈，它就在屋檐内侧的屋顶上方测绘，
+无人机起飞后，从街上只看得到山墙，于是越过山墙爬升去找房子。它在起飞点上方从左到右转着
+给房子拍三张照片，由模型判断是不是独立屋；业主起飞前也已说明这是独立屋，照片看起来像联排时
+以业主的回答为准。房子周围没有地方绕圈，它就在屋檐内侧的屋顶上方测绘，
 用前视和下视两个深度相机给屋檐建图，只在相机确认为空的地方直上直下。它离树 3 米，从不
 飞进树冠下方，用云台相机从上方逐段拍水槽，让湿叶和泥沙所在的槽底进入画面；最后降落并
 写出报告：哪些段需要清理，哪些段无法检查以及原因。在 Gazebo 窗口中，按住 Shift 拖动（或
@@ -184,7 +196,7 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 
 最近一次评测（2026-12-06）中，它在 12 个站点测绘（其中 7 个在屋檐内侧的屋顶上方），
 从上方拍了全部 12 段水槽，12 段全部判对，包括有杂物的 4 段；真实航迹始终在地块上方，
-离每根树枝 3 米以外。`tree_corner`（邻居隔 3.5 米，缝隙前有一棵云杉）还不能通过：朝向
+离每根树枝 3 米以外。2026-12-07 换成三张概览照后重飞：12 段全对。`tree_corner`（邻居隔 3.5 米，缝隙前有一棵云杉）还不能通过：朝向
 邻居那条水槽的南半段找不到视点。本节会随着 Wukong 能应对的最复杂场景更新。
 
 ### 当前进度
@@ -227,6 +239,12 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 误当成树冠。在先验偏差 2 米且数据过时的情况下，Gazebo 中 `close_neighbours_prior`（12 段
 全对，全部从上方拍）和 `tree_front_prior`（26 段全对）通过。未解决：用真实激光雷达数据生成先验（下一步）。
 大房子的拍照规划决策原来最长要 30 秒，已到任务等待的上限；2026-12-07 起在 Gazebo 中为 7 到 11 秒。
+
+2026-12-07 起，仿真变慢时飞行不再中止：PX4 的状态按 PX4 自己的时间判断，前视彩色相机只按
+拍照所需每秒渲染 5 帧。房子改为在起飞点上方拍，从左到右转着拍三张，让比一张照片宽的房子和
+它两端以外的情况都进入画面；提示词告诉模型，从一个位置看，房子之间的缝隙可能藏在墙角后面。
+当天 Gazebo 中 12 次飞行有一次中止，原因是整台机器卡住；模型在 10 次中判对了房子类型，另外
+两次（`close_neighbours`）以业主的回答为准。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和

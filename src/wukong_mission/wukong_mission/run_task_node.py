@@ -222,6 +222,7 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     task.attach(node, record_depth=True)
     flight_ok = spin_mission(node)
     mission = node.mission
+    say(f"[run_task] PX4's messages: {node.link.describe_arrivals()}")
     _save_flight_frames(task.depth, out_dir, say)
     if task.has_down_camera():
         say(f"[run_task] down camera's frames in flight: {task.down.describe_flight()}")
@@ -368,6 +369,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             say(f'[run_task] no takeoff: {e}')
             return 2
         flight_ok = spin_mission(node)
+        say(f"[run_task] PX4's messages: {node.link.describe_arrivals()}")
         note = node.mission.failure or ''
         node.destroy_node()
 

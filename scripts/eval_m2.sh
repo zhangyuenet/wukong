@@ -71,7 +71,19 @@ keep_if_skipped() {  # keep_if_skipped <scenario> <log dir>
         | cut -c1-400 || true
     echo "$sc: $n survey station(s) skipped; replay: python3 sim/decision_replay.py $log -v" \
         >> "$OUT/KEEP"
-    note[$sc]=" ($n survey station(s) skipped: run kept for replay)"
+    note[$sc]="${note[$sc]:-} ($n survey station(s) skipped: run kept for replay)"
+}
+
+# The VM's disk at times loses a completion and the kernel waits its whole I/O
+# timeout (30 s) for it: "nvme ... timeout, completion polled". All that waits on
+# the disk stops meanwhile; on 2026-12-07 the mission node stopped 30 s and PX4
+# left offboard. Prints such lines since the scenario started, and sets note[sc].
+disk_stalls() {  # disk_stalls <scenario> <start, s since the epoch>
+    local sc=$1 n
+    n=$(journalctl -k --since "@$2" --no-pager 2>/dev/null | grep -cE 'nvme.*timeout' || true)
+    [ "${n:-0}" -gt 0 ] || return 0
+    journalctl -k --since "@$2" --no-pager 2>/dev/null | grep -E 'nvme.*timeout' | cut -c1-200
+    note[$sc]="${note[$sc]:-} (the disk stalled $n time(s): environment)"
 }
 
 declare -A result note
@@ -96,10 +108,15 @@ for sc in "${scenarios[@]}"; do
     cp "$ROOT/sim/generated/$sc/truth.json" "$log/truth.json"
     python3 "$ROOT/sim/truth_pose.py" "$log/truth_poses.jsonl" > "$log/truth_pose.log" 2>&1 &
     recorder=$!
+    # How the machine stalled meanwhile, to tell its faults from the mission's.
+    python3 "$ROOT/sim/system_sampler.py" "$log/system.jsonl" > "$log/system.log" 2>&1 &
+    sampler=$!
+    started=$(date +%s)
     ros2 run wukong_mission run_task "${flags[@]}" --scenario "$sc" --out "$log/mission" \
         "$INSTRUCTION" > "$log/run_task.log" 2>&1 || true
-    kill -TERM "$recorder" 2>/dev/null || true
-    wait "$recorder" 2>/dev/null || true
+    kill -TERM "$recorder" "$sampler" 2>/dev/null || true
+    wait "$recorder" "$sampler" 2>/dev/null || true
+    disk_stalls "$sc" "$started"
     grep -E '^\[run_task\] (Needs|No |Could)' "$log/run_task.log" || true
     # Class A (SIM_MODEL=gz_x500_depth, no gimbal camera) is excused what only a view
     # from above shows. A 级（没有云台相机）可以不拍只能从上方拍到的段。

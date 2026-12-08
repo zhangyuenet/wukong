@@ -37,7 +37,7 @@ import yaml
 from .classify import Classification
 from .explore import ExploreConfig
 from .gutter_task import GutterRequest
-from .house_task import HouseTask, OVERVIEW, SurveyConfig
+from .house_task import HouseTask, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT, SurveyConfig
 from .inspection import InspectionConfig
 from .judge import FakeJudge
 from .prior import save_heights, spec_of
@@ -293,8 +293,8 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
     task.plan()
     steps: List[Step] = []
     for e in meta['events']:
-        if e.get('photo') == OVERVIEW:
-            task.on_photo(OVERVIEW, e['path'], tuple(e['pose']))
+        if e.get('photo') in (OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT):
+            task.on_photo(e['photo'], e['path'], tuple(e['pose']))
         if 'decide' not in e:
             continue
         depth.begin(e['scans'], e['rays'], e['takes_before'], e['takes'])

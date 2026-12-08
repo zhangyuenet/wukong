@@ -55,7 +55,8 @@ from wukong_flight.skills import (check_plan, Decide, GoTo, leaves_lot, Limits, 
 from wukong_mission.classify import TruthClassifier  # noqa: E402
 from wukong_mission.explore import too_steep  # noqa: E402
 from wukong_mission.gutter_task import crop_box, DOWN_LABEL, GutterRequest  # noqa: E402
-from wukong_mission.house_task import HouseTask, OVERVIEW  # noqa: E402
+from wukong_mission.house_task import (  # noqa: E402
+    HouseTask, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT)
 from wukong_mission.judge import FakeJudge  # noqa: E402
 from wukong_mission.prior import load_prior  # noqa: E402
 from wukong_mission.replay import Recorder  # noqa: E402
@@ -272,7 +273,7 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
             task.depth.capture(s.label, (*pos, heading), lambda ok: None)
             out.scans += 1
         elif isinstance(s, TakePhoto):
-            if s.label == OVERVIEW:
+            if s.label in (OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT):
                 task.on_photo(s.label, '', (*pos, heading, 0.0, 0.0))
             else:
                 photos.append(s.label)

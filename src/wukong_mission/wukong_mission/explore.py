@@ -155,6 +155,9 @@ LEVEL_DEG = 5.0
 # Legs on, in the same direction, whose rise per metre differs by no more than
 # this are one slope (sloped). 同一方向上、每米升降相差不超过这么多的相邻几段算同一个坡。
 SAME_GRADE = 0.02
+# A level start shorter than this is none, and one must end this far before its
+# slope does (sloped).
+MIN_LEAD = 0.05     # m
 
 
 def seen_slope_deg(depth_range: float = DEPTH_RANGE, radius: float = 1.5,
@@ -309,15 +312,20 @@ def sloped(start: Sequence[float], route: Sequence[Point3], free: Callable[[Poin
         pts = best[1]
         i = 1                          # check the whole route again
     # The level starts. 先飞平的一段。
+    # Each lies inside its leg, and the slope after it is not looked at again. A start
+    # placed past the slope's end turned the next leg back on itself, which asked for a
+    # start of its own, and so on: the route grew without end and the decision never
+    # returned (Gazebo, 2026-12-07).
     i = 1
     while i < len(pts):
         a, b = pts[i - 1], pts[i]
         need = lead(pts, i)
-        if need > 0.0:
+        if MIN_LEAD < need < math.dist(a[:2], b[:2]) - MIN_LEAD:
             u = _unit(a, b)
             p = (a[0] + u[0] * need, a[1] + u[1] * need, a[2])
             if free(a, p) and free(p, b) and not _steep(p, b, k * (1 + 1e-6)):
                 pts.insert(i, p)
+                i += 1                     # past the slope it starts
         i += 1
     return [tuple(round(v, 2) for v in p) for p in pts[1:]]
 

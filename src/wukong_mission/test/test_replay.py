@@ -70,14 +70,14 @@ def test_house_answers_are_given_again_in_order_and_failures_too():
             return answer
     events = []
     live = _RecordingClassifier(_Live(), events)
-    assert live.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp') == answer
+    assert live.classify_house([('photo', POSE)], 0, ((0, 0), (1, 1)), 2.0, '/tmp') == answer
     with pytest.raises(ConnectionError) as recorded:
-        live.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp')
+        live.classify_house([('photo', POSE)], 0, ((0, 0), (1, 1)), 2.0, '/tmp')
     events = json.loads(json.dumps(events))          # as saved and loaded
     c = ReplayClassifier(events)
-    assert c.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp') == answer
+    assert c.classify_house([('photo', POSE)], 0, ((0, 0), (1, 1)), 2.0, '/tmp') == answer
     with pytest.raises(RuntimeError) as replayed:
-        c.classify_house('photo', POSE, ((0, 0), (1, 1)), 2.0, '/tmp')
+        c.classify_house([('photo', POSE)], 0, ((0, 0), (1, 1)), 2.0, '/tmp')
     # The task words a failure with str(e): it must read the same. Codex's
     # review of PR #1: it read "RuntimeError: network down" in the replay.
     # 任务用 str(e) 描述失败，重放时必须相同；Codex 审查时发现重放成了带类型名的写法。

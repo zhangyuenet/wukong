@@ -575,7 +575,8 @@ this virtual machine restricts ptrace, so it needs sudo.
 
 **The task reports `-> land (lost vehicle state)` partway through, but PX4 is fine**
 
-If `run_task` receives no status or position message from PX4 for more than 0.5 seconds, it
+If `run_task` receives no position message from PX4 for more than 0.5 seconds, or no status
+message for more than 2 seconds of PX4's own time (since 2026-12-07; see below), it
 considers the contact lost. This happened once in M3: PX4's log shows the aircraft hovering
 normally in offboard mode the whole time; it was the `run_task` side that briefly received
 no messages, and the cause has not been found yet. Current handling:
@@ -596,6 +597,43 @@ moments: the whole simulation stalls, not the task. The stalls come and go in sp
 on the evening of 2026-12-01 they ended 9 of 15 flights, on that of 2026-11-28 five of
 ten, and on most days none. A sample across one minute, with no simulation running,
 found no process inside the VM busy on the minute.
+
+What was found (2026-12-07), when the stops ended 4 of 15 flights in one day:
+
+- **The simulation ran slowly.** PX4 sends its status every 0.5 s of its own time, and
+  its log shows no gap; but its time sync with the node shows the simulation at 0.24
+  to 0.37 of real time for seconds at a stretch. A status then came every 2 s of wall
+  time while positions (50 Hz) still came every 0.1 s, so the status alone went stale.
+  On the ground, with nothing else running, the simulation kept 0.82 of real time: the
+  front OAK-D's colour camera rendered 1920 x 1080 at 30 frames a second and the image
+  bridge converted every one, for photos only. At 5 frames a second (`sim/vehicle.py`)
+  it keeps 1.00, and the bridge uses 14% of a core instead of 32%.
+- **The status is judged by PX4's time now** (`px4_link.Px4Time`): the time the
+  positions tell, each step between them counted at most 0.1 s. A slowed simulation
+  slows it too; statuses that really stop while positions come are still caught after
+  2 s. Not the stamps themselves: the DDS client turns them into the companion's time
+  with an offset it measures again about once a second, which jumps by seconds when
+  the simulation is slow.
+- **The disk at times stops for 30 s.** The VM's virtual NVMe disk loses an interrupt,
+  and the kernel waits its whole I/O timeout before it looks: `nvme nvme0: I/O tag ...
+  timeout, completion polled` in `journalctl -k`, some 30 times since 2026-12-01. All
+  that waits on the disk stops meanwhile: once the node, writing its log, for 30 s, and
+  PX4 left offboard. `scripts/eval_m2.sh` now notes such a stall in its summary. Only
+  the VM can be changed: its disk on SATA instead of NVMe (VMware's settings, with the
+  VM shut down), or a shorter timeout (`nvme_core.io_timeout=2` on the kernel's command
+  line), both needing sudo; neither is made yet.
+- After each flight `run_task` logs how the messages came (`PX4's messages:` the
+  longest wait for each, the PX4 time over it, and how fast PX4's time ran); while each
+  scenario flies, `sim/system_sampler.py` records the machine's stalls (Linux pressure
+  information) in `system.jsonl`, with the worst half second in `system.log`.
+
+With the two changes, 6 flights of 2026-12-07 had no stop: the longest wait for a
+status was 0.85 s, and the simulation ran at 0.79 of real time at its slowest.
+Of the 12 flights after, one stopped (`log/eval_m2/20261207-192639/rotated`), for
+another reason: for 9 s the whole machine had up to 67 threads waiting to run, the
+sampler itself woke 2.7 s late, and the node got no tick for 2.2 s; the position went
+stale by the wall clock, the status was 0.34 s old in PX4's time. What started that
+many threads is not known: `system.jsonl` shows when, not which process.
 
 **The disk filled up with PX4 logs**
 
