@@ -48,9 +48,10 @@ eave's height, or is not seen for up to 2 m between pieces of it, the gutter may
 It stops where what is seen there is not that roof (the ground past a corner or a gable, a taller
 part), where the roof goes on outwards too, 1 m out (a wing in front), or on another
 building. A run of 1 m or more is set aside as a part of the gutter "past its west end",
-neither measured nor photographed (`inspection.unmeasured_parts`), and the report names
-it: "Not measured, so not inspected: lower south gutter past its west end (2.4 m)." Not
-in a townhouse row, whose eaves end at the party walls on purpose.
+not measured and so not inspected (`inspection.unmeasured_parts`), less what the segments
+reported already reach past the end (0.3 m, or 1.2 m by a taller wall; Codex, PR 24), and
+the report names it: "Not measured, so not inspected: lower south gutter past its west
+end (2.1 m)." Not in a townhouse row, whose eaves end at the party walls on purpose.
 
 The report also lists segments it set aside as "Not inspected" rather than "Could not
 tell", and as "1 of 2" rather than "1 of 1".

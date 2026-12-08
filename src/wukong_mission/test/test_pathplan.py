@@ -352,3 +352,11 @@ def test_the_part_of_a_gutter_past_its_eave_as_measured_is_set_aside_with_its_en
     assert 'not measured' in part.reason
     # Measured up to the wall: nothing set aside.
     assert unmeasured_parts(hm, [Eave(e.name, (12.0, 6.1), e.end, e.height, 180.0)]) == []
+    # What the segments reach past the end is theirs (Codex, PR 24): the first one
+    # reaches end_margin past it, and by a taller wall wall_margin.
+    seg = (e.name, (12.0, 8.3), (12.0, 10.0))
+    (part,) = unmeasured_parts(hm, [e], covered=[seg, ('another gutter', (12.0, 6.0),
+                                                       (12.0, 8.6))])
+    assert part.start == pytest.approx((12.0, 8.3))
+    assert part.end[1] == pytest.approx(6.0, abs=0.3)
+    assert unmeasured_parts(hm, [e], covered=[seg, (e.name, (12.0, 5.9), (12.0, 8.3))]) == []

@@ -3018,10 +3018,12 @@ class HouseTask(GutterTask):
             self._mark_home(targets, walls)
         elif not self.is_row:
             # Where the roof runs on past an eave's measured end, the gutter goes on
-            # unmeasured and unphotographed: the report says so.
+            # unmeasured: the report says so, but for what its segments reach.
             # In a row the eaves end at the party walls on purpose.
+            covered = [(t.gutter, t.start, t.end) for t in targets.values()] + [
+                (sk.gutter, sk.start, sk.end) for sk in skipped if sk.segment]
             skipped += unmeasured_parts(hm, chosen,
-                                        np.any(others, axis=0) if others else None)
+                                        np.any(others, axis=0) if others else None, covered)
         self.targets, self.skipped = targets, skipped
         for sk in skipped:
             self.log(f'[house] skipping {sk.label}: {sk.reason}')

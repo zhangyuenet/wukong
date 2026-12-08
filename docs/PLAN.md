@@ -787,8 +787,9 @@ decisions are the owner's):
   the data did. Each end is now followed along the eave's line (`heightmap.runs_on`):
   where the roof goes on at the eave's height, on the line or just inside it, or is
   unseen for up to 2 m between pieces of it, the gutter may go on. A run of 1 m or more is
-  set aside as a part "past its west end", not measured and so not inspected, and the
-  report says so (`inspection.unmeasured_parts`; not in a townhouse row). Segments set
+  set aside as a part "past its west end", not measured and so not inspected, less what
+  the segments reported reach past the end, and the report says so
+  (`inspection.unmeasured_parts`; not in a townhouse row). Segments set
   aside are listed as "Not inspected", no longer as "Could not tell". Replayed, the
   Gazebo flight `20261207-210725/tree_front_prior` sets aside 2.4 m and scores 26 of 26
   with no problem; eight other Gazebo flights replay with no part set aside and the same
