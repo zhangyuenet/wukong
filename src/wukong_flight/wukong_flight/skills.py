@@ -226,6 +226,7 @@ class HeightField:
         self.name = name
         self.margin = margin            # m, its own margin; None: Limits.margin
         self._inflated: Dict[float, 'HeightField'] = {}
+        self._within: Dict[float, 'Within'] = {}
 
     @property
     def top(self) -> float:
@@ -285,6 +286,54 @@ class HeightField:
         hf = HeightField(self.origin, self.res, out, self.name)
         self._inflated[key] = hf
         return hf
+
+    def within(self, margin: float) -> 'Within':
+        """Grow by margin, tested exactly (Within): what check_plan holds a plan to. Cached."""
+        key = round(margin, 3)
+        if key not in self._within:
+            self._within[key] = Within(self, margin)
+        return self._within[key]
+
+
+class Within:
+    """
+    A height field grown by margin sideways (a disk) and upwards, tested exactly.
+
+    HeightField.inflated blocks each cell any point of which is within the margin, so a
+    point up to a cell's diagonal further out counts as within it, 0.7 m at 0.5 m cells.
+    Planning keeps that slack; the plan check measures. In tree_front_prior a leg of the
+    trail home 4.47 m from the prior's crown was refused as within its 3.81 m, and with
+    it every way home: the drone landed where it was (2026-12-07). The zone itself still
+    reaches the cells next to what was seen (inflated(0)), and so does every margin.
+    """
+
+    def __init__(self, field: HeightField, margin: float) -> None:
+        self.field, self.margin, self.name = field, float(margin), field.name
+        self._grid = field.inflated(margin)       # every point within is in it, and more
+        self._body = field.inflated(0.0)          # the zone itself (check_plan)
+        r = field.res
+        k = int(math.ceil(self.margin / r)) + 1
+        near = sorted((math.hypot(max(0, abs(di) - 1), max(0, abs(dj) - 1)) * r, di, dj)
+                      for di in range(-k, k + 1) for dj in range(-k, k + 1))
+        self._offsets = [(di, dj) for d, di, dj in near if d <= self.margin]
+
+    def contains(self, north: float, east: float, altitude: float) -> bool:
+        if not self._grid.contains(north, east, altitude):
+            return False
+        if self._body.contains(north, east, altitude):
+            return True
+        f, m, r = self.field, self.margin, self.field.res
+        i0, j0 = f.cell(north, east)
+        for di, dj in self._offsets:                # nearest cells first
+            h = f.cells.get((i0 + di, j0 + dj))
+            if h is None or altitude > h + m:
+                continue
+            n0 = f.origin[0] + (i0 + di) * r
+            e0 = f.origin[1] + (j0 + dj) * r
+            if math.hypot(max(n0 - north, 0.0, north - n0 - r),
+                          max(e0 - east, 0.0, east - e0 - r)) <= m:
+                return True
+        return False
 
 
 NoFly = Union[Box, RotatedBox, Cylinder, HeightField]
@@ -434,15 +483,22 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
     if not isinstance(plan[-1], TERMINAL):
         err('the last skill must be land or return_home')
     margins = [margin_of(z, limits) for z in limits.no_fly]
-    boxes = [b.inflated(m) for b, m in zip(limits.no_fly, margins)]
+
+    def grown(z: int, m: float):
+        """Zone z grown by m; a height field's margin tested exactly (Within)."""
+        zone = limits.no_fly[z]
+        if isinstance(zone, HeightField) and m > 0:
+            return zone.within(m)
+        return zone.inflated(m)
+
+    boxes = [grown(z, m) for z, m in enumerate(margins)]
     bands: Dict[int, list] = {}
     deepest: Dict[int, float] = {}
 
     def band(z: int, p) -> int:
         """Return which band of zone z's margin p is in: 0 in the zone itself."""
         if z not in bands:
-            bands[z] = [limits.no_fly[z].inflated(margins[z] * k / MARGIN_BANDS)
-                        for k in range(MARGIN_BANDS)]
+            bands[z] = [grown(z, margins[z] * k / MARGIN_BANDS) for k in range(MARGIN_BANDS)]
         return next((k for k, b in enumerate(bands[z]) if b.contains(*p)), MARGIN_BANDS)
 
     home = (float(start[0]), float(start[1]))

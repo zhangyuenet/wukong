@@ -633,7 +633,10 @@ Of the 12 flights after, one stopped (`log/eval_m2/20261207-192639/rotated`), fo
 another reason: for 9 s the whole machine had up to 67 threads waiting to run, the
 sampler itself woke 2.7 s late, and the node got no tick for 2.2 s; the position went
 stale by the wall clock, the status was 0.34 s old in PX4's time. What started that
-many threads is not known: `system.jsonl` shows when, not which process.
+many threads is not known: `system.jsonl` shows when, not which process. It happened
+again at 21:41 (`log/eval_m2/20261207-210725/close_neighbours_prior`, 45 tasks); since
+then, whenever 12 or more tasks are running at once, the sampler notes which processes
+and threads they are (`busy` in `system.jsonl`, and the busiest moment in `system.log`).
 
 **The disk filled up with PX4 logs**
 
