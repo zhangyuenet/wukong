@@ -4,7 +4,6 @@
 
 from dataclasses import asdict
 import json
-import math
 import os
 from typing import List, Optional, TYPE_CHECKING
 
@@ -22,20 +21,18 @@ _ANSWER = {'yes': 'needs attention', 'no': 'OK', 'unclear': 'unclear',
            'partly': 'nothing seen, partly inspected (from the side)'}
 
 
-def skipped_extra(sk: 'Skipped') -> dict:
-    """Return the report's extra for a segment or part of a gutter set aside (a Skipped)."""
+def skipped_extra(sk: 'Skipped', ground: float = 0.0) -> dict:
+    """
+    Return the report's extra for a gutter segment set aside (a Skipped).
+
+    With its height above `ground` where known, as a photo's: a garage's gutter
+    carried on to the house's wall lies, seen from above, along the house's.
+    """
     x = {'gutter': sk.gutter, 'segment': sk.segment, 'segments': sk.segments or sk.segment,
          'from': list(sk.start), 'to': list(sk.end)}
-    if sk.part:
-        x['part'] = sk.part
+    if sk.height is not None:
+        x['height'] = sk.height - ground
     return x
-
-
-def _part(x: dict) -> str:
-    """Name a part past an eave's end as the report does: 'past its west end (2.4 m)'."""
-    a, b = x.get('from'), x.get('to')
-    length = f' ({math.dist(a, b):.1f} m)' if a and b else ''
-    return f'{x["part"]}{length}'
 
 
 def _segment_summary(verdicts: List[Verdict]) -> str:
@@ -45,12 +42,7 @@ def _segment_summary(verdicts: List[Verdict]) -> str:
     theirs: dict = {}
     partly: dict = {}
     missed: dict = {}            # not inspected: no photo, or none of the segment in it
-    # Parts of gutters past their eaves' ends as measured: neither measured nor
-    # photographed, and not segments of the plan.
-    unmeasured = [v.extra for v in verdicts if v.extra.get('part')]
     for v in verdicts:
-        if v.extra.get('part'):
-            continue
         g, i = v.extra['gutter'], v.extra['segment']
         if v.needs_attention == 'yes':
             bad.setdefault(g, []).append(i)
@@ -69,11 +61,7 @@ def _segment_summary(verdicts: List[Verdict]) -> str:
     # Set aside as a neighbour's: neither judged nor a failure to judge.
     # 判定为邻居家的段：既不是检查结果，也不算没看清。
     left_out = f" Left out as the neighbour's: {fmt(theirs)}." if theirs else ''
-    if unmeasured:
-        left_out += ' Not measured, so not inspected: ' + '; '.join(
-            f'{x["gutter"]} {_part(x)}' for x in sorted(
-                unmeasured, key=lambda x: (x['gutter'], x['part']))) + '.'
-    ours = len(verdicts) - sum(map(len, theirs.values())) - len(unmeasured)
+    ours = len(verdicts) - sum(map(len, theirs.values()))
     unjudged = ([f'Could not tell: {fmt(unknown)}.'] if unknown else []) + (
         [f'Not inspected: {fmt(missed)}.'] if missed else [])
     if not bad and sum(map(len, unknown.values())) + sum(map(len, missed.values())) == ours:
@@ -120,13 +108,12 @@ def write_report(out_dir: str, instruction: str, plan: Optional[Plan], flight_ok
     if segs:
         lines += ['| Gutter | Segment | Result | Confidence | Findings |',
                   '|---|---|---|---|---|']
-        for v in sorted(segs, key=lambda v: (v.extra['gutter'], v.extra['segment'],
-                                             v.extra.get('part', ''))):
+        for v in sorted(segs, key=lambda v: (v.extra['gutter'], v.extra['segment'])):
             x = v.extra
             answer = _ANSWER.get(v.needs_attention, v.needs_attention)
             findings = v.findings.replace('|', '/')
-            which = _part(x) if x.get('part') else f'{x["segment"]} of {x["segments"]}'
-            lines.append(f'| {x["gutter"]} | {which} | {answer} | {v.confidence} | {findings} |')
+            lines.append(f'| {x["gutter"]} | {x["segment"]} of {x["segments"]} | {answer} | '
+                         f'{v.confidence} | {findings} |')
         lines.append('')
     for v in verdicts:
         lines += [f'### {v.label}: {_ANSWER.get(v.needs_attention, v.needs_attention)}'

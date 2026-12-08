@@ -245,7 +245,7 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     # Segments the drone could not inspect safely belong in the report too.
     # 无法安全检查的段也写进报告。
     for sk in getattr(task, 'skipped', []):
-        if sk.segment or sk.part:
+        if sk.segment:
             verdicts.append(Verdict(sk.label, '', 'skipped', 'low', f'not inspected: {sk.reason}',
                                     extra=skipped_extra(sk)))
     # Planned photos never taken (the flight ended early) were not inspected either.

@@ -50,8 +50,8 @@ from wukong_perception.voxels import Column, FREE, VoxelMap
 from .explore import (back_along, ExploreConfig, legs_facing_ahead, reach, sloped, Stop,
                       stops_of, too_steep)
 from .gutter_task import GutterRequest, GutterTask, matching_gutters
-from .inspection import (InspectionConfig, plan_inspection, Skipped,
-                         surfaces_from_heightmap, unmeasured_parts)
+from .inspection import (InspectionConfig, lengthened, plan_inspection, Skipped,
+                         surfaces_from_heightmap)
 from .judge import Judge
 from .pathplan import Planner, PointSight, route_home
 from .prior import (as_built, building_cells, building_labels, measured_as_given,
@@ -1598,7 +1598,7 @@ class HouseTask(GutterTask):
             if t is None:
                 continue
             self.skipped.append(Skipped(t.label, t.gutter, t.segment, t.start, t.end, why,
-                                        t.segments))
+                                        t.segments, t.height))
             self.log(f'[house] skipping {t.label}: {why}')
 
     def _way_home(self, end: Tuple[float, float, float], planner: Planner,
@@ -2966,6 +2966,21 @@ class HouseTask(GutterTask):
                                     min_area=s.min_building_area, unseen_gap=s.unseen_gap,
                                     open_from=voxels.open_down_from), s.min_building_area)
                   if not (b.cells & target.cells).any()]
+        if not self.is_row:
+            # Where the roof runs on past an eave's measured end, so may its gutter:
+            # photographed as far, or set aside segment by segment (lengthened).
+            # In a row the eaves end at the party walls on purpose.
+            longer = {e.name: e for e in lengthened(
+                hm, eaves, np.any(others, axis=0) if others else None)}
+            for e in chosen:
+                f = longer[e.name]
+                ends = [f'{math.dist(p, q):.1f} m past its '
+                        f'{compass(math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])))} end'
+                        for p, q in ((e.start, f.start), (e.end, f.end)) if p != q]
+                if ends:
+                    self.log(f'[house] {e.name}: the roof runs on ' + ' and '.join(ends)
+                             + ', beyond where the eave was measured; photographed as far')
+            chosen = [longer[e.name] for e in chosen]
         # What has not been seen is still an obstacle while photographing: a
         # townhouse row's far ends were only glimpsed from afar, and a way round
         # them through unseen space ran along their walls.
@@ -3016,14 +3031,6 @@ class HouseTask(GutterTask):
             skills = [GoTo(*p) for p in self._back_out(cur, planner)] + skills
         if unit_rect is not None:
             self._mark_home(targets, walls)
-        elif not self.is_row:
-            # Where the roof runs on past an eave's measured end, the gutter goes on
-            # unmeasured: the report says so, but for what its segments reach.
-            # In a row the eaves end at the party walls on purpose.
-            covered = [(t.gutter, t.start, t.end) for t in targets.values()] + [
-                (sk.gutter, sk.start, sk.end) for sk in skipped if sk.segment]
-            skipped += unmeasured_parts(hm, chosen,
-                                        np.any(others, axis=0) if others else None, covered)
         self.targets, self.skipped = targets, skipped
         for sk in skipped:
             self.log(f'[house] skipping {sk.label}: {sk.reason}')

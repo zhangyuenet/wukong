@@ -140,9 +140,10 @@ model judged the house right in 10, and the owner's answer stood in the other tw
 (`close_neighbours`). The plan check now measures a margin instead of rounding it to
 whole cells, which had refused a way home 0.7 m outside a tree's margin: with its prior
 placed again, `tree_front_prior` had landed where it was; it now flies to the end. Where
-the roof runs on past an eave's measured end, the report now names that part of the
-gutter as not measured, so not inspected: 2.4 to 2.6 m of the garage's gutter behind the
-tree, which it had left out; `tree_front_prior` then passes in Gazebo.
+the roof runs on past an eave's measured end, the gutter is now carried on that far and
+photographed like the rest, or set aside segment by segment and said so: 2.4 to 2.6 m of
+the garage's gutter behind the tree, which the report had left out, and the house's
+front gutter where it was measured short of its corner.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
@@ -251,9 +252,9 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 当天 Gazebo 中 12 次飞行有一次中止，原因是整台机器卡住；模型在 10 次中判对了房子类型，另外
 两次（`close_neighbours`）以业主的回答为准。飞行检查现在按实际距离判断余量，不再按整格取整：
 取整曾把离树的余量外 0.7 米的回家路线也拒绝了，`tree_front_prior` 在先验重新对齐后因此原地
-降落；现在能飞完全程。屋檐测量的尽头之外屋面还在延续的地方，报告现在会写明
-这段水槽没量到、因而没检查：树后车库水槽的 2.4 到 2.6 米，以前报告里漏掉了；`tree_front_prior`
-因此在 Gazebo 中通过。
+降落；现在能飞完全程。屋檐测量的尽头之外屋面还在延续的地方，水槽现在也延续到那里，和其余部分
+一样拍照，拍不到的逐段放弃并在报告中说明：树后车库水槽的 2.4 到 2.6 米（以前报告里漏掉了），
+以及主屋正面水槽量短、没到转角的那一段。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和
