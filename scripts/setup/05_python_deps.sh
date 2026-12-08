@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 Yue Zhang
 # SPDX-License-Identifier: Apache-2.0
-# Step 5: Python packages for the mission layer (Claude API client).
+# Step 5: Python packages for the mission layer (Claude API client, lidar tiles).
 # 第 5 步：任务层用到的 Python 包（Claude API 客户端）。
 #
 # Installed with pip into ~/.local, like PX4's own Python tools, so that the
@@ -18,6 +18,12 @@ pip install --user --break-system-packages "anthropic==${ANTHROPIC_SDK_VERSION}"
 echo "==> Installing Brotli==${BROTLI_VERSION}"
 pip install --user --break-system-packages "Brotli==${BROTLI_VERSION}"
 
+# Reading the open lidar's tiles for the site prior (wukong_mission.lidar_prior).
+# 读取开放激光雷达瓦片，用于站点先验。
+echo "==> Installing laspy==${LASPY_VERSION} lazrs==${LAZRS_VERSION}"
+pip install --user --break-system-packages "laspy==${LASPY_VERSION}" "lazrs==${LAZRS_VERSION}"
+
+python3 -c "import laspy; print('laspy', laspy.__version__, '/ LAZ', [b.name for b in laspy.LazBackend.detect_available()])"
 python3 -c "import anthropic, pydantic, brotli; print('anthropic', anthropic.__version__, '/ pydantic', pydantic.VERSION, '/ brotli', brotli.__version__)"
 echo "==> Done. Put your API key in .env as ANTHROPIC_API_KEY (see .env.example)."
 echo "    完成。把 API 密钥写进 .env 的 ANTHROPIC_API_KEY（参考 .env.example）。"

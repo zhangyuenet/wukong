@@ -225,18 +225,33 @@ def place(prior: SitePrior, points: Optional[np.ndarray], now: Placement,
     gj = np.floor((points[:, 1] - g0[1]) / step).astype(int)
     shape = (rows * q + 2 * k, cols * q + 2 * k)
     ok = (gi >= 0) & (gi < shape[0]) & (gj >= 0) & (gj < shape[1])
+    if not ok.any():
+        return now
     grid = np.full(shape, -np.inf)
     np.maximum.at(grid, (gi[ok], gj[ok]), points[ok, 2])
-    built = np.nan_to_num(prior.buildings, nan=0.0)
-    free = ~np.isfinite(prior.other)
+    # A shift of u lattice cells puts prior cell r over lattice cells u + q*r .. + q - 1:
+    # the highest of each such block, for each of the q x q phases of u, once, rather
+    # than once a shift (the same maxima: a lidar prior of 160 x 160 cells, 3.5 m off,
+    # took 0.4 s of the decision thread a placement). Only the prior's cells some shift
+    # puts a point in can be used: the rest are left out of the sums, as they were.
+    blocks = {}
+    for al in range(q):
+        for be in range(q):
+            g = grid[al:, be:]
+            lr, lc = g.shape[0] // q, g.shape[1] // q
+            blocks[al, be] = g[:lr * q, :lc * q].reshape(lr, q, lc, q).max(axis=(1, 3))
+    r0, r1 = max(0, (int(gi[ok].min()) - 2 * k) // q), min(rows, int(gi[ok].max()) // q + 1)
+    c0, c1 = max(0, (int(gj[ok].min()) - 2 * k) // q), min(cols, int(gj[ok].max()) // q + 1)
+    built = np.nan_to_num(prior.buildings, nan=0.0)[r0:r1, c0:c1]
+    free = ~np.isfinite(prior.other[r0:r1, c0:c1])
     best = None
     scores = {}
     for a in range(-k, k + 1):
         for b in range(-k, k + 1):
             if math.hypot(a, b) * step > reach + 1e-9:
                 continue
-            m = grid[a + k:a + k + rows * q, b + k:b + k + cols * q]
-            m = m.reshape(rows, q, cols, q).max(axis=(1, 3))
+            u, v = a + k, b + k
+            m = blocks[u % q, v % q][u // q + r0:u // q + r1, v // q + c0:v // q + c1]
             use = np.isfinite(m) & free & ((m >= raised) | (built >= raised))
             if not use.any():
                 continue

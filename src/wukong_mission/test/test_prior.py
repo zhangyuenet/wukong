@@ -128,6 +128,64 @@ def test_too_little_seen_does_not_place_the_prior():
     assert place(p, corner, unplaced(p)).support == 0
 
 
+def _scores_shift_by_shift(prior, points, now, step=0.25, cap=2.0, raised=1.0,
+                           min_error=0.5):
+    """Score every shift as place() did before it shared the blocks' maxima: a reference."""
+    q = int(round(prior.res / step))
+    reach = max(now.error, min_error + step)
+    k = int(math.floor(reach / step + 1e-9))
+    rows, cols = prior.buildings.shape
+    g0 = (prior.origin[0] + now.shift[0] - k * step, prior.origin[1] + now.shift[1] - k * step)
+    gi = np.floor((points[:, 0] - g0[0]) / step).astype(int)
+    gj = np.floor((points[:, 1] - g0[1]) / step).astype(int)
+    shape = (rows * q + 2 * k, cols * q + 2 * k)
+    ok = (gi >= 0) & (gi < shape[0]) & (gj >= 0) & (gj < shape[1])
+    grid = np.full(shape, -np.inf)
+    np.maximum.at(grid, (gi[ok], gj[ok]), points[ok, 2])
+    built = np.nan_to_num(prior.buildings, nan=0.0)
+    free = ~np.isfinite(prior.other)
+    scores = {}
+    for a in range(-k, k + 1):
+        for b in range(-k, k + 1):
+            if math.hypot(a, b) * step > reach + 1e-9:
+                continue
+            m = grid[a + k:a + k + rows * q, b + k:b + k + cols * q]
+            m = m.reshape(rows, q, cols, q).max(axis=(1, 3))
+            use = np.isfinite(m) & free & ((m >= raised) | (built >= raised))
+            if use.any():
+                scores[(a, b)] = (float(np.minimum(np.abs(m[use] - built[use]), cap).mean()),
+                                  float((use & (built >= raised)).sum()) * prior.res ** 2)
+    return scores
+
+
+def test_placing_scores_every_shift_as_shift_by_shift():
+    """Sharing the blocks' maxima across shifts, and skipping cells no point reaches."""
+    rng = np.random.default_rng(5)
+    p = _prior(offset=(1.3, -0.7))
+    windows = [lambda n, e: np.ones(n.shape, dtype=bool),
+               lambda n, e: (n < 12.0) & (e < 5.0),
+               lambda n, e: np.hypot(n - 15.0, e - 11.0) < 6.0,
+               lambda n, e: (n > 25.0) & (e < -5.0)]
+    compared = 0
+    for seen in windows:
+        pts = _points(seen, step=0.2)
+        pts = pts + rng.normal(0.0, 0.05, pts.shape)
+        for now in (unplaced(p), Placement((-1.0, 0.5), 0.9, 40.0, 0.2)):
+            got = place(p, pts, now, min_support=1.0)
+            scores = _scores_shift_by_shift(p, pts, now)
+            if not scores:
+                assert got is now
+                continue
+            (a, b), (score, support) = min(scores.items(), key=lambda kv: kv[1][0])
+            if got is now:          # too far, or no narrower: nothing to compare
+                continue
+            assert got.shift == (round(now.shift[0] + a * 0.25, 3),
+                                 round(now.shift[1] + b * 0.25, 3))
+            assert got.score == round(score, 3) and got.support == round(support, 1)
+            compared += 1
+    assert compared >= 6
+
+
 def test_the_house_to_inspect_is_the_building_on_the_lot_or_the_nearest():
     p = _prior()
     lot = ((-4.0, -5.5), (-4.0, 5.5), (30.0, 5.5), (30.0, -5.5))

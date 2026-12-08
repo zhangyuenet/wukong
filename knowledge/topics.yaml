@@ -23,10 +23,11 @@ scan-alignment:
   skills: []
   no_skill_yet: >-
     One episode lines scans up with each other; two place a map from open data (the
-    site prior) on the scans, all in simulation. Their common ground, binning both sides
-    alike, bearing what changed since, and claiming an error that holds, is a candidate;
-    it is drafted once a prior made from real lidar has been placed on real scans (M4
-    step 6, M6), where the misfit is not Gazebo's.
+    site prior) on the scans in simulation, and one places a prior from real lidar on
+    another real survey of the same site (2026-12-08). Their common ground, binning both
+    sides alike, bearing what changed since, and claiming an error that holds, is a
+    candidate; it is drafted once such a prior has been placed on the drone's own scans
+    (M6), partial and oblique, where the misfit is neither Gazebo's nor a survey's.
 
 planning-on-a-changing-map:
   about: >-
@@ -55,6 +56,12 @@ what-a-view-shows:
 
 replaying-decisions:
   about: Making a decision from the robot's flight again, offline, from what it recorded.
+  skills: []
+
+open-site-data:
+  about: >-
+    Reading what open data shows of a site before takeoff: its dates, classes, frames
+    and datums.
   skills: []
 
 sensor-calibration:
