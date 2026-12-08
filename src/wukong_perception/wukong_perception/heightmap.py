@@ -1006,6 +1006,65 @@ def _extend(hm: HeightMap, e: Eave, max_extend: float = 3.0) -> Eave:
                 e.height, e.side_bearing_deg)
 
 
+def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float = 10.0,
+            apart: Optional[np.ndarray] = None) -> float:
+    """
+    How far past one end the roof runs on at the eave's height, where its edge was not measured.
+
+    An eave is measured where its edge is seen; its ends where the roof stops,
+    turns or meets a taller part. Past an end found otherwise, where the data
+    just stops, the gutter may go on. Walked along the line, cell by cell: on
+    the line or just inside it (as _extend looks), the roof at the eave's height
+    (within 0.5 m) goes on; not seen at all, for up to `gap`, it may. It stops
+    where what is seen there is not that roof (the ground past a corner or a
+    gable, a taller part), where the roof goes on outwards too, 1 m out (a wing
+    in front: scans not quite lined up spread a roof's edge half a metre out, as
+    on tree_front's garage), or on a cell of `apart` (another building).
+    Returns the distance to the last cell of that roof, 0 if none.
+
+    In Gazebo (2026-12-08) the garage's south gutter behind tree_front's tree
+    was measured 2.6 m long, its west 1.4 m not seen; past that the garage roof
+    went on at its height for 0.8 m to the house's taller wall: 2.4 m, of which
+    the report said nothing. And the house's south eave was measured 2.8 m short
+    of its corner, where just inside its edge only the ground under the
+    overhang was seen, the roof above it not: the edge itself was, on the line.
+    """
+    o = np.array(e.outward)
+    h = e.height - hm.ground_level
+    rows, cols = hm.top.shape
+    a, b = np.array(e.start, float), np.array(e.end, float)
+    d = (b - a) / (np.linalg.norm(b - a) or 1.0)
+    p0, d = (b, d) if at_end else (a, -d)
+
+    def top(q) -> Tuple[float, Optional[Cell]]:
+        i, j = hm.cell(*q)
+        if 0 <= i < rows and 0 <= j < cols:
+            return float(hm.top[i, j]), (i, j)
+        return math.nan, None
+
+    last = unseen = s = 0.0
+    while s < reach:
+        s += hm.res
+        p = p0 + d * s
+        seen = [(t, c) for t, c in (top(p - o * k) for k in (0.0, 0.15, 0.15 + hm.res))
+                if math.isfinite(t)]
+        if not seen:
+            unseen += hm.res
+            if unseen > gap:
+                break
+            continue
+        roof = [c for t, c in seen if abs(t - h) < 0.5]
+        if not roof:
+            break
+        out, _ = top(p + o * 1.0)
+        if math.isfinite(out) and out > h - 0.5:
+            break
+        if apart is not None and any(apart[c] for c in roof):
+            break
+        unseen, last = 0.0, s
+    return round(last, 3)
+
+
 def _name_levels(lines: List[Eave], ground: float) -> None:
     """Give unique, readable names such as 'upper south gutter', 'lower south gutter (2)'."""
     if not lines:

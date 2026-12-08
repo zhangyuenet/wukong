@@ -60,6 +60,7 @@ from wukong_mission.house_task import (  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
 from wukong_mission.prior import load_prior  # noqa: E402
 from wukong_mission.replay import Recorder  # noqa: E402
+from wukong_mission.report import skipped_extra  # noqa: E402
 from wukong_mission.world import load_world  # noqa: E402
 from wukong_perception.depth_record import DepthRecord, FLIGHT, SCAN  # noqa: E402
 from wukong_perception.geometry import (DEPTH_CAMERAS, DEPTH_RANGE, depth_rays,  # noqa: E402
@@ -341,10 +342,9 @@ def planned_report(task: HouseTask) -> dict:
     # Segments set aside, with the reason, as run_task reports them.
     # 放弃的段及原因，和 run_task 的报告一样。
     for sk in getattr(task, 'skipped', []):
-        if sk.segment:
+        if sk.segment or sk.part:
             photos.append({'needs_attention': 'skipped', 'findings': f'not inspected: {sk.reason}',
-                           'extra': {'gutter': sk.gutter, 'segment': sk.segment,
-                                     'from': list(sk.start), 'to': list(sk.end)}})
+                           'extra': skipped_extra(sk)})
     return {'flight_ok': True, 'photos': photos}
 
 

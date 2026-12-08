@@ -11,7 +11,7 @@ from test_geometry import synthetic_house  # noqa: I100 - sibling test module
 from wukong_perception.geometry import Eave
 from wukong_perception.heightmap import (_extend, _merge_collinear, building_rectangle,
                                          buildings, eave_lines, edge_cells, ground_height,
-                                         HeightMap, roof_cells)
+                                         HeightMap, roof_cells, runs_on)
 
 
 def _eaves(points, takeoff=(0.0, 0.0)):
@@ -522,3 +522,65 @@ def test_a_piece_of_an_eave_turned_at_its_corner_joins_it_measured_along_the_eav
         # It faces square to the way it runs. 朝向与走向垂直。
         run = math.degrees(math.atan2(e.end[1] - e.start[1], e.end[0] - e.start[0]))
         assert (run - e.side_bearing_deg) % 180 == pytest.approx(90.0, abs=0.2)
+
+
+def _garage_behind_a_tree(hole=1.4, smear=0.0):
+    """
+    tree_front's house and garage in a height map, as the survey saw them behind the tree.
+
+    The house (north 12..21, east -6..6) 6 m high; the garage against its east
+    wall (east 6..11.5), its roof rising from 2.8 m at the south eave (north
+    12). West of east 8.4 the roof is not seen for `hole`, nor is the ground in
+    front of it west of east 9: the tree stood there. smear: the roof's edge
+    seen this far out west of the hole, as scans not quite lined up spread it.
+    """
+    res = 0.2
+    north, east = np.arange(5.0, 25.0, res) + res / 2, np.arange(-10.0, 15.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    top = np.zeros_like(nn)
+    top[(nn > 12.0) & (nn < 21.0) & (ee > -6.0) & (ee < 6.0)] = 6.0
+    garage = (nn > 12.0) & (nn < 19.0) & (ee >= 6.0) & (ee < 11.5)
+    top[garage] = 2.8 + 0.4 * np.minimum(nn - 12.0, 19.0 - nn)[garage]
+    top[(nn > 9.0) & (nn < 12.0) & (ee > 6.0) & (ee < 9.0)] = np.nan
+    top[(nn > 11.0) & (nn < 14.0) & (ee > 8.4 - hole) & (ee < 8.4)] = np.nan
+    top[(nn > 12.0 - smear) & (nn <= 12.0) & (ee >= 6.0) & (ee < 8.4 - hole)] = 2.8
+    return HeightMap((5.0, -10.0), res, top, ground_level=0.0)
+
+
+def test_an_eave_past_whose_end_the_roof_runs_on_unseen_is_followed_to_the_taller_wall():
+    # Gazebo, tree_front_prior (2026-12-07): the garage's south eave measured from
+    # 9.1 m east, its west 1.4 m not seen, then its roof at the eave's height up to
+    # the house's wall: the gutter runs on 2.4 m, and the report said nothing of it.
+    hm = _garage_behind_a_tree()
+    e = Eave('lower south gutter', (12.0, 8.6), (12.0, 11.5), 2.8, 180.0)
+    assert runs_on(hm, e, at_end=False) == pytest.approx(8.6 - 6.0, abs=0.3)
+    assert runs_on(hm, e, at_end=True) < 0.5            # the garage's corner: ground past it
+    # The roof's edge spread half a metre out by scans not lined up: still followed.
+    assert runs_on(_garage_behind_a_tree(smear=0.6), e, at_end=False) == pytest.approx(
+        8.6 - 6.0, abs=0.3)
+    # Not seen for longer than the gap: nothing tells that the roof goes on.
+    assert runs_on(_garage_behind_a_tree(hole=2.4), e, at_end=False) < 0.5
+    # Another building's roof past the gap is not this eave's.
+    apart = np.zeros(hm.top.shape, dtype=bool)
+    apart[:, :hm.cell(0.0, 7.0)[1]] = True
+    assert runs_on(hm, e, at_end=False, apart=apart) < 0.5
+    # Measured up to the house's wall: nothing past it.
+    whole = Eave('lower south gutter', (12.0, 6.0), (12.0, 11.5), 2.8, 180.0)
+    assert runs_on(_garage_behind_a_tree(hole=0.0), whole, at_end=False) < 0.5
+
+
+def test_an_eave_whose_edge_is_seen_past_its_end_but_not_the_roof_behind_runs_on():
+    # Gazebo, tree_front (2026-12-08): the house's south eave measured to 3.7 m east,
+    # its corner at 6.5. Past 4.1 m, just inside the edge only the ground under the
+    # overhang was seen, not the roof above it; the edge itself was, on the line.
+    hm = _garage_behind_a_tree(hole=0.0)
+    north, east = np.meshgrid(*(np.arange(lo, lo + hm.res * n, hm.res) + hm.res / 2
+                                for lo, n in ((5.0, hm.top.shape[0]), (-10.0, hm.top.shape[1]))),
+                              indexing='ij')
+    hm.top[(north > 12.0) & (north < 12.4) & (east > 4.1) & (east < 5.5)] = 0.0
+    hm.top[(north > 11.8) & (north < 12.0) & (east > -6.5) & (east < 6.5)] = 6.0
+    e = Eave('upper south gutter', (11.9, -6.0), (11.9, 3.7), 6.0, 180.0)
+    assert runs_on(hm, e, at_end=True) == pytest.approx(6.5 - 3.7, abs=0.3)
+    # Ground on the line too: the roof ends there.
+    hm.top[(north > 11.6) & (north < 12.0) & (east > 4.1) & (east < 5.5)] = 0.0
+    assert runs_on(hm, e, at_end=True) < 0.5

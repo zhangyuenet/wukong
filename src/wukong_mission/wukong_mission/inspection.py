@@ -81,10 +81,14 @@ class Skipped:
 
     label: str
     gutter: str
-    segment: int
+    segment: int                   # 1-based; 0 for a part past an eave's end, or the way home
     start: Point
     end: Point
     reason: str
+    segments: int = 0              # of the eave's segments
+    # A part of the gutter past the end of its eave as measured
+    # (unmeasured_parts), e.g. "past its west end"; '' for a segment.
+    part: str = ''
 
 
 def _extended(e: Eave, before: float, after: float) -> Eave:
@@ -128,6 +132,64 @@ def runs_into_taller(e: Eave, at_end: bool, surfaces: Sequence[HeightField],
             if h is not None and h > e.height + rise:
                 return True
     return False
+
+
+# Shorter runs past an eave's end are not taken for the roof going on: a measured
+# end is within about half a metre of where the edge stops being seen (_extend).
+UNMEASURED_MIN = 1.0
+# What is left of a part once the segments reported take their share: shorter is
+# not named on its own.
+UNMEASURED_LEFT = 0.5
+
+
+def unmeasured_parts(hm: 'HeightMap', eaves: Sequence[Eave],
+                     apart: Optional['np.ndarray'] = None,
+                     covered: Sequence[Tuple[str, Point, Point]] = (),
+                     min_length: float = UNMEASURED_MIN) -> List[Skipped]:
+    """
+    Return the parts of the gutters past their eaves' measured ends, where the roof runs on.
+
+    heightmap.runs_on, from each end: where the roof goes on at the eave's
+    height, or is not seen between pieces of it, the gutter may go on, and was
+    not measured. Each such run of min_length or more, as a Skipped with
+    segment 0 and the part named ("past its west end"), so that the report
+    says so. covered, (gutter, start, end) of the segments the report gives
+    already (photographed or set aside): a segment reaches past its eave's end
+    by end_margin, or wall_margin by a taller wall (plan_inspection), and that
+    stretch is its, not the part's (Codex, PR 24). A part is named if
+    UNMEASURED_LEFT or more of it is left. apart: cells of other buildings
+    (heightmap.runs_on).
+    """
+    from wukong_perception.geometry import compass
+    from wukong_perception.heightmap import runs_on
+    parts = []
+    for e in eaves:
+        if e.length < 1e-6:
+            continue
+        for at_end in (False, True):
+            run = runs_on(hm, e, at_end, apart=apart)
+            if run < min_length:
+                continue
+            sign = 1.0 if at_end else -1.0
+            dn = sign * (e.end[0] - e.start[0]) / e.length
+            de = sign * (e.end[1] - e.start[1]) / e.length
+            a = e.end if at_end else e.start
+            # Along the part from the eave's end, what the segments reach.
+            spans = sorted(sorted(((q[0] - a[0]) * dn + (q[1] - a[1]) * de) for q in (s0, s1))
+                           for g, s0, s1 in covered if g == e.name)
+            lo = 0.0
+            for s0, s1 in spans:
+                if s0 <= lo + 1e-6:
+                    lo = max(lo, s1)
+            if run - lo < UNMEASURED_LEFT:
+                continue
+            ends = [(round(a[0] + dn * t, 3), round(a[1] + de * t, 3)) for t in (lo, run)]
+            part = f'past its {compass(math.degrees(math.atan2(de, dn)))} end'
+            parts.append(Skipped(
+                f'{e.name} {part}', e.name, 0, ends[0], ends[1],
+                f"not measured: the roof runs on {run:.1f} m at the eave's height {part}, "
+                'beyond where the eave was measured', part=part))
+    return parts
 
 
 def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
@@ -190,7 +252,7 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                                     seen_free, others)
             if vp is None:
                 skipped.append(Skipped(label, e.name, i, a, b,
-                                       'no safe viewpoint that can see it'))
+                                       'no safe viewpoint that can see it', n))
                 continue
             views.append((label, i, n, a, b, mid, vp, pitch))
         if views:
@@ -207,7 +269,8 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
         for label, i, n, a, b, mid, vp, pitch in views:
             route = planner.path(pos, vp)
             if route is None:
-                skipped.append(Skipped(label, e.name, i, a, b, 'no safe path to its viewpoint'))
+                skipped.append(Skipped(label, e.name, i, a, b, 'no safe path to its viewpoint',
+                                       n))
                 continue
             for p in route[:-1]:
                 skills.append(GoTo(*p))

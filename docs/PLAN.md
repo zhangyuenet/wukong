@@ -779,6 +779,30 @@ decisions are the owner's):
   times; close_neighbours_prior stopped when the whole machine stalled again, 45 tasks
   running at once, and the evaluation now notes which tasks they are
   (`sim/system_sampler.py`). Next: report the part of an eave that was not measured.
+- **A gutter past its eave as measured** (2026-12-08): behind tree_front's tree the
+  garage's south gutter was measured 2.6 m long from its corner; its west part, up to the
+  house's wall, was in no eave and the report said nothing of it (20 of the 37
+  tree_front and tree_front_prior flights kept since 2026-12-01). There the survey had
+  not seen 1.4 m of the roof, then 0.8 m of it at the eave's height: the eave ended where
+  the data did. Each end is now followed along the eave's line (`heightmap.runs_on`):
+  where the roof goes on at the eave's height, on the line or just inside it, or is
+  unseen for up to 2 m between pieces of it, the gutter may go on. A run of 1 m or more is
+  set aside as a part "past its west end", not measured and so not inspected, less what
+  the segments reported reach past the end, and the report says so
+  (`inspection.unmeasured_parts`; not in a townhouse row). Segments set
+  aside are listed as "Not inspected", no longer as "Could not tell". Replayed, the
+  Gazebo flight `20261207-210725/tree_front_prior` sets aside 2.4 m and scores 26 of 26
+  with no problem; eight other Gazebo flights replay with no part set aside and the same
+  scores. Offline every plan is as before, tree_front_prior passes, tree_corner fails as
+  before. In Gazebo (`20261208-112333`) tree_front_prior passes, 26 of 26, its report
+  naming 2.6 m of the garage gutter not measured; tree_front names that gutter's 2.4 m
+  and judges 25 of 25 right, but fails on the house's south gutter, whose eave was
+  measured 2.8 m short of its corner and its east 2.55 m not photographed (the open
+  problem above). There just inside the edge only the ground under the overhang was
+  seen; the edge itself was, on the line, so the line's own cell now counts too, and
+  replayed the report names that part as well (3.0 m). Photographing such a part, rather
+  than reporting it, is open (knowledge episode of 2026-12-08). Next: the site prior
+  from the town's open lidar (step 6).
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

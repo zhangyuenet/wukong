@@ -9,7 +9,8 @@ import pytest
 
 from wukong_flight.skills import (check_plan, GoTo, HeightField, Land, Limits, ReturnHome,
                                   Takeoff, TakePhoto)
-from wukong_mission.inspection import InspectionConfig, plan_inspection, runs_into_taller
+from wukong_mission.inspection import (InspectionConfig, plan_inspection, runs_into_taller,
+                                       unmeasured_parts)
 from wukong_mission.pathplan import (CAMERA_ABOVE_BODY, choose_viewpoint, line_of_sight, Planner,
                                      PointSight, shows_others)
 from wukong_perception.geometry import Eave
@@ -329,3 +330,33 @@ def test_paths_keep_over_the_owner_s_lot():
     assert route and all(-6.0 <= q[1] <= 6.0 for q in pts)
     plan = [Takeoff(5.0), GoTo(5.0, 0.0, 5.0)] + [GoTo(*q) for q in route] + [Land()]
     assert check_plan(plan, dataclasses.replace(LIMITS, lot=lot, max_skills=200)).ok
+
+
+def test_the_part_of_a_gutter_past_its_eave_as_measured_is_set_aside_with_its_ends():
+    """A garage roof runs on, partly unseen, 2.6 m past its eave's west end to a taller wall."""
+    from wukong_perception.heightmap import HeightMap
+    res = 0.2
+    north, east = np.arange(5.0, 25.0, res) + res / 2, np.arange(-10.0, 15.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    top = np.zeros_like(nn)
+    top[(nn > 12.0) & (nn < 21.0) & (ee > -6.0) & (ee < 6.0)] = 6.0      # the house
+    top[(nn > 12.0) & (nn < 19.0) & (ee >= 6.0) & (ee < 11.5)] = 3.0     # the garage
+    top[(nn > 9.0) & (nn < 14.0) & (ee > 7.0) & (ee < 8.4)] = np.nan     # behind a tree
+    hm = HeightMap((5.0, -10.0), res, top, ground_level=0.0)
+    e = Eave('lower south gutter', (12.0, 8.6), (12.0, 11.5), 2.8, 180.0)
+    (part,) = unmeasured_parts(hm, [e])
+    assert (part.label, part.gutter, part.segment, part.part) == (
+        'lower south gutter past its west end', 'lower south gutter', 0, 'past its west end')
+    assert part.start == e.start
+    assert part.end[0] == pytest.approx(12.0) and part.end[1] == pytest.approx(6.0, abs=0.3)
+    assert 'not measured' in part.reason
+    # Measured up to the wall: nothing set aside.
+    assert unmeasured_parts(hm, [Eave(e.name, (12.0, 6.1), e.end, e.height, 180.0)]) == []
+    # What the segments reach past the end is theirs (Codex, PR 24): the first one
+    # reaches end_margin past it, and by a taller wall wall_margin.
+    seg = (e.name, (12.0, 8.3), (12.0, 10.0))
+    (part,) = unmeasured_parts(hm, [e], covered=[seg, ('another gutter', (12.0, 6.0),
+                                                       (12.0, 8.6))])
+    assert part.start == pytest.approx((12.0, 8.3))
+    assert part.end[1] == pytest.approx(6.0, abs=0.3)
+    assert unmeasured_parts(hm, [e], covered=[seg, (e.name, (12.0, 5.9), (12.0, 8.3))]) == []
