@@ -51,7 +51,7 @@ from .explore import (back_along, ExploreConfig, legs_facing_ahead, reach, slope
                       stops_of, too_steep)
 from .gutter_task import GutterRequest, GutterTask, matching_gutters
 from .inspection import (InspectionConfig, plan_inspection, Skipped,
-                         surfaces_from_heightmap)
+                         surfaces_from_heightmap, unmeasured_parts)
 from .judge import Judge
 from .pathplan import Planner, PointSight, route_home
 from .prior import (as_built, building_cells, building_labels, measured_as_given,
@@ -1597,7 +1597,8 @@ class HouseTask(GutterTask):
             t = self.targets.pop(getattr(a, 'label', ''), None)
             if t is None:
                 continue
-            self.skipped.append(Skipped(t.label, t.gutter, t.segment, t.start, t.end, why))
+            self.skipped.append(Skipped(t.label, t.gutter, t.segment, t.start, t.end, why,
+                                        t.segments))
             self.log(f'[house] skipping {t.label}: {why}')
 
     def _way_home(self, end: Tuple[float, float, float], planner: Planner,
@@ -3015,6 +3016,12 @@ class HouseTask(GutterTask):
             skills = [GoTo(*p) for p in self._back_out(cur, planner)] + skills
         if unit_rect is not None:
             self._mark_home(targets, walls)
+        elif not self.is_row:
+            # Where the roof runs on past an eave's measured end, the gutter goes on
+            # unmeasured and unphotographed: the report says so.
+            # In a row the eaves end at the party walls on purpose.
+            skipped += unmeasured_parts(hm, chosen,
+                                        np.any(others, axis=0) if others else None)
         self.targets, self.skipped = targets, skipped
         for sk in skipped:
             self.log(f'[house] skipping {sk.label}: {sk.reason}')

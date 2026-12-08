@@ -144,6 +144,35 @@ def test_report_lists_segments_without_photo(tmp_path):
     assert 'did not complete (skill 9 timed out)' in text
 
 
+def test_report_names_a_gutter_past_its_eave_as_measured_and_what_was_not_inspected(tmp_path):
+    # Gazebo, tree_front_prior (2026-12-07): the garage's gutter ran on 2.4 m past its
+    # eave as measured, and the report said nothing of it; a segment with no viewpoint
+    # was listed as "Could not tell" and as "1 of 1".
+    from wukong_mission.inspection import Skipped
+    from wukong_mission.report import skipped_extra
+    part = Skipped('lower south gutter past its west end', 'lower south gutter', 0,
+                   (11.785, 9.074), (11.785, 6.674), 'not measured: ...',
+                   part='past its west end')
+    seg = Skipped('lower south gutter segment 1 of 2', 'lower south gutter', 1,
+                  (11.785, 9.074), (11.785, 10.374), 'no safe viewpoint that can see it', 2)
+    v = [Verdict(s.label, '', 'skipped', 'low', f'not inspected: {s.reason}',
+                 extra=skipped_extra(s)) for s in (part, seg)]
+    v.append(Verdict('lower south gutter segment 2 of 2', 'x.jpg', 'yes', 'medium', 'Leaves.',
+                     extra={'gutter': 'lower south gutter', 'segment': 2, 'segments': 2}))
+    assert summary_line(v) == (
+        'Needs cleaning: lower south gutter segment 2. '
+        'Not inspected: lower south gutter segment 1. '
+        'Not measured, so not inspected: lower south gutter past its west end (2.4 m).')
+    md = write_report(str(tmp_path), 'check gutters', Plan('check', []), True, '', v)
+    text = open(md, encoding='utf-8').read()
+    assert '| lower south gutter | past its west end (2.4 m) | not inspected |' in text
+    assert '| lower south gutter | 1 of 2 | not inspected |' in text
+    # Nothing else inspected: said so, the part too.
+    assert summary_line(v[:2]) == (
+        'No segment could be judged. Not inspected: lower south gutter segment 1. '
+        'Not measured, so not inspected: lower south gutter past its west end (2.4 m).')
+
+
 def test_a_crop_from_above_holds_both_ends_of_a_gutter_seen_askew():
     # Facing the middle from 0.8 m along the eave, 1 m out: the gutter runs across
     # the picture at a slant, and both of its ends must be inside the rows.

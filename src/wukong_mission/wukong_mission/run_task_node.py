@@ -43,7 +43,7 @@ from .judge import ClaudeJudge, FakeJudge, Verdict
 from .planner import (ClaudePlanner, GutterPlanner, OfflineGutterPlanner, Plan, PlanningError,
                       ScriptedPlanner)
 from .replay import Recorder
-from .report import summary_line, write_report
+from .report import skipped_extra, summary_line, write_report
 from .world import load_world
 
 
@@ -245,11 +245,9 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     # Segments the drone could not inspect safely belong in the report too.
     # 无法安全检查的段也写进报告。
     for sk in getattr(task, 'skipped', []):
-        if sk.segment:
+        if sk.segment or sk.part:
             verdicts.append(Verdict(sk.label, '', 'skipped', 'low', f'not inspected: {sk.reason}',
-                                    extra={'gutter': sk.gutter, 'segment': sk.segment,
-                                           'segments': sk.segment, 'from': list(sk.start),
-                                           'to': list(sk.end)}))
+                                    extra=skipped_extra(sk)))
     # Planned photos never taken (the flight ended early) were not inspected either.
     # 计划了但没拍到的段（飞行提前结束）同样写成“未检查”。
     seen = {v.label for v in verdicts}
