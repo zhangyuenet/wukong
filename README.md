@@ -137,7 +137,11 @@ turned left to right, so that a house wider than one picture and what lies beyon
 ends show; the model is told that from one spot a gap between houses can hide behind a
 corner. Of 12 Gazebo flights that day one stopped, when the whole machine stalled; the
 model judged the house right in 10, and the owner's answer stood in the other two
-(`close_neighbours`).
+(`close_neighbours`). The plan check now measures a margin instead of rounding it to
+whole cells, which had refused a way home 0.7 m outside a tree's margin: with its prior
+placed again, `tree_front_prior` had landed where it was; it now flies to the end. Its
+report still leaves out 3.2 m of the garage's gutter behind the tree that no viewpoint
+shows.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
 evidence behind these results and how to reproduce or diagnose them. The
@@ -244,7 +248,9 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 拍照所需每秒渲染 5 帧。房子改为在起飞点上方拍，从左到右转着拍三张，让比一张照片宽的房子和
 它两端以外的情况都进入画面；提示词告诉模型，从一个位置看，房子之间的缝隙可能藏在墙角后面。
 当天 Gazebo 中 12 次飞行有一次中止，原因是整台机器卡住；模型在 10 次中判对了房子类型，另外
-两次（`close_neighbours`）以业主的回答为准。
+两次（`close_neighbours`）以业主的回答为准。飞行检查现在按实际距离判断余量，不再按整格取整：
+取整曾把离树的余量外 0.7 米的回家路线也拒绝了，`tree_front_prior` 在先验重新对齐后因此原地
+降落；现在能飞完全程。它的报告仍漏掉树后车库水槽上任何视点都拍不到的 3.2 米。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和

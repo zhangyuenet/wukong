@@ -235,3 +235,34 @@ def test_a_plan_made_in_flight_off_the_lot_may_only_come_back_onto_it():
     # Still off it, no further off than it is now. 仍在地块外时，不能比此刻更远。
     assert not check_plan([GoTo(12.0, 5.6, 6.0), GoTo(14.0, 5.8, 6.0), GoTo(14.0, 4.0, 6.0),
                            ReturnHome()], lim, initial=drifted).ok
+
+
+def test_a_height_fields_margin_is_measured_not_rounded_to_cells():
+    """3.3 m off a crown's cell is outside its 3 m; the cells it was rounded to reach 3.8 m."""
+    from wukong_flight.skills import HeightField
+    crown = HeightField((0.0, 0.0), 0.5, {(0, 0): 9.0}, 'crown', margin=3.0)   # north 0..0.5
+    assert crown.inflated(3.0).contains(0.5 + 3.3, 0.25, 6.0)          # whole cells
+    assert not crown.within(3.0).contains(0.5 + 3.3, 0.25, 6.0)        # measured
+    assert crown.within(3.0).contains(0.5 + 2.9, 0.25, 6.0)
+    assert crown.within(3.0).contains(0.5 + 2.0, 0.5 + 2.0, 6.0)       # 2.83 m, diagonally
+    assert not crown.within(3.0).contains(0.5 + 2.2, 0.5 + 2.2, 6.0)   # 3.11 m
+    assert not crown.within(3.0).contains(0.5 + 1.0, 0.25, 12.5)       # above its top + 3 m
+    lim = Limits(no_fly=(crown,))
+    assert check_plan([GoTo(3.8, 5.0, 6.0), Land()], lim, initial=(3.8, -5.0, 6.0)).ok
+    errors = check_plan([GoTo(3.3, 5.0, 6.0), Land()], lim, initial=(3.3, -5.0, 6.0)).errors
+    assert any('comes within 3.0 m of no-fly box crown' in e for e in errors)
+
+
+def test_whatever_is_measured_within_a_margin_is_within_its_cells():
+    """The exact test only lets through what the cells' test would have refused, never less."""
+    import random
+    from wukong_flight.skills import HeightField
+    rnd = random.Random(5)
+    cells = {(rnd.randrange(-6, 6), rnd.randrange(-6, 6)): rnd.uniform(2, 9) for _ in range(30)}
+    field = HeightField((0.3, -0.2), 0.5, cells, 'trees', margin=3.0)
+    for _ in range(4000):
+        p = (rnd.uniform(-8, 8), rnd.uniform(-8, 8), rnd.uniform(0, 14))
+        if field.within(3.0).contains(*p):
+            assert field.inflated(3.0).contains(*p)
+        if field.inflated(0.0).contains(*p):
+            assert field.within(0.5).contains(*p)          # the zone itself, in every margin

@@ -741,8 +741,8 @@ decisions are the owner's):
   its own, and the route grew without end. A level start now lies inside its leg; the
   node logs where a decision's thread is when Mission stops waiting (knowledge episode of
   2026-12-07). Open, separately: in tree_front_prior the site prior, placed again 0.5 m
-  further east, brought the trees' no-fly box within the way home already planned, and
-  the mission stopped (`20261207-160712`).
+  further west, brought the trees' no-fly zone within the way home already planned, and
+  the mission stopped (`20261207-160712`; since found, below).
 - **The overview, from further back and turned both ways** (2026-12-07): a house as
   tall as the drone was photographed where the drone had found it, 3 m on from the
   takeoff point, and two_storey was judged one storey 12 times in 31. The overview now
@@ -764,6 +764,21 @@ decisions are the owner's):
   model is now logged (`llm.parse`). close_neighbours and rotated pass; tree_corner fails
   on its open problems; one rotated flight stopped when the whole machine stalled for
   9 s (DEV_SETUP.md), flown again.
+- **A margin measured, not rounded to cells** (2026-12-07): the tree_front_prior stop
+  above. Placed again, the prior's crown moved 0.5 m west and its margin grew to 3.81 m;
+  Mission's check then refused the way home's last leg, 4.47 m from the crown, and every
+  other way home, and the drone landed where it was. The check grew a height field by
+  whole cells, a point up to a cell's diagonal (0.7 m) beyond the margin counting as
+  within. It now measures (`skills.Within`); planning keeps the cells' slack. Replayed,
+  that decision's plan passes the check. Offline, nine scenes fly exactly as before; in
+  five a leg refused before passes and the plans differ after it, and tree_front_prior
+  then measures the garage's south gutter behind the tree short and leaves its 3.2 m that
+  no viewpoint shows out of the report, the open problem of that gutter (knowledge
+  episode of 2026-12-07). In Gazebo (`20261207-210725`) tree_front_prior flew to the end
+  twice, 25 of 25 judged right, the garage gutter's 3.2 m left out of the report both
+  times; close_neighbours_prior stopped when the whole machine stalled again, 45 tasks
+  running at once, and the evaluation now notes which tasks they are
+  (`sim/system_sampler.py`). Next: report the part of an eave that was not measured.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
