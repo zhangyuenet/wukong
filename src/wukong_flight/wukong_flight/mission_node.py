@@ -15,8 +15,10 @@ Ctrl+C during flight brakes and lands; a second Ctrl+C exits at once
 import gc
 import os
 import re
+import sys
 import threading
 import time
+import traceback
 from typing import Callable, Optional, Sequence, Tuple, Union
 
 import rclpy
@@ -209,6 +211,26 @@ class MissionNode(Node):
         self.get_logger().info(f'deciding "{label}" (holding position)...')
         self._decide_thread = threading.Thread(target=work, name='decide', daemon=True)
         self._decide_thread.start()
+        self._watch(label, self._decide_thread)
+
+    def _watch(self, label: str, thread: threading.Thread) -> None:
+        """
+        Log where a decision is when Mission stops waiting for it.
+
+        A decision in Gazebo never returned (2026-12-07): its route grew without
+        end (explore.sloped). Mission went on home after its 30 s; where the
+        thread was had to be found offline.
+        """
+        def check() -> None:
+            frame = sys._current_frames().get(thread.ident) if thread.is_alive() else None
+            if frame is not None:
+                where = ''.join(traceback.format_stack(frame)[-12:])
+                self.get_logger().warn(f'decide "{label}" still running after '
+                                       f'{limit:.0f} s, at:\n{where}')
+        limit = self.mission.config.decide_timeout
+        timer = threading.Timer(limit, check)
+        timer.daemon = True
+        timer.start()
 
     def _gimbal_camera(self):
         """

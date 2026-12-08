@@ -326,6 +326,46 @@ def test_a_climb_before_is_no_level_start_for_another_slope():
     assert sloped(start, route, _all_clear, _nowhere, 18.1, **k) == route
 
 
+def _finishes(call, seconds=2.0):
+    """Return call()'s result, or fail if it is still running after seconds."""
+    import threading
+    out = {}
+    t = threading.Thread(target=lambda: out.setdefault('r', call()), daemon=True)
+    t.start()
+    t.join(seconds)
+    assert not t.is_alive(), 'still running'
+    return out['r']
+
+
+def test_a_level_start_longer_than_its_leg_does_not_grow_the_route_for_ever():
+    """
+    A decision in Gazebo that never returned (2026-12-07).
+
+    Down 0.5 m in 2.75 m, with a 3.5 m level start to fly first: backed off,
+    the level start then went past the slope's end, the leg after it pointed
+    back, asked for a start of its own, and the route grew without end.
+    """
+    start, route = (11.18, -0.17, 8.72), [(10.87, -2.91, 8.22)]
+    out = _finishes(lambda: sloped(start, route, _all_clear, _nowhere, 18.1, lead_in=3.5,
+                                   seen=lambda a, b: False, before=(11.18, 2.57, 8.72)))
+    assert out is not None and out[-1] == route[-1] and len(out) <= 4
+    legs = list(zip([start] + out, out))
+    assert all(abs(b[2] - a[2]) <= math.tan(math.radians(18.1)) * math.dist(a[:2], b[:2]) + 1e-2
+               for a, b in legs)
+
+
+def test_level_starts_always_end_inside_their_legs():
+    rng = np.random.default_rng(3)
+    for _ in range(300):
+        start = tuple(rng.uniform((-5.0, -5.0, 3.0), (5.0, 5.0, 12.0)))
+        route = [tuple(rng.uniform((-8.0, -8.0, 3.0), (8.0, 8.0, 12.0)))
+                 for _ in range(rng.integers(1, 4))]
+        before = tuple(rng.uniform((-8.0, -8.0, 3.0), (8.0, 8.0, 12.0)))
+        out = _finishes(lambda: sloped(start, route, _all_clear, _nowhere, 18.1, lead_in=3.5,
+                                       seen=lambda a, b: False, before=before))
+        assert out is None or len(out) <= 4 * len(route) + 12, (start, route, before)
+
+
 def test_a_descent_with_no_room_in_its_own_way_goes_down_along_the_row():
     """
     Behind a row, 9.2 m down to a station 1.7 m ahead.

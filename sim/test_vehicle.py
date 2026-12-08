@@ -57,6 +57,8 @@ def test_the_sensors(models):
     front = sensors(models['wukong_depth_front'])
     assert front['StereoOV7251'].find('topic').text == 'depth_camera'     # as x500_depth
     assert front['IMX214'].find('gz_frame_id').text == 'depth_link'
+    assert front['IMX214'].find('update_rate').text == str(vehicle.PHOTO_RATE)  # photos only
+    assert front['StereoOV7251'].find('update_rate').text == '30'           # depth as PX4's
     down = sensors(models['wukong_depth_down'])
     assert set(down) == {'depth_down'}                                     # no colour camera
     assert down['depth_down'].find('topic').text == 'depth_down/image'

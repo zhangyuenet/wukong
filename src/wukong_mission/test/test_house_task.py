@@ -12,6 +12,7 @@ from wukong_flight.skills import (Box, check_plan, Decide, GoTo, HeightField, La
 from wukong_mission.explore import back_along, Stop, too_steep
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import (clip_to_window, CONTINUE, DISCOVERY, HouseTask, LOOK_AHEAD,
+                                       OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT, overview_shots,
                                        ring_stations)
 from wukong_mission.judge import FakeJudge
 from wukong_mission.pathplan import Planner
@@ -144,7 +145,7 @@ class _Classifier:
     def __init__(self, answer=None, error=None):
         self.answer, self.error = answer, error
 
-    def classify_house(self, photo, pose, front, height, out_dir):
+    def classify_house(self, photos, aim, front, height, out_dir):
         if self.error:
             raise self.error
         return self.answer
@@ -499,21 +500,32 @@ def test_with_a_rough_position_part_of_the_house_will_do_once_discovery_can_go_n
 
 @pytest.mark.parametrize('start, height, alt', [
     ((0.0, 0.0), 5.0, 10.0 * math.tan(math.radians(19.0))),         # lower than the drone
-    ((0.0, 0.0), 8.0, 6.0),                                        # seen face on already
+    ((0.0, 0.0), 8.0, 10.0 * math.tan(math.radians(19.0))),         # as tall: down too
     ((0.0, 3.0), 5.0, 6.0),                                        # outside the open column
 ])
-def test_the_overview_of_a_low_house_is_taken_from_lower_down(start, height, alt):
+def test_the_overview_is_taken_from_lower_down(start, height, alt):
     """Its whole front in the picture: the bottom edge meets the ground 1 m in front of it."""
     t = HouseTask(_hinted((1.0, 14.0), 7.0, max_height=9.0), GutterRequest('x', 'house', []),
                   (0.0, 0.0), '/tmp', FakeJudge(), 'x')
     t.classifier = _Classifier()
     t.depth = _Scans(_open_ground(radius=20.0), _block((0.0, 15.0), (8.0, 8.0), height))
     skills, limits, _ = t.on_decide(DISCOVERY, (*start, 6.0, 0.0))
-    go, photo, decide = skills[:3]
-    assert isinstance(photo, TakePhoto) and isinstance(decide, Decide)
-    assert (go.north, go.east) == start
-    assert go.altitude == pytest.approx(alt, abs=0.1)
+    k = next(k for k, s in enumerate(skills) if isinstance(s, Decide))
+    goes = [s for s in skills[:k] if isinstance(s, GoTo)]
+    assert all(isinstance(s, (GoTo, TakePhoto)) for s in skills[:k])
+    assert OVERVIEW in [s.label for s in skills[:k] if isinstance(s, TakePhoto)]
+    assert all((g.north, g.east) == start for g in goes)          # turning on the spot
+    assert all(g.altitude == pytest.approx(alt, abs=0.1) for g in goes)
     assert check_plan(skills, limits, initial=(*start, 6.0)).ok
+
+
+def test_the_house_is_photographed_turning_left_to_right():
+    """Left, straight at the home, right: 187 deg in front with a 69 deg camera."""
+    shots = overview_shots((0.0, 0.0, 3.8), (12.0, 0.0), 69.0, 10.0)
+    assert [lab for lab, _ in shots] == [OVERVIEW_LEFT, OVERVIEW, OVERVIEW_RIGHT]
+    assert [math.degrees(b) for _, b in shots] == pytest.approx([-59.0, 0.0, 59.0])
+    east = overview_shots((0.0, 0.0, 3.8), (0.0, 12.0), 69.0, 10.0)
+    assert [math.degrees(b) for _, b in east] == pytest.approx([31.0, 90.0, 149.0])
 
 
 def test_found_out_of_the_open_column_the_overview_is_taken_back_in_it_lower_down():

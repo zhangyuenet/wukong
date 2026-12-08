@@ -33,7 +33,7 @@ import heapq
 import json
 import math
 import os
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import weakref
 
 import numpy as np
@@ -64,6 +64,9 @@ LOOK_AROUND = 'look around'        # scan labels of the discovery phase
 LOOK_AHEAD = 'look ahead'
 CLASSIFY = 'what kind of house'
 OVERVIEW = 'house overview'
+# The overview photos turned aside (overview_shots).
+OVERVIEW_LEFT = OVERVIEW + ', turned left'
+OVERVIEW_RIGHT = OVERVIEW + ', turned right'
 SURVEY_STEP = 'survey step'
 CONTINUE = 'continue'              # go on with the queued stops (seen_free_only)
 WAY_CHECK = 'way check'            # scan along the way before going on
@@ -213,6 +216,27 @@ class SurveyConfig:
     # 好让两户的分界出现在照片里（Gazebo 中读数最多差 1.1 米，1.0 米时漏过一次）；
     # 这部分只有照片显示分界更靠外时才判断。
     party_wall_margin: float = 1.5
+    # The overview photos, left, straight and right, overlap this much (overview_shots).
+    overview_overlap_deg: float = 10.0
+
+
+def overview_shots(here: Sequence[float], look: Sequence[float], hfov_deg: float,
+                   overlap_deg: float) -> List[Tuple[str, float]]:
+    """
+    Return the overview photos to take from here, left to right: (label, bearing rad).
+
+    The middle one looks at look, the home to inspect; the others are turned
+    left and right as far as keeps overlap_deg in common with it: 187 deg in
+    front with the 69 deg camera. A house seldom fits one photo: from 9.6 m,
+    two_storey's house was cut off at one end and its garage at the other (73
+    deg in all), and the model once took it for part of a row (2026-12-06).
+    Whether it stands alone or in a row shows beside its ends, where a
+    neighbour may stand 3 to 6 m off; and discovery has seen only part of it.
+    So all three are taken, whatever was measured.
+    """
+    base = math.atan2(look[1] - here[1], look[0] - here[0])
+    turn = math.radians(hfov_deg - overlap_deg)
+    return [(OVERVIEW_LEFT, base - turn), (OVERVIEW, base), (OVERVIEW_RIGHT, base + turn)]
 
 
 def clip_to_window(eaves: Sequence[Eave], window: Rectangle, margin: float = 1.0,
@@ -471,6 +495,7 @@ class HouseTask(GutterTask):
         # inspected; the mission refuses and flies home.
         self.classifier = None
         self.overview: Optional[Tuple[str, tuple]] = None   # (photo path, pose)
+        self.overview_sides: Dict[str, Tuple[str, tuple]] = {}   # turned aside, by label
         self.house = None                                    # Classification
         self.is_row = world.townhouse
         self.look: Optional[Tuple[float, float]] = None     # where the overview photo looked
@@ -701,12 +726,18 @@ class HouseTask(GutterTask):
         else:
             skills = [GoTo(*p) for p in way]
         self._flying = list(way) + [here]
-        # Steady: the ruler is drawn with the recorded pose. 刻度尺按记录的位姿绘制，须等稳定。
-        skills += [GoTo(*here, look_at=look), TakePhoto(OVERVIEW, steady=True), Decide(CLASSIFY)]
+        # Turning on the spot, left to right (overview_shots). Steady: the ruler is
+        # drawn with the recorded pose. 刻度尺按记录的位姿绘制，须等稳定。
+        shots = overview_shots(here, look, self.world.camera_hfov_deg,
+                               self.survey.overview_overlap_deg)
+        for label, bearing in shots:
+            at = look if label == OVERVIEW else (round(here[0] + 10.0 * math.cos(bearing), 2),
+                                                 round(here[1] + 10.0 * math.sin(bearing), 2))
+            skills += [GoTo(*here, look_at=at), TakePhoto(label, steady=True)]
+        skills.append(Decide(CLASSIFY))
         home = self._way_home(here, planner)
         if self.survey.seen_free_only:
-            home_legs = legs_facing_ahead(here, math.atan2(look[1] - here[1], look[0] - here[0]),
-                                          home, None, self.explore)
+            home_legs = legs_facing_ahead(here, shots[-1][1], home, None, self.explore)
         else:
             home_legs = [GoTo(*p) for p in home]
         return (skills + home_legs + [ReturnHome()], self._flight_limits(limits),
@@ -716,9 +747,9 @@ class HouseTask(GutterTask):
                   planner: Planner
                   ) -> Tuple[List[Tuple[float, float, float]], Tuple[float, float, float]]:
         """
-        Return the way to the viewpoint of the overview photo, and the viewpoint.
+        Return the way to the viewpoint of the overview photos, and the viewpoint.
 
-        The photo is for judging what kind of house it is. From above a house
+        The photos are for judging what kind of house it is. From above a house
         lower than the drone, the level camera looks down on its roof and its
         walls fall below the picture: in Gazebo, from 6 m up and 8-10 m off,
         single-storey houses showed only 0.5 m of wall and were judged with low
@@ -727,23 +758,24 @@ class HouseTask(GutterTask):
         meets the ground a metre in front of the house (2 deg to spare for
         tilt), so the whole front shows, from the ground up. Ending half a metre
         up the wall was not enough: a plain wall cut off by the frame was once
-        judged with low confidence again. A house as tall as the drone is
-        already seen face on. Outside the column class A does not go straight
-        down (L0): with a 10 m depth range a house is found only after moving
-        on from the takeoff point (3 m, 6 m up), and from there the picture
-        showed only a roof, once judged not a house. So it first goes back the
-        way it came, into the column; with no such way it stays level.
+        judged with low confidence again. A house as tall as the drone goes down
+        too: from 6 m up, 9.6 m off, two_storey's ground floor was below the
+        picture, and it was judged one storey 12 times in 31 (2026-12-06).
+        Outside the column class A does not go straight down (L0): with a 10 m
+        depth range a house is found only after moving on from the takeoff point
+        (3 m, 6 m up), and from there the picture showed only a roof, once judged
+        not a house. So it first goes back the way it came, into the column,
+        which also puts the house further off, more of it in the picture; with
+        no such way it stays where it is.
         从比房屋高的地方，水平的相机俯视屋顶，墙在画面以下：Gazebo 中从 6 米高、8 到
         10 米外看单层房屋，墙只露出 0.5 米，判断把握不大，于是不检查。这时沿起飞点上方的
         竖直通道直接下降，直到画面下沿落在房屋前方 1 米的地面上（留 2 度给倾斜），让整个
         正面从地面起都在画面里。下沿只到墙上离地 0.5 米处还不够：被画面截断的素墙曾再次被
-        判为把握不大。房屋不比飞机低时本来就是正面看。竖直通道以外 A 级不竖直下降：10 米
+        判为把握不大。竖直通道以外 A 级不竖直下降：10 米
         量程下要离开起飞点前进（3 米、6 米高）才找到房屋，从那里拍的照片只有屋面，曾被判为
         不是房屋。所以先沿来路回到竖直通道里；没有这样的路时保持高度。
         """
         ground = hm.ground_level
-        if target.top + ground >= cur[2]:
-            return [], cur
         way: List[Tuple[float, float, float]] = []
         if not self._in_column(cur):
             back = back_along(self.trail, cur, planner.segment_free)
@@ -1796,6 +1828,9 @@ class HouseTask(GutterTask):
         if label == OVERVIEW:              # for judging the house, not a gutter photo
             self.overview = (path, pose)
             return
+        if label in (OVERVIEW_LEFT, OVERVIEW_RIGHT):
+            self.overview_sides[label] = (path, pose)
+            return
         super().on_photo(label, path, pose)
 
     def _refuse(self, why: str):
@@ -1827,6 +1862,10 @@ class HouseTask(GutterTask):
         if self.overview is None or self.full_rect is None:
             return 'no photo of the house to judge it from'
         path, pose = self.overview
+        photos = [self.overview_sides[k] for k in (OVERVIEW_LEFT,) if k in self.overview_sides]
+        aim = len(photos)
+        photos.append((path, pose))
+        photos += [self.overview_sides[k] for k in (OVERVIEW_RIGHT,) if k in self.overview_sides]
         front = self._wall_line(front_of(self.full_rect, self.start))
         # Draw the ruler 1.5 m below the camera: across the front, a little below
         # the middle of the picture, numbers in view. (At 2.5 m above the ground,
@@ -1834,7 +1873,7 @@ class HouseTask(GutterTask):
         # 刻度尺画在相机下方 1.5 米：横穿房屋正面、位于画面中部偏下，数字可见。
         height = pose[2] + 0.26 - 1.5
         try:
-            c = self.classifier.classify_house(path, pose, front, height, self.out_dir)
+            c = self.classifier.classify_house(photos, aim, front, height, self.out_dir)
         except Exception as e:   # noqa: B902 - network, model, image: fly home
             return f'could not judge what kind of house this is ({e})'
         said = self.world.house_kind

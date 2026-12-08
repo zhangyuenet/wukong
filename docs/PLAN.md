@@ -719,7 +719,51 @@ decisions are the owner's):
   companion computer. Separately, 4 of the 15 flights that day ended on lost vehicle
   state, PX4's status over 2 s old, in two of them with the node stalled 0.5 to 1.7 s
   while no decision ran; 10 flights had ended so since 2026-12-01. An environment fault
-  to look into: after such a stop the status kept arriving about 2 s apart.
+  to look into: after such a stop the status kept arriving about 2 s apart (since found,
+  next item).
+- **Lost vehicle state, found** (2026-12-07): PX4 sent its status every 0.5 s of its own
+  time throughout (its log); the simulation ran at 0.24 to 0.37 of real time for seconds
+  at a stretch, so a status came every 2 s of wall time while positions still came every
+  0.1 s, and the node, judging both by wall time, took the status for lost. The front
+  colour camera rendered 1920 x 1080 at 30 frames a second for photos only; at 5 the
+  simulation keeps real time on the ground (0.82 before). The status is now judged by
+  PX4's own time as the positions tell it (`px4_link.Px4Time`). Once, the VM's disk
+  stopped 30 s (a lost NVMe interrupt, `journalctl -k`), and the node with it: left to
+  the VM's settings, the owner's to change (DEV_SETUP.md). Six flights after: no stale
+  status, the simulation at 0.79 of real time at its slowest. Of 12 more, one stopped,
+  when the whole machine stalled for 9 s and the node got no tick for 2.2 s
+  (`20261207-192639/rotated`; the cause of the stall not known). Every flight now logs how
+  PX4's messages came and how fast its time ran; the evaluation records the machine's
+  stalls (knowledge episode of 2026-12-07).
+- **A decision that never returned** (2026-12-07): in two_storey_below_lip a decision
+  between the gutter photos hung; Mission went home after 30 s. `explore.sloped` placed a
+  level start past its slope's end, the leg after it turned back and asked for one of
+  its own, and the route grew without end. A level start now lies inside its leg; the
+  node logs where a decision's thread is when Mission stops waiting (knowledge episode of
+  2026-12-07). Open, separately: in tree_front_prior the site prior, placed again 0.5 m
+  further east, brought the trees' no-fly box within the way home already planned, and
+  the mission stopped (`20261207-160712`).
+- **The overview, from further back and turned both ways** (2026-12-07): a house as
+  tall as the drone was photographed where the drone had found it, 3 m on from the
+  takeoff point, and two_storey was judged one storey 12 times in 31. The overview now
+  always comes back into the column above the takeoff point and goes down until the
+  picture's bottom meets the ground a metre in front of the house (`HouseTask._overview`),
+  and from there takes three photos, straight at the house and turned 59° left and right
+  (`overview_shots`), so that a house wider than one picture and what lies beyond its
+  ends show; the ruler is drawn on each, the red line on the straight one
+  (`classify._ClassifyHouse`). Turned aside, the photos made close_neighbours' side walls
+  seem to meet the house's corners, the 3 m gaps hidden behind them: judged a townhouse
+  in every ask; one sentence in the prompt on what the viewpoint cannot show made it
+  detached in 6 of 6, the other scenes' judgements and unit boundaries unchanged
+  (knowledge episode of 2026-12-07). In Gazebo (`20261207-180531`) every overview was
+  taken above the takeoff point, 2.5 to 3.3 m up; six of seven scenes pass,
+  two_storey_below_lip fails as before (the porch eave not found, one section seen too
+  shallow). With the sentence (`20261207-192639`, `-195928`): close_neighbours judged
+  detached in one flight and a townhouse in the other, the owner's answer then standing,
+  its photos judged detached in 30 asks after; an answer from the server's fallback
+  model is now logged (`llm.parse`). close_neighbours and rotated pass; tree_corner fails
+  on its open problems; one rotated flight stopped when the whole machine stalled for
+  9 s (DEV_SETUP.md), flown again.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

@@ -3,10 +3,13 @@
 """House-kind judgement: the ruler, its readings, and which side faces the drone."""
 
 import json
+import math
+import os
 
 from PIL import Image
 import pytest
-from wukong_mission.classify import annotate, from_answer, front_of, HouseKind, TruthClassifier
+from wukong_mission.classify import (_ClassifyHouse, annotate, from_answer, front_of,
+                                     HouseKind, TruthClassifier)
 from wukong_perception.heightmap import Rectangle
 
 
@@ -56,7 +59,8 @@ def test_offline_truth_of_an_m2_scenario_is_a_single_storey_house(tmp_path):
                                                      'gutters': []}))
     c = TruthClassifier.beside(str(tmp_path / 'map.yaml'))
     assert c is not None
-    answer = c.classify_house('', (0.0, 0.0, 6.0, 0.0, 0.0, 0.0), ((0, 0), (1, 0)), 1.0, '')
+    answer = c.classify_house([('', (0.0, 0.0, 6.0, 0.0, 0.0, 0.0))], 0, ((0, 0), (1, 0)), 1.0,
+                              '')
     assert (answer.kind, answer.storeys, answer.confidence) == ('detached', 1, 'high')
     assert TruthClassifier.beside(str(tmp_path / 'nowhere' / 'map.yaml')) is None
 
@@ -69,8 +73,35 @@ def test_a_recorded_answer_is_given_again_on_this_flight_s_ruler(tmp_path):
     photo = tmp_path / 'p.jpg'
     Image.new('RGB', (1920, 1080), (128, 128, 128)).save(photo)
     c = RecordedClassifier(str(tmp_path / 'answer.json')).classify_house(
-        str(photo), (0.0, 0.0, 6.0, 0.0, 0.0, 0.0), ((11.0, -6.0), (11.0, 6.0)), 2.5,
+        [(str(photo), (0.0, 0.0, 6.0, 0.0, 0.0, 0.0))], 0, ((11.0, -6.0), (11.0, 6.0)), 2.5,
         str(tmp_path))
     assert (tmp_path / 'house_overview_ruler.jpg').exists()      # the photo is still marked
     assert c.unit == ((11.0, -7.5), (11.0, -1.5)) and c.end_unit is False
     assert c.notes == 'as recorded' and c.source == 'model'
+
+
+def test_photos_turned_aside_get_the_ruler_and_no_line_of_sight(tmp_path):
+    """Left, straight, right: the same ruler where it falls; the red line only straight on."""
+    asked = {}
+
+    class _Asked(_ClassifyHouse):
+        def classify(self, annotated, aim=0):
+            asked['paths'], asked['aim'] = list(annotated), aim
+            return HouseKind(kind='detached', storeys=2, garage='attached', confidence='high',
+                             notes='three photos')
+    photo = tmp_path / 'p.jpg'
+    Image.new('RGB', (1920, 1080), (128, 128, 128)).save(photo)
+    front = ((11.0, -6.0), (11.0, 6.0))
+    poses = [(0.0, 0.0, 6.0, math.radians(a), 0.0, 0.0) for a in (-45.0, 0.0, 45.0)]
+    c = _Asked().classify_house([(str(photo), p) for p in poses], 1, front, 2.5, str(tmp_path))
+    assert c.kind == 'detached' and asked['aim'] == 1
+    assert [os.path.basename(p) for p in asked['paths']] == [
+        'house_overview_ruler_left.jpg', 'house_overview_ruler.jpg',
+        'house_overview_ruler_right.jpg']
+    left = Image.open(tmp_path / 'house_overview_ruler_left.jpg')
+    assert left.getpixel((960, 50))[0] < 200                     # no red line turned aside
+    assert Image.open(tmp_path / 'house_overview_ruler.jpg').getpixel((960, 50))[0] > 200
+    # One turned so far that the ruler is out of it goes as taken.
+    poses[2] = (0.0, 0.0, 6.0, math.radians(120.0), 0.0, 0.0)
+    _Asked().classify_house([(str(photo), p) for p in poses], 1, front, 2.5, str(tmp_path))
+    assert asked['paths'][2] == str(photo)

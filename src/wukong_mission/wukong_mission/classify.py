@@ -1,13 +1,16 @@
 # Copyright 2026 Yue Zhang
 # SPDX-License-Identifier: Apache-2.0
 """
-What kind of house is this? One photo, a ruler drawn on it, and a vision model.
+What kind of house is this? A few photos, a ruler drawn on them, and a vision model.
 
 Geometry finds the nearest building but cannot tell a townhouse row from one
 long detached house, nor where one unit ends. A photo can. The drone draws a
 ruler along the building's front (a tick every metre, numbered) and a line where
 it is looking, and asks which kind of house it is and, for a row, which metres
-of the ruler belong to the unit in front of it.
+of the ruler belong to the unit in front of it. One photo seldom holds a house:
+from a front yard 10 to 12 m off, a house and its garage 18 m wide take some 75
+deg, the camera 69 deg. So the drone turns on the spot and takes one to three,
+left to right, the ruler on each where it falls on the building.
 几何能找到最近的建筑，但分不清联排和一栋很长的独立屋，也看不出户界。照片可以。
 在照片上沿建筑正面画一把每米一格的刻度尺，再画出无人机正对的位置，让视觉模型判断。
 
@@ -74,11 +77,18 @@ class Classification:
 
 
 SYSTEM_PROMPT = """\
-You look at a photo a small drone took of the house it is about to inspect, \
-from in front of it and a little above. A ruler has been drawn along the front \
-of the building: yellow ticks every metre, numbered every two metres. The red \
-vertical line marks where the drone is looking: the home that line falls on is \
-the one to inspect. Answer from what is visible only.
+You look at photos a small drone took of the house it is about to inspect, \
+from one spot in front of it: when there are several, it turned on the spot \
+between them, left to right, so that together they show the whole building and \
+what lies beyond its ends. A ruler has been drawn along the front of the \
+building in each: yellow ticks every metre, numbered every two metres; the same \
+reading is the same point of the building in every photo. The red vertical \
+line, in the photo taken straight at the house, marks where the drone is \
+looking: the home that line falls on is the one to inspect. Answer from what is \
+visible only. From one spot a gap between two buildings can hide behind a \
+corner: a neighbour's side wall, running back from the street, then seems to \
+meet the house's corner. Homes in a row are joined along one front, in line \
+with each other.
 
 For a townhouse row, find where that home begins and ends along the ruler: \
 the boundaries between homes are usually where walls change colour or \
@@ -88,12 +98,14 @@ front doors. Read the boundaries off the ruler as precisely as you can.
 
 
 def annotate(photo: str, front: Tuple[Tuple[float, float], Tuple[float, float]],
-             height: float, pose: Sequence[float], out: str) -> Optional[str]:
+             height: float, pose: Sequence[float], out: str, aim: bool = True
+             ) -> Optional[str]:
     """
-    Draw the ruler along the building front and the line of sight; return out.
+    Draw the ruler along the building front and, if aim, the line of sight; return out.
 
     front: the front's two ends (north, east); the ruler reads 0 at front[0].
-    height: where to draw it (m, the vehicle's altitude frame).
+    height: where to draw it (m, the vehicle's altitude frame). None if fewer
+    than two of the ruler's ticks fall in the photo.
     返回带刻度尺的照片路径；刻度尺在 front[0] 处读数为 0。
     """
     from PIL import Image, ImageDraw
@@ -121,22 +133,36 @@ def annotate(photo: str, front: Tuple[Tuple[float, float], Tuple[float, float]],
         if big:
             draw.rectangle([u - 16, v + 26, u + 16, v + 56], fill=(0, 0, 0))
             draw.text((u - 10, v + 30), str(m), fill=(255, 220, 0))
-    draw.line([(w / 2, 0), (w / 2, h)], fill=(255, 0, 0), width=3)
+    if aim:
+        draw.line([(w / 2, 0), (w / 2, h)], fill=(255, 0, 0), width=3)
     img.save(out, quality=92)
     return out
+
+
+Photo = Tuple[str, Sequence[float]]       # (path, pose)
 
 
 class _ClassifyHouse:
     """Shared by the real classifier: annotate, ask, convert."""
 
-    def classify_house(self, photo: str, pose: Sequence[float], front: Tuple[Point, Point],
+    def classify_house(self, photos: Sequence[Photo], aim: int, front: Tuple[Point, Point],
                        height: float, out_dir: str) -> 'Classification':
+        """
+        Judge the house from photos, left to right; photos[aim] looks at the home.
+
+        The one looking at the home must show the ruler; one turned aside that
+        shows too little of it goes as it was taken.
+        """
         import os
-        out = os.path.join(out_dir, 'house_overview_ruler.jpg')
-        annotated = annotate(photo, front, height, pose, out)
-        if annotated is None:
-            raise ValueError('the building front is not in the photo')
-        return from_answer(self.classify(annotated), front)
+        marked = []
+        for k, (path, pose) in enumerate(photos):
+            side = '' if k == aim else ('_left' if k < aim else '_right')
+            out = os.path.join(out_dir, f'house_overview_ruler{side}.jpg')
+            done = annotate(path, front, height, pose, out, aim=k == aim)
+            if done is None and k == aim:
+                raise ValueError('the building front is not in the photo')
+            marked.append(done or path)
+        return from_answer(self.classify(marked, aim), front)
 
 
 class ClaudeClassifier(_ClassifyHouse):
@@ -146,11 +172,17 @@ class ClaudeClassifier(_ClassifyHouse):
         self.model, self.effort = model, effort
         self.client = client if client is not None else llm.make_client()
 
-    def classify(self, annotated: str) -> HouseKind:
+    def classify(self, annotated: Sequence[str], aim: int = 0) -> HouseKind:
         from .judge import _jpeg_b64
-        content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg',
-                                                'data': _jpeg_b64(annotated)}},
-                   {'type': 'text', 'text': 'What kind of house is the drone looking at?'}]
+        content: list = []
+        for k, path in enumerate(annotated):
+            how = ('straight at the house' if k == aim
+                   else 'turned left' if k < aim else 'turned right')
+            content += [{'type': 'text', 'text': f'Photo {k + 1} of {len(annotated)}: {how}.'},
+                        {'type': 'image', 'source': {'type': 'base64',
+                                                     'media_type': 'image/jpeg',
+                                                     'data': _jpeg_b64(path)}}]
+        content.append({'type': 'text', 'text': 'What kind of house is the drone looking at?'})
         return llm.parse(self.client, self.model, SYSTEM_PROMPT, content, HouseKind,
                          effort=self.effort, max_tokens=4000)
 
@@ -169,7 +201,7 @@ class RecordedClassifier(_ClassifyHouse):
         with open(path) as f:
             self.answer = HouseKind.model_validate_json(f.read())
 
-    def classify(self, annotated: str) -> HouseKind:
+    def classify(self, annotated: Sequence[str], aim: int = 0) -> HouseKind:
         return self.answer
 
 
@@ -230,7 +262,7 @@ class TruthClassifier:
             truth = json.load(f)
         return cls(truth) if 'buildings' in truth or 'house' in truth else None
 
-    def classify_house(self, photo: str, pose: Sequence[float], front: Tuple[Point, Point],
+    def classify_house(self, photos: Sequence[Photo], aim: int, front: Tuple[Point, Point],
                        height: float, out_dir: str) -> 'Classification':
         for b in self.truth.get('buildings', []):
             if not b['target']:

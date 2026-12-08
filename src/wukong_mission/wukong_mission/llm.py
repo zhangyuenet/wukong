@@ -9,6 +9,7 @@ API 密钥来自环境变量 ANTHROPIC_API_KEY，或仓库根目录的 .env（�
 """
 
 import os
+import sys
 from typing import Any, List, Optional, Type, TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
@@ -95,4 +96,10 @@ def parse(client: 'anthropic.Anthropic', model: str, system: str, content: List[
     parsed = getattr(response, 'parsed_output', None)
     if parsed is None:
         raise LlmError(f'model gave no structured answer (stop_reason {response.stop_reason})')
+    served = getattr(response, 'model', None)
+    if isinstance(served, str) and served != model:
+        # Another model's judgement may differ: in close_neighbours one flight's
+        # house photos were judged otherwise than in 50 asks after (2026-12-07).
+        print(f'[llm] answered by {served}, not {model} (server-side fallback)',
+              file=sys.stderr, flush=True)
     return parsed

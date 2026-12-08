@@ -9,7 +9,7 @@ rest of Wukong talks in terms of VehicleState / Setpoint / Command.
 """
 
 import math
-from typing import Union
+from typing import Optional, Union
 
 from px4_msgs.msg import (GimbalDeviceAttitudeStatus, OffboardControlMode, TimesyncStatus,
                           TrajectorySetpoint, VehicleAttitude, VehicleCommand,
@@ -28,11 +28,103 @@ PX4_QOS = QoSProfile(
     depth=1,
 )
 
-# PX4 sends position at ~100 Hz and status at >= 1 Hz; older than this means lost.
+# PX4 sends the position at 50 Hz and the status at 2 Hz or more. A position older
+# than this (companion time) means lost; so does a status older than this in PX4's
+# own time, told by the positions (Px4Time): a slowed simulation slows PX4's time
+# too. In Gazebo on 2026-12-07 the simulation ran at a quarter of real time for
+# seconds at a time, a status then came every 2 s, and 4 flights of 15 landed for a
+# state that was never lost.
 POSITION_STALE_S = 0.5
 STATUS_STALE_S = 2.0
+# The longest step between two positions that counts in full towards PX4's time.
+POSITION_STEP_MAX_S = 0.1
 # The gimbal reports its attitude at ~5 Hz (PX4's gz_bridge, MNT_MODE_OUT 2).
 GIMBAL_STALE_S = 1.0
+
+
+class Px4Time:
+    """
+    PX4's own time as the positions tell it: the sum of the steps between their stamps.
+
+    Not the stamps themselves: the DDS client turns PX4's stamps into the
+    companion's time with an offset it measures about once a second (of PX4's
+    time), and in a slowed simulation each new measure jumps by seconds. Each step
+    counts at most POSITION_STEP_MAX_S, so a jump, or a lost position, adds at most
+    that.
+    """
+
+    def __init__(self) -> None:
+        self.now = 0.0                     # s of PX4's time since the first position
+        self._last: Optional[int] = None   # stamp of the last position, us
+
+    def add(self, stamp_us: int) -> None:
+        """Take the next position's stamp."""
+        if self._last is not None:
+            self.now += min(max((stamp_us - self._last) * 1e-6, 0.0), POSITION_STEP_MAX_S)
+        self._last = stamp_us
+
+
+class Pace:
+    """How fast PX4's time ran against the companion's: overall, and over its slowest 2 s."""
+
+    WINDOW_S = 2.0
+
+    def __init__(self) -> None:
+        self._first: tuple = ()            # (companion s, PX4 s)
+        self._start: tuple = ()            # the window's start
+        self._last: tuple = ()
+        self.slowest = (float('inf'), 0.0)  # (PX4 s per s, end of the window)
+
+    def add(self, now: float, px4_now: float) -> None:
+        """Note PX4's time px4_now (s) at the companion's time now (s)."""
+        if not self._first:
+            self._first = self._start = (now, px4_now)
+        elif now - self._start[0] >= self.WINDOW_S:
+            rate = (px4_now - self._start[1]) / (now - self._start[0])
+            if rate < self.slowest[0]:
+                self.slowest = (rate, now)
+            self._start = (now, px4_now)
+        self._last = (now, px4_now)
+
+    def describe(self) -> str:
+        """Summarise for the log."""
+        if not self._last or self._last[0] - self._first[0] < self.WINDOW_S:
+            return 'too short to tell'
+        overall = (self._last[1] - self._first[1]) / (self._last[0] - self._first[0])
+        return (f'{overall:.2f} of real time, {self.slowest[0]:.2f} over the slowest '
+                f'{self.WINDOW_S:g} s, ending at {self.slowest[1]:.2f}')
+
+
+class Arrivals:
+    """
+    When messages of one topic arrived: how many, and the longest wait between two.
+
+    With the wait, PX4's time over it (Px4Time): as long as the wait and longer
+    than PX4's interval for the topic, and messages sent in between never arrived;
+    much shorter, and PX4's time itself went slowly (the simulation slowed).
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._last: tuple = ()             # (arrival s, PX4's time s)
+        self.longest = 0.0                 # s between two arrivals
+        self.longest_px4 = 0.0             # s of PX4's time over it
+        self.longest_at = 0.0              # arrival of the second, s
+
+    def add(self, now: float, px4_now: float) -> None:
+        """Note a message arriving at now (s), at px4_now of PX4's time (s)."""
+        if self._last and now - self._last[0] > self.longest:
+            self.longest, self.longest_at = now - self._last[0], now
+            self.longest_px4 = px4_now - self._last[1]
+        self._last = (now, px4_now)
+        self.count += 1
+
+    def describe(self) -> str:
+        """Summarise for the log."""
+        if self.count < 2:
+            return f'{self.count} message(s)'
+        return (f'{self.count} messages, the longest wait {self.longest:.2f} s, ending at '
+                f'{self.longest_at:.2f}, {self.longest_px4:.2f} s of PX4 time')
 
 
 def px4_topic(direction: str, name: str, msg_type: type) -> str:
@@ -67,6 +159,12 @@ class Px4Link:
         # side. PX4 报告过云台就说明有云台；不看最近的报告是否新鲜：后台线程的大量感知
         # 计算曾让报告延迟超过一秒，拍照被规划成了从侧面拍。
         self.gimbal_seen = False
+        # PX4's time, by which the status's age is judged, and how the status and the
+        # position arrived, to tell why the state went stale.
+        self.px4_time = Px4Time()
+        self._status_px4 = 0.0             # PX4's time when the last status came
+        self.arrivals = {'status': Arrivals(), 'position': Arrivals()}
+        self.pace = Pace()
         # Recent poses by time, for depth frames taken in flight. 最近的位姿，按时间，
         # 用于飞行中的深度帧。
         self.history = PoseHistory()
@@ -116,9 +214,14 @@ class Px4Link:
 
     def _on_status(self, msg: VehicleStatus) -> None:
         self._status, self._status_t = msg, self._now()
+        self._status_px4 = self.px4_time.now
+        self.arrivals['status'].add(self._status_t, self._status_px4)
 
     def _on_position(self, msg: VehicleLocalPosition) -> None:
         self._position, self._position_t = msg, self._now()
+        self.px4_time.add(msg.timestamp)
+        self.arrivals['position'].add(self._position_t, self.px4_time.now)
+        self.pace.add(self._position_t, self.px4_time.now)
         if self.frame.update(msg.xy_reset_counter, msg.delta_xy, msg.z_reset_counter,
                              msg.delta_z):
             dx, dy, dz = self.frame.shift
@@ -171,14 +274,21 @@ class Px4Link:
             return 'never' if msg is None else f'{t - stamp:.2f} s'
         pos = self._position
         valid = '' if pos is None else f', xy_valid={pos.xy_valid} z_valid={pos.z_valid}'
-        return (f'status {age(self._status, self._status_t)}, '
-                f'position {age(pos, self._position_t)} old{valid}')
+        status = age(self._status, self._status_t)
+        if self._status is not None:
+            status += f' ({self.px4_time.now - self._status_px4:.2f} s of PX4 time)'
+        return f'status {status}, position {age(pos, self._position_t)} old{valid}'
+
+    def describe_arrivals(self) -> str:
+        """How the status and the position arrived over the flight, for the log."""
+        return ('; '.join(f'{k}: {a.describe()}' for k, a in self.arrivals.items())
+                + f"; PX4's time ran at {self.pace.describe()}")
 
     def state(self) -> VehicleState:
         t = self._now()
         st, pos = self._status, self._position
         connected = (st is not None and pos is not None
-                     and t - self._status_t < STATUS_STALE_S
+                     and self.px4_time.now - self._status_px4 < STATUS_STALE_S
                      and t - self._position_t < POSITION_STALE_S)
         if not connected:
             return VehicleState(t=t, connected=False, position_valid=False)

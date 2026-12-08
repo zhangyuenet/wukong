@@ -92,6 +92,9 @@ def depth_front() -> ET.Element:
     model = sdf.find('model')
     model.set('name', 'wukong_depth_front')
     _rename_link(model, 'camera_link', 'depth_link')
+    # Its colour camera takes photos only: at PX4's 30 frames a second of 1920 x 1080
+    # the simulation ran at 0.82 of real time on the ground, 1.00 at 5 (2026-12-07).
+    _set(_sensor(model, 'IMX214'), 'update_rate', str(PHOTO_RATE))
     return sdf
 
 
