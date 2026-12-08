@@ -8,6 +8,7 @@ import json
 from types import SimpleNamespace
 
 from PIL import Image
+import pytest
 
 from wukong_mission.judge import ClaudeJudge, PhotoVerdict, Verdict
 from wukong_mission.planner import Plan
@@ -144,33 +145,30 @@ def test_report_lists_segments_without_photo(tmp_path):
     assert 'did not complete (skill 9 timed out)' in text
 
 
-def test_report_names_a_gutter_past_its_eave_as_measured_and_what_was_not_inspected(tmp_path):
-    # Gazebo, tree_front_prior (2026-12-07): the garage's gutter ran on 2.4 m past its
-    # eave as measured, and the report said nothing of it; a segment with no viewpoint
-    # was listed as "Could not tell" and as "1 of 1".
+def test_report_lists_a_segment_set_aside_as_not_inspected_and_of_its_eave(tmp_path):
+    # Gazebo, tree_front_prior (2026-12-07): a segment with no viewpoint was listed
+    # as "Could not tell" and as "1 of 1".
     from wukong_mission.inspection import Skipped
     from wukong_mission.report import skipped_extra
-    part = Skipped('lower south gutter past its west end', 'lower south gutter', 0,
-                   (11.785, 9.074), (11.785, 6.674), 'not measured: ...',
-                   part='past its west end')
     seg = Skipped('lower south gutter segment 1 of 2', 'lower south gutter', 1,
-                  (11.785, 9.074), (11.785, 10.374), 'no safe viewpoint that can see it', 2)
-    v = [Verdict(s.label, '', 'skipped', 'low', f'not inspected: {s.reason}',
-                 extra=skipped_extra(s)) for s in (part, seg)]
+                  (11.785, 6.674), (11.785, 9.074), 'no safe viewpoint that can see it', 2,
+                  2.9)
+    v = [Verdict(seg.label, '', 'skipped', 'low', f'not inspected: {seg.reason}',
+                 extra=skipped_extra(seg))]
+    # Which gutter, where the garage's and the house's share a line seen from above
+    # (Gazebo, tree_front_prior, 2026-12-08): its height, as a photo's.
+    assert v[0].extra['height'] == 2.9
+    assert skipped_extra(seg, ground=0.1)['height'] == pytest.approx(2.8)
     v.append(Verdict('lower south gutter segment 2 of 2', 'x.jpg', 'yes', 'medium', 'Leaves.',
                      extra={'gutter': 'lower south gutter', 'segment': 2, 'segments': 2}))
-    assert summary_line(v) == (
-        'Needs cleaning: lower south gutter segment 2. '
-        'Not inspected: lower south gutter segment 1. '
-        'Not measured, so not inspected: lower south gutter past its west end (2.4 m).')
+    assert summary_line(v) == ('Needs cleaning: lower south gutter segment 2. '
+                               'Not inspected: lower south gutter segment 1.')
     md = write_report(str(tmp_path), 'check gutters', Plan('check', []), True, '', v)
     text = open(md, encoding='utf-8').read()
-    assert '| lower south gutter | past its west end (2.4 m) | not inspected |' in text
     assert '| lower south gutter | 1 of 2 | not inspected |' in text
-    # Nothing else inspected: said so, the part too.
-    assert summary_line(v[:2]) == (
-        'No segment could be judged. Not inspected: lower south gutter segment 1. '
-        'Not measured, so not inspected: lower south gutter past its west end (2.4 m).')
+    # Nothing else inspected: said so.
+    assert summary_line(v[:1]) == (
+        'No segment could be judged. Not inspected: lower south gutter segment 1.')
 
 
 def test_a_crop_from_above_holds_both_ends_of_a_gutter_seen_askew():

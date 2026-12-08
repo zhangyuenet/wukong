@@ -342,9 +342,9 @@ def planned_report(task: HouseTask) -> dict:
     # Segments set aside, with the reason, as run_task reports them.
     # 放弃的段及原因，和 run_task 的报告一样。
     for sk in getattr(task, 'skipped', []):
-        if sk.segment or sk.part:
+        if sk.segment:
             photos.append({'needs_attention': 'skipped', 'findings': f'not inspected: {sk.reason}',
-                           'extra': skipped_extra(sk)})
+                           'extra': skipped_extra(sk, task_ground(task))})
     return {'flight_ok': True, 'photos': photos}
 
 

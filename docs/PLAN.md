@@ -801,8 +801,31 @@ decisions are the owner's):
   problem above). There just inside the edge only the ground under the overhang was
   seen; the edge itself was, on the line, so the line's own cell now counts too, and
   replayed the report names that part as well (3.0 m). Photographing such a part, rather
-  than reporting it, is open (knowledge episode of 2026-12-08). Next: the site prior
-  from the town's open lidar (step 6).
+  than reporting it, is open (knowledge episode of 2026-12-08).
+- **Photographing a gutter past its eave as measured** (2026-12-08): the part named
+  above was in no segment, so it never got a viewpoint, however clear the view. Each
+  eave is now carried on past its measured ends by that run, when it is 1 m or more,
+  before the photos are planned (`inspection.lengthened`; not in a townhouse row). The
+  plan photographs the stretch like the rest or sets it aside segment by segment. A run
+  stops at another eave at about the same height: where that eave's line crosses it (a
+  corner; in tree_front the walk went 0.3 m past it, on an edge spread by scans not
+  quite lined up), or at that eave's near end along the same line. The report's
+  separate parts are gone. A segment set aside now gives its eave's height, as a photo
+  does: carried on to the house's wall, the garage's gutter lies, seen from above, along
+  the house's, and the evaluation took a set-aside segment's 0.3 m past the corner for
+  the house's gutter (`20261208-153131`, tree_front_prior). Replayed, tree_front's
+  `20261208-112333` flight plans the house's south gutter up to its corner, the last of
+  5 segments photographed from the side. Fourteen other Gazebo flights
+  replay with no decision different. Offline every flight is as before but
+  tree_front_prior's, whose garage gutter is carried on 2.6 m, and it passes; tree_corner
+  fails as before. In Gazebo (`20261208-153131`, `-161138`, `-164020`) tree_front
+  passes all three times, 26 of 26, the last with the garage's gutter carried on 2.6 m
+  and set aside. tree_front_prior once scores 25 of 25, rescored with the height. Once
+  it misses 1.05 m of the garage's north gutter, whose eave was measured 14.6 degrees
+  askew (2 of 22 flights since 2026-12-05; open). Once it stops during the survey, before any
+  eave was measured, on a leg 4.5 m from a bare crown. The house's front eave was not
+  measured short in these flights (knowledge episode of 2026-12-08). Next: the site
+  prior from the town's open lidar (step 6).
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
