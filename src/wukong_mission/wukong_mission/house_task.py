@@ -43,7 +43,7 @@ from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, in_colu
 from wukong_perception.geometry import compass, DEPTH_RANGE, Eave, merge
 from wukong_perception.heightmap import (bare_crowns, building_rectangle, buildings, crowns,
                                          eave_lines, edge_cells, FreeSpace, ground_height,
-                                         HeightMap, Rectangle)
+                                         HeightMap, Rectangle, unseen_edges, unseen_stretches)
 from wukong_perception.register import align_scans, Alignment
 from wukong_perception.voxels import Column, FREE, VoxelConfig, VoxelMap
 
@@ -209,6 +209,12 @@ class SurveyConfig:
     # 横跨屋檐，73 度，6 米以下左右各约 4.6 米。close_neighbours 中，从一个角上只看到
     # 零碎几块的邻居屋面被当成了光秃树冠，它的余量伸到了屋檐上方。
     roof_inward: float = 3.0            # m
+    # Class A+D, after the low ring: above the roof again where nothing past its
+    # outline was seen for at least unseen_edge along it (a porch's edge, low and in
+    # front, behind a crown from the low ring), as a roof station. A+D 级，低圈之后：
+    # 屋面轮廓外侧什么都没看到、且沿轮廓至少 unseen_edge 长的地方（门廊的边缘，低而
+    # 靠前，低圈看过去被树冠挡住），像屋顶站点那样再到屋面上方看一次。
+    unseen_edge: float = 1.0            # m
     # Photograph this far past a party wall read from the overview photo, so
     # that the boundary between the homes shows in the picture (in Gazebo the
     # reading was up to 1.1 m off; 1.0 m missed one). The part past it is judged
@@ -2564,13 +2570,15 @@ class HouseTask(GutterTask):
         nearest station counter-clockwise, at least min_step_deg on. The high
         ring comes first; after a full turn the low ring starts, and after that
         the inspection is planned. Class A+D flies the roof ring between them,
-        where the high ring could not stand (_roof_stations).
+        where the high ring could not stand (_roof_stations), and after the low
+        ring goes above the roof where nothing past its edge was seen yet
+        (_edge_stations).
         """
         s, lim = self.survey, self.world.limits
         if self.stations + len(self._roof_looks) >= s.max_stations:
             return self._after_survey(pose)
         ground = hm.ground_level
-        roof = self.ring == 'roof'
+        roof = self.ring in ('roof', 'edge')
         if self.ring == 'low':
             offset, alt = s.low_offset, ground + s.low_altitude
         elif roof:
@@ -2594,8 +2602,13 @@ class HouseTask(GutterTask):
         candidates = []
         keep_off = self.world.limits.margin + 1.0
         wide = None                         # the planner for stations moved (_wider)
-        stations = self._roof_stations() if roof else ring_stations(
-            self.rect, offset, s.spacing, self._ring_end_offsets(offset))
+        if self.ring == 'edge':
+            stations = self._edge_stations()
+        elif roof:
+            stations = self._roof_stations()
+        else:
+            stations = ring_stations(self.rect, offset, s.spacing,
+                                     self._ring_end_offsets(offset))
         for (n, e), face in stations:
             if roof:
                 # Above the roof: blocked only by the part not seen yet, it is
@@ -2611,7 +2624,7 @@ class HouseTask(GutterTask):
                 # than min_step_deg round the anchor, set from what discovery saw.
                 # 去过的地方不再去：屋顶站点之间绕锚点的角度可能小于 min_step_deg，锚点是
                 # 发现阶段根据当时看到的部分定的。
-                if any(ring == 'roof' and math.dist((n, e), g[:2]) < s.roof_spacing / 2
+                if any(ring in ('roof', 'edge') and math.dist((n, e), g[:2]) < s.roof_spacing / 2
                        for ring, _, g in self._faces.values()):
                     continue
                 d = (self._angle((n, e)) - a0) % (2 * math.pi)
@@ -2669,6 +2682,12 @@ class HouseTask(GutterTask):
             self.ring, self.progress = 'low', 0.0
             self.log(f'[house] roof ring done after {self.stations} stations; going lower')
             return self._next_station(pose, hm)
+        if (self.ring == 'low' and self.has_down_camera() and not self.is_row
+                and self._edge_stations()):
+            self.ring, self.progress = 'edge', 0.0
+            self.log(f'[house] low ring done after {self.stations} stations; above the roof '
+                     'next, where nothing past its edge was seen')
+            return self._next_station(pose, hm)
         self.log(f'[house] survey done: {self.stations} stations'
                  + (f', {len(self._roof_looks)} roof look(s)' if self._roof_looks else ''))
         return self._after_survey(pose)
@@ -2710,6 +2729,34 @@ class HouseTask(GutterTask):
             if any(math.dist(edge, f) <= s.roof_cover for f in faced):
                 continue
             out.append(((n, e), r.to_ne(u + ou * 10.0, v + ov * 10.0)))
+        return out
+
+    def _edge_stations(self) -> List[Tuple[Tuple[float, float], Tuple[float, float]]]:
+        """
+        Return stations above the roof where nothing past its edge was seen: (position, face).
+
+        From the survey's scans (as the eaves are measured), the stretches of the
+        building's outline at least unseen_edge long past which no point and no
+        ray was seen (heightmap.unseen_edges); one every roof_spacing at most,
+        roof_inset inside the edge and facing straight out, as the roof ring's.
+        On driveway in Gazebo (2026-12-09) the low ring station before the porch
+        fell in a crown's margin, and the porch's gutter was missed: on main a
+        roof ring station had stood over it only because high ring stations
+        were skipped. 屋面边缘外侧什么都没看到的地方，在屋面上方的站点：（位置，朝向点）。
+        按测绘扫描（与测量屋檐相同），建筑轮廓上外侧没有点、也没有射线经过、长度至少
+        unseen_edge 的几段；每 roof_spacing 至多一站，像屋顶圈那样在边缘内侧 roof_inset
+        处，朝正外方。
+        """
+        s = self.survey
+        hm = self._heightmap(survey_only=True)
+        target = self._target(hm) if hm is not None else None
+        if target is None:
+            return []
+        cells = unseen_edges(hm, target.cells, clear_below=self._update_voxels().open_down_from)
+        out = []
+        for (n, e), (dn, de) in unseen_stretches(hm, cells, s.unseen_edge, s.roof_spacing):
+            out.append(((round(n - dn * s.roof_inset, 2), round(e - de * s.roof_inset, 2)),
+                        (round(n + dn * 10.0, 2), round(e + de * 10.0, 2))))
         return out
 
     @staticmethod

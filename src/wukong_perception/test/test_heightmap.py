@@ -11,7 +11,8 @@ from test_geometry import synthetic_house  # noqa: I100 - sibling test module
 from wukong_perception.geometry import Eave
 from wukong_perception.heightmap import (_extend, _join_hidden, _merge_collinear,
                                          building_rectangle, buildings, eave_lines, edge_cells,
-                                         ground_height, HeightMap, roof_cells, runs_on)
+                                         ground_height, HeightMap, roof_cells, runs_on,
+                                         unseen_edges, unseen_stretches)
 
 
 def _eaves(points, takeoff=(0.0, 0.0)):
@@ -637,3 +638,60 @@ def test_an_eave_whose_edge_is_seen_past_its_end_but_not_the_roof_behind_runs_on
     # Ground on the line too: the roof ends there.
     hm.top[(north > 11.6) & (north < 12.0) & (east > 4.1) & (east < 5.5)] = 0.0
     assert runs_on(hm, e, at_end=True) < 0.5
+
+
+def test_the_outline_past_which_nothing_was_seen_is_found_and_cut_into_stretches():
+    # Gazebo, driveway (2026-12-09): the porch's east half was never seen, nor anything
+    # past the half that was; its gutter was missed.
+    res = 0.2
+    north, east = np.arange(0.0, 20.0, res) + res / 2, np.arange(-10.0, 10.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    top = np.zeros_like(nn)                                            # the ground, seen
+    roof = (nn > 6.0) & (nn < 14.0) & (np.abs(ee) < 6.0)
+    top[roof] = 5.0
+    top[(nn > 4.0) & (nn < 6.0) & (ee > -3.0) & (ee < 0.0)] = np.nan   # 3 m past it not seen
+    top[(nn > 9.0) & (nn < 11.0) & (np.abs(ee) < 2.0)] = np.nan       # a hole in the roof
+    hm = HeightMap((0.0, -10.0), res, top, ground_level=0.0)
+    mask = roof & np.isfinite(top)
+    cells = unseen_edges(hm, mask)
+    # The roof's south row over the 3 m, facing south; not round the hole.
+    assert {c for c, _ in cells} == {(30, j) for j in range(35, 50)}
+    assert all(o == pytest.approx((-1.0, 0.0)) for _, o in cells)
+    [(mid, out)] = unseen_stretches(hm, cells)
+    assert mid == pytest.approx((6.1, -1.5), abs=0.01) and out == pytest.approx((-1.0, 0.0))
+    # Seen free from the roof's height down there (rays under the eave): known.
+    assert not unseen_edges(hm, mask, clear_below=lambda n, e, h: 0.0)
+    # Shorter than min_length: left; longer than spacing: cut.
+    assert not unseen_stretches(hm, cells, min_length=3.2)
+    assert len(unseen_stretches(hm, cells, spacing=1.0)) == 3
+
+
+def test_a_stretch_faces_one_way_round_corners_and_along_a_diagonal():
+    # Codex's review (2026-12-09): nothing seen past any side of a 20 x 10 m roof was one
+    # stretch, its opposite sides cancelling; now a stretch per side, every piece on its
+    # edge and facing straight out.
+    res = 0.2
+    north, east = np.arange(0.0, 20.0, res) + res / 2, np.arange(-15.0, 15.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    top = np.full_like(nn, np.nan)
+    top[(nn > 5.0) & (nn < 15.0) & (np.abs(ee) < 10.0)] = 5.0
+    hm = HeightMap((0.0, -15.0), res, top, ground_level=0.0)
+    found = unseen_stretches(hm, unseen_edges(hm, np.isfinite(top)))
+    assert sorted((round(dn), round(de)) for _, (dn, de) in found) == sorted(
+        [(-1, 0)] * 4 + [(1, 0)] * 4 + [(0, -1)] * 2 + [(0, 1)] * 2)
+    for (n, e), (dn, de) in found:
+        assert abs(dn) + abs(de) == pytest.approx(1.0)
+        edge = {(-1, 0): (n, 5.1), (1, 0): (n, 14.9), (0, -1): (e, -9.9), (0, 1): (e, 9.9)}
+        at, where = edge[(round(dn), round(de))]
+        assert at == pytest.approx(where, abs=0.01)
+    # A diagonal edge, a staircase of cells facing two ways: one stretch facing out.
+    top = np.zeros_like(nn)
+    roof = (nn > 5.0) & (nn < 15.0) & (ee > -10.0) & (ee < 5.0) & (nn + ee < 15.0)
+    top[roof] = 5.0
+    top[~roof & (nn + ee < 17.0) & (nn + ee >= 15.0)] = np.nan          # not seen past it
+    hm = HeightMap((0.0, -15.0), res, top, ground_level=0.0)
+    found = unseen_stretches(hm, unseen_edges(hm, roof))
+    diagonal = [((n, e), o) for (n, e), o in found
+                if o[0] * math.sqrt(0.5) + o[1] * math.sqrt(0.5) > math.cos(math.radians(20))]
+    assert len(diagonal) == 2                                   # 7 m: two pieces
+    assert all(abs(n + e - 15.0) < 0.4 for (n, e), _ in diagonal)
