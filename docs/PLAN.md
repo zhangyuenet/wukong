@@ -927,7 +927,8 @@ decisions are the owner's):
   roof ring's. Offline 13 public scenes fly exactly as before; tree_front and
   tree_front_prior add one to two stations and pass, their low gutters measured longer
   (the porch 3.8 m of 4, the garage's south gutter 5.0 m instead of 2.6); the owner's
-  scene adds four and measures what it did. In Gazebo (`log/eval_m2/20261209-150158`,
+  scene adds five, its north-west eave measured 7.0 m instead of 4.3, one more segment
+  without a safe viewpoint. In Gazebo (`log/eval_m2/20261209-150158`,
   `-153449`) driveway passes twice, 27 of 27 and 26 of 26 right, one station above the
   porch each time (its gutter 3.8 and 3.6 m), and tree_front_prior passes, 26 of 26, with
   two. In one driveway run the east eave came out in two pieces again, the second bent

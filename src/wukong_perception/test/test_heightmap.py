@@ -664,3 +664,34 @@ def test_the_outline_past_which_nothing_was_seen_is_found_and_cut_into_stretches
     # Shorter than min_length: left; longer than spacing: cut.
     assert not unseen_stretches(hm, cells, min_length=3.2)
     assert len(unseen_stretches(hm, cells, spacing=1.0)) == 3
+
+
+def test_a_stretch_faces_one_way_round_corners_and_along_a_diagonal():
+    # Codex's review (2026-12-09): nothing seen past any side of a 20 x 10 m roof was one
+    # stretch, its opposite sides cancelling; now a stretch per side, every piece on its
+    # edge and facing straight out.
+    res = 0.2
+    north, east = np.arange(0.0, 20.0, res) + res / 2, np.arange(-15.0, 15.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    top = np.full_like(nn, np.nan)
+    top[(nn > 5.0) & (nn < 15.0) & (np.abs(ee) < 10.0)] = 5.0
+    hm = HeightMap((0.0, -15.0), res, top, ground_level=0.0)
+    found = unseen_stretches(hm, unseen_edges(hm, np.isfinite(top)))
+    assert sorted((round(dn), round(de)) for _, (dn, de) in found) == sorted(
+        [(-1, 0)] * 4 + [(1, 0)] * 4 + [(0, -1)] * 2 + [(0, 1)] * 2)
+    for (n, e), (dn, de) in found:
+        assert abs(dn) + abs(de) == pytest.approx(1.0)
+        edge = {(-1, 0): (n, 5.1), (1, 0): (n, 14.9), (0, -1): (e, -9.9), (0, 1): (e, 9.9)}
+        at, where = edge[(round(dn), round(de))]
+        assert at == pytest.approx(where, abs=0.01)
+    # A diagonal edge, a staircase of cells facing two ways: one stretch facing out.
+    top = np.zeros_like(nn)
+    roof = (nn > 5.0) & (nn < 15.0) & (ee > -10.0) & (ee < 5.0) & (nn + ee < 15.0)
+    top[roof] = 5.0
+    top[~roof & (nn + ee < 17.0) & (nn + ee >= 15.0)] = np.nan          # not seen past it
+    hm = HeightMap((0.0, -15.0), res, top, ground_level=0.0)
+    found = unseen_stretches(hm, unseen_edges(hm, roof))
+    diagonal = [((n, e), o) for (n, e), o in found
+                if o[0] * math.sqrt(0.5) + o[1] * math.sqrt(0.5) > math.cos(math.radians(20))]
+    assert len(diagonal) == 2                                   # 7 m: two pieces
+    assert all(abs(n + e - 15.0) < 0.4 for (n, e), _ in diagonal)

@@ -50,8 +50,12 @@ The survey planned its stations from the outline it faced, not from what it saw.
   building's outline was seen: `heightmap.unseen_edges` takes the roof cells on the
   outline (the building's cells with their holes filled) past which, within 1.2 m,
   edge_cells found no drop, no roof going on, and nothing lower; no point and no ray.
-- `unseen_stretches` joins touching cells into stretches. One shorter than 1 m
-  (`SurveyConfig.unseen_edge`) is left; one longer than 6 m is cut.
+- `unseen_stretches` joins touching cells facing the same way into stretches: each
+  cell's outward direction is averaged over 1 m first (a diagonal edge is a staircase of
+  cells facing two ways), and round a corner the sides come apart. One shorter than 1 m
+  (`SurveyConfig.unseen_edge`) is left; one longer than 6 m is cut. (Codex's review:
+  joined round the corners, a roof with nothing seen past any side was one stretch whose
+  opposite sides cancelled, two stations at its ends and none along its long sides.)
 - `HouseTask._edge_stations` puts a station over each stretch, 0.5 m inside the edge
   and facing out, as a roof ring station, and flies them in turn, round the house, as
   a ring. They are recomputed from the survey's scans after each one. Not again within
@@ -60,17 +64,21 @@ The survey planned its stations from the outline it faced, not from what it saw.
 ## Evidence
 
 - Replayed to the end of the low ring, the first Gazebo run gets one station, over the
-  porch (4.99 N, -8.38 E), and no other.
+  porch (4.99 N, -8.38 E), and no other, before and after the stretches were split by
+  the way they face.
 - Unit tests: the outline past which nothing was seen is found, facing out, and not
   round a hole in the roof; seen free from the roof's height down there, nothing is
-  found. Stretches are left when short and cut when long. With the ground seen all round
+  found. Stretches are left when short and cut when long; a roof with nothing seen past
+  any side gets a stretch per side, each piece on its edge facing out, and a diagonal
+  edge one stretch. With the ground seen all round
   but past 3 m of a roof's front edge, the task puts one station there, facing out, and
   none once that ground is seen.
 - Offline, the 15 public scenes: 13 fly exactly as before (driveway's low ring saw the
   porch offline; tree_corner's stations above the edge were not reachable). tree_front
   adds one station and tree_front_prior two; both pass, the porch measured 3.8 m of 4
   instead of 3.6, and the garage's south gutter 5.0 m instead of 2.6. The owner's
-  scene adds four stations and measures what it did: its long sides are another problem.
+  scene adds five stations; its north-west eave is measured 7.0 m instead of 4.3, and
+  one more segment has no safe viewpoint: its long sides are another problem.
 - Gazebo (`log/eval_m2/20261209-150158`, `-153449`): driveway passes twice, 27 of 27
   and 26 of 26 right, one station above the porch each time, its gutter measured 3.8 and
   3.6 m. tree_front_prior passes, 26 of 26, with two. In one driveway run the east eave

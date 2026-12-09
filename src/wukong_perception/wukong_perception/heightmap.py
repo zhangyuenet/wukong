@@ -652,16 +652,24 @@ def unseen_edges(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height:
 
 
 def unseen_stretches(hm: HeightMap, cells: List[Tuple[Cell, Tuple[float, float]]],
-                     min_length: float = 1.0, spacing: float = 6.0
+                     min_length: float = 1.0, spacing: float = 6.0, near: float = 1.0
                      ) -> List[Tuple[Tuple[float, float], Tuple[float, float]]]:
     """
     Return the stretches of unseen_edges to look at: (middle (north, east), outward unit).
 
-    Cells touching (corners too) make one stretch; one shorter than `min_length`
-    along its length is left (a corner, a gap between two scans), one longer than
-    `spacing` is cut into equal pieces no longer. 相邻（含对角）的格子连成一段；
-    沿长度方向短于 min_length 的不看（转角、两次扫描之间的缝），长于 spacing 的等分成
-    不超过 spacing 的几段。
+    Cells touching (corners too) and facing the same way make one stretch: each
+    cell's outward direction is first averaged over the cells it touches within
+    `near` (a diagonal edge is a staircase of cells facing two ways), and a
+    stretch grows from the cell whose neighbourhood faces most one way, over the
+    cells facing within 45 deg of it. Round a corner the sides are apart: a
+    roof with nothing seen past any side is a stretch per side, not one whose
+    opposite sides cancel. One shorter than `min_length` along its length is left
+    (a corner, a gap between two scans), one longer than `spacing` is cut into
+    equal pieces no longer. 相邻（含对角）且朝向相同的格子连成一段：每个格子的朝外
+    方向先在它 near 以内相连的格子上取平均（斜边是朝两个方向的格子组成的台阶），再从
+    周围朝向最一致的格子开始，把朝向与它相差 45 度以内的格子连进来。转角两边分开：四周
+    都没看到的屋面每边一段，而不是对边相互抵消的一整段。沿长度方向短于 min_length 的
+    不看（转角、两次扫描之间的缝），长于 spacing 的等分成不超过 spacing 的几段。
     """
     out_of = dict(cells)
     left = set(out_of)
@@ -678,26 +686,55 @@ def unseen_stretches(hm: HeightMap, cells: List[Tuple[Cell, Tuple[float, float]]
                         todo.append((a, b))
         pts = np.array([(hm.origin[0] + (i + 0.5) * hm.res, hm.origin[1] + (j + 0.5) * hm.res)
                         for i, j in group])
-        mid = pts.mean(axis=0)
-        axis = np.linalg.svd(pts - mid)[2][0] if len(pts) > 1 else np.array([1.0, 0.0])
-        along = (pts - mid) @ axis
-        length = float(along.max() - along.min()) + hm.res
-        if length < min_length:
-            continue
-        k = int(math.ceil(length / spacing - 1e-9))
-        edges = np.linspace(along.min(), along.max() + 1e-6, k + 1)
-        for lo, hi in zip(edges[:-1], edges[1:]):
-            part = (along >= lo) & (along < hi)
-            if not part.any():
+        outs = np.array([out_of[c] for c in group], float)
+        close = np.hypot(*(pts[:, None, :] - pts[None, :, :]).transpose(2, 0, 1)) <= near + 1e-6
+        smooth = close.astype(float) @ outs
+        strength = np.hypot(smooth[:, 0], smooth[:, 1])
+        smooth /= np.maximum(strength, 1e-9)[:, None]
+        strength /= close.sum(axis=1)
+        index = {c: k for k, c in enumerate(group)}
+        taken = np.zeros(len(group), bool)
+        within = math.sqrt(0.5) + 1e-6                     # cos 45 deg
+        for seed in np.argsort(-strength, kind='stable'):
+            if taken[seed]:
                 continue
-            o = np.sum([out_of[group[n]] for n in np.flatnonzero(part)], axis=0)
-            m = float(np.hypot(*o))
-            if m < 1e-6:
-                continue
-            c = pts[part].mean(axis=0)
-            found.append(((round(float(c[0]), 2), round(float(c[1]), 2)),
-                          (float(o[0] / m), float(o[1] / m))))
+            ref, part, todo = smooth[seed], [seed], [seed]
+            taken[seed] = True
+            while todo:
+                i, j = group[todo.pop()]
+                for a in (i - 1, i, i + 1):
+                    for b in (j - 1, j, j + 1):
+                        k = index.get((a, b))
+                        if k is not None and not taken[k] and smooth[k] @ ref > within:
+                            taken[k] = True
+                            part.append(k)
+                            todo.append(k)
+            found += _pieces(pts[part], outs[part], hm.res, min_length, spacing)
     return sorted(found)
+
+
+def _pieces(pts: np.ndarray, outs: np.ndarray, res: float, min_length: float, spacing: float
+            ) -> List[Tuple[Tuple[float, float], Tuple[float, float]]]:
+    """Cut one stretch facing one way into pieces no longer than spacing: (middle, outward)."""
+    mid = pts.mean(axis=0)
+    axis = np.linalg.svd(pts - mid)[2][0] if len(pts) > 1 else np.array([1.0, 0.0])
+    along = (pts - mid) @ axis
+    length = float(along.max() - along.min()) + res
+    if length < min_length:
+        return []
+    k = int(math.ceil(length / spacing - 1e-9))
+    edges = np.linspace(along.min(), along.max() + 1e-6, k + 1)
+    out = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        part = (along >= lo) & (along < hi)
+        o = outs[part].sum(axis=0)
+        m = float(np.hypot(*o))
+        if not part.any() or m < 1e-6:
+            continue
+        c = pts[part].mean(axis=0)
+        out.append(((round(float(c[0]), 2), round(float(c[1]), 2)),
+                    (float(o[0] / m), float(o[1] / m))))
+    return out
 
 
 def edge_cells(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: float = 1.8,
