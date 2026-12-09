@@ -69,10 +69,12 @@ because nothing low had stood near a takeoff point before.
   not nearer than the nearer of its ends.
 - The prior's other layer counts from 2.5 m (`prior.PLAIN_SIGHT`), before takeoff and as a
   zone; its cells inside the column are no zone.
-- The truth checks, offline and in Gazebo, take a branch inside the column, not one within
-  3 m of it, as the problem where the drone is within its body of the edge: 1.0 m
-  (`evaluate.COLUMN_BODY`), not the planning reach, which also allows for the error of
-  the position it plans from.
+- The truth checks, offline and in Gazebo, count only the branches reaching into the
+  column, with the whole tree margin, while the drone's true position is its body inside
+  the edge: 1.0 m (`evaluate.COLUMN_BODY`), not the planning reach, which also allows for
+  the error of the position it plans from. A first version cut every branch's margin to
+  the distance from the drone to the column's edge, which let a branch standing inside
+  the column pass from across it (the reviewer's case).
 - A scene names the survey stations its trees stand in the way of, skipped every run
   (`skipped_stations`); the Gazebo evaluation keeps a run for replay only for more.
 

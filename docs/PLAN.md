@@ -881,9 +881,10 @@ decisions are the owner's):
   3.0 m off, a prior with a parked car), is refused with 3.5 m and passes with 2.5 m
   offline (26 photos, as two_storey); in Gazebo it passed once (31/31 segments right,
   `log/eval_m2/20261208-233852`) and once missed 6.65 m of the main east gutter above the
-  garage, as two_storey has before (`log/eval_m2/20261208-232031`). The truth check now
-  takes the drone's body, 1.0 m, not the planning reach, as what must be inside the
-  column: Gazebo's position drifted 1.3 m from its axis. The owner's scene now gets past
+  garage, as two_storey has before (`log/eval_m2/20261208-232031`). In the column the
+  truth check counts only the branches reaching into it, with the whole tree margin,
+  while the drone's body, 1.0 m, not the planning reach, is inside it: Gazebo's position
+  drifted 1.3 m from its axis. The owner's scene now gets past
   takeoff, the overview photo and the house type and surveys from above the roof (6
   stations, 3 of 9 eaves, 4 photos, nothing too close); its long sides are the next
   problem: the house is 13 m wide with its overhangs on a 15 m lot, so they are only

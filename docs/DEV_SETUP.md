@@ -366,8 +366,9 @@ and 3 m from the trees, or every such viewpoint has it hidden. One that cannot n
 be photographed, but the report must say it was not inspected (`UNEXPLAINED`
 otherwise); and with true poses, coming within 3 m of a branch (`TOO CLOSE`) or under a
 crown (`UNDER A CROWN`) is a failure. In the open column above the takeoff point, while
-the drone is at least 1.0 m inside its edge (`evaluate.COLUMN_BODY`), a branch counts only
-inside the column: the operator confirms it clear. `mission_check.py` checks every leg the
+the drone is at least 1.0 m inside its edge (`evaluate.COLUMN_BODY`), only the branches
+reaching into the column count, with the whole 3 m: the operator confirms the column clear,
+and what stands wholly outside it is past its edge. `mission_check.py` checks every leg the
 same way.
 Trees are drawn by `sim/raycast.py` as boxes (`load_boxes`), the houses as triangles. When a scenario skipped a survey station, `eval_m2.sh` prints
 the log's lines about it (each skip, and what stopped every slope tried), notes it in the

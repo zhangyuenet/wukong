@@ -63,6 +63,7 @@ from typing import List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:      # for annotations; numpy is imported where it is used
     import numpy as np
+    import raycast
 
 # A stretch of one gutter, in metres along it: (gutter, from, to). 一条水槽上的一段。
 Part = Tuple[dict, float, float]
@@ -108,11 +109,12 @@ def _excused(g: dict, gimbal: bool = True) -> List[Tuple[float, float, str]]:
     return out
 
 
-# How far the drone's true position may be from the open column's edge for the column to
-# stand in for the tree margin (tree_margins): its body, about 0.4 m round, and more. The
-# plans keep the estimated position within the column less the planning reach, 1.75 m
-# (Limits.column_body), which allows for the position error; the true position drifted
-# 1.3 m from the axis of a 2.5 m column in Gazebo. As mission_check.CLEARANCE for a wall.
+# How far inside the open column's edge the drone's true position must be for the column
+# to stand in for the margin from the branches outside it (branch_distance): its body,
+# about 0.4 m round, and more. The plans keep the estimated position within the column
+# less the planning reach, 1.75 m (Limits.column_body), which allows for the position
+# error; the true position drifted 1.3 m from the axis of a 2.5 m column in Gazebo. As
+# mission_check.CLEARANCE for a wall.
 # 起飞通道代替树木余量时，真实位置离通道边缘至少要这么远：机体约 0.4 米，再留一些。
 COLUMN_BODY = 1.0      # m
 
@@ -126,25 +128,55 @@ def open_column(truth: dict) -> Tuple[float, float]:
     return float(truth.get('open_column_radius', 3.5)), COLUMN_BODY
 
 
-def tree_margins(ne: Sequence[Sequence[float]],
-                 column: Optional[Tuple[float, float]]) -> 'np.ndarray':
+def footprint_distance(boxes: 'raycast.Boxes') -> 'np.ndarray':
     """
-    Return the margin to keep from a branch at each (north, east), the takeoff point at 0.
+    Return each box's level distance from the upright line through the takeoff point.
 
-    The tree margin; but where the drone's body is wholly inside the open column the
-    operator confirms clear (column: radius, body), a branch counts only if it may stand
-    inside the column, nearer than the column's edge (docs/OBSTACLE_AVOIDANCE.md, L0).
-    在操作员确认开阔的起飞通道里（机体整个在通道内），只有可能在通道内的枝条才算。
+    The distance from a box to an upright line is convex along it: found by halving the
+    box's span of heights. 盒子到竖直线的距离沿线是凸函数：在盒子的高度范围内二分求得。
     """
     import numpy as np
-    import trees
-    ne = np.asarray(ne, dtype=float).reshape(-1, 2)
-    keep = np.full(len(ne), trees.TREE_MARGIN)
-    if column is not None:
-        r = np.hypot(ne[:, 0], ne[:, 1])
-        inside = r <= column[0] - column[1] + 1e-9
-        keep[inside] = np.minimum(keep[inside], column[0] - r[inside])
-    return keep
+    c, h, r = boxes
+    corners = np.abs(r[:, 2, :] * h).sum(axis=1)                  # each box's half height
+
+    def dist(z):
+        p = np.stack([np.zeros_like(z), np.zeros_like(z), z], axis=1)
+        local = np.einsum('bkj,bk->bj', r, p - c)
+        return np.linalg.norm(np.maximum(np.abs(local) - h, 0.0), axis=1)
+
+    lo, hi = c[:, 2] - corners, c[:, 2] + corners
+    for _ in range(60):
+        a, b = lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0
+        nearer = dist(a) < dist(b)
+        hi = np.where(nearer, b, hi)
+        lo = np.where(nearer, lo, a)
+    return dist((lo + hi) / 2.0)
+
+
+def branch_distance(enu: 'np.ndarray', boxes: 'raycast.Boxes',
+                    column: Optional[Tuple[float, float]]) -> 'np.ndarray':
+    """
+    Return the distance from each point (east, north, up) to the branches that count there.
+
+    Every branch; but where the drone's body is wholly inside the open column the operator
+    confirms clear (column: radius, body), only the branches reaching into the column
+    (docs/OBSTACLE_AVOIDANCE.md, L0): what stands wholly outside is past its edge, no
+    nearer than the body's width. A branch inside keeps the whole tree margin (Codex, PR
+    27). 在操作员确认开阔的起飞通道里（机体整个在通道内），只算伸进通道的枝条，它们保留
+    完整的树木余量；完全在通道外的在边界以外。
+    """
+    import numpy as np
+    import raycast
+    d = raycast.box_distance(enu, boxes)
+    if column is None or not len(d):
+        return d
+    radius, body = column
+    inner = np.hypot(enu[:, 0], enu[:, 1]) <= radius - body + 1e-9
+    if inner.any():
+        into = footprint_distance(boxes) < radius
+        c, h, r = boxes
+        d[inner] = raycast.box_distance(enu[inner], (c[into], h[into], r[into]))
+    return d
 
 
 def near_trees(truth: dict, poses: 'TruePoses', min_alt: float = 0.3) -> List[str]:
@@ -157,12 +189,12 @@ def near_trees(truth: dict, poses: 'TruePoses', min_alt: float = 0.3) -> List[st
     p = np.array([(r['e'], r['n'], r['alt']) for r in poses.rows if r['alt'] > min_alt])
     if not len(p):
         return []
-    keep = tree_margins(p[:, [1, 0]], open_column(truth))
+    column = open_column(truth)
     out = []
     for o in truth['obstacles']:
-        d = raycast.box_distance(p, raycast.boxes_from(o['boxes']))
-        i = int(np.argmin(d - keep))
-        if d[i] < keep[i]:
+        d = branch_distance(p, raycast.boxes_from(o['boxes']), column)
+        i = int(np.argmin(d))
+        if d[i] < trees.TREE_MARGIN:
             out.append(f'TOO CLOSE: {d[i]:.1f} m from {o["name"]} at N {p[i, 1]:.1f} '
                        f'E {p[i, 0]:.1f} alt {p[i, 2]:.1f} (margin {trees.TREE_MARGIN:g} m)')
         n, e, radius, top = trees.envelope(o)

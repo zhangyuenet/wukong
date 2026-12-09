@@ -184,17 +184,16 @@ def _near_tree(a, b, trees_, column: Optional[Tuple[float, float]] = None):
 
     column: the open column the operator confirms clear above the takeoff point (0, 0),
     (radius, the drone's body, evaluate.COLUMN_BODY): where the body is wholly inside it,
-    a branch counts only nearer than the column's edge (evaluate.tree_margins).
+    only the branches reaching into the column count (evaluate.branch_distance).
     """
     n = max(1, int(math.dist(a, b) / 0.25))
     k = np.linspace(0.0, 1.0, n + 1)[:, None]
     ned = np.array(a) + k * (np.array(b) - np.array(a))       # (north, east, altitude)
     enu = ned[:, [1, 0, 2]]
-    keep = evaluate.tree_margins(ned[:, :2], column)
     for name, boxes, (tn, te, radius, top) in trees_:
-        d = raycast.box_distance(enu, boxes)
-        i = int(np.argmin(d - keep))
-        if d[i] < keep[i]:
+        d = evaluate.branch_distance(enu, boxes, column)
+        i = int(np.argmin(d))
+        if d[i] < trees.TREE_MARGIN:
             return name, tuple(ned[i]), f'{d[i]:.1f} m from a branch'
         under = (np.hypot(ned[:, 0] - tn, ned[:, 1] - te) < radius) & (ned[:, 2] < top)
         if under.any():

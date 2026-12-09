@@ -37,7 +37,7 @@ def test_the_depth_range_given_is_the_one_the_perception_modules_load(args, expe
     assert _loaded_range(*args) == expected
 
 
-def test_in_the_open_column_a_branch_counts_only_nearer_than_the_columns_edge():
+def test_in_the_open_column_only_a_branch_reaching_into_it_counts():
     sys.path.insert(0, HERE)
     import mission_check
     import raycast
@@ -54,3 +54,9 @@ def test_in_the_open_column_a_branch_counts_only_nearer_than_the_columns_edge():
     assert mission_check._near_tree(*near, branch, (2.5, 1.0)) is None
     out = ((1.6, 0.0, 6.0), (1.6, 0.0, 6.0))
     assert mission_check._near_tree(*out, branch, (2.5, 1.0)) is not None
+    # A branch inside the column keeps the tree margin, from anywhere (Codex, PR 27).
+    # 通道内的枝条在任何位置都保留树木余量。
+    inside = raycast.boxes_from([[0.0, 1.7, 6.0, 0.0, 0.0, 0.0, 0.2, 0.2, 0.2]])
+    near = mission_check._near_tree((-1.0, 0.0, 6.0), (-1.0, 0.0, 6.0),
+                                    [('tree', inside, (1.7, 0.0, 0.1, 6.1))], (2.5, 1.0))
+    assert near is not None and near[2] == '2.6 m from a branch'
