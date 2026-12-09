@@ -211,8 +211,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     for i, s in enumerate(skills, 1):
         say(f'           {i:2d}. {describe(s)}')
     try:
-        node = MissionNode(skills, MissionConfig(), world.limits, out_dir, name='run_task',
-                           frame='local', start=start)
+        node = MissionNode(skills, MissionConfig(), task.world.limits, out_dir,
+                           name='run_task', frame='local', start=start)
     except PlanRejected as e:
         say(f'[run_task] no takeoff: {e}')
         return 2

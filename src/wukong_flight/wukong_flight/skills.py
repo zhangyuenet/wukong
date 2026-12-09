@@ -227,6 +227,7 @@ class HeightField:
         self.margin = margin            # m, its own margin; None: Limits.margin
         self._inflated: Dict[float, 'HeightField'] = {}
         self._within: Dict[float, 'Within'] = {}
+        self._parts: Dict[tuple, Optional['HeightField']] = {}
 
     @property
     def top(self) -> float:
@@ -294,6 +295,19 @@ class HeightField:
             self._within[key] = Within(self, margin)
         return self._within[key]
 
+    def part_near(self, centre: Tuple[float, float], radius: float) -> Optional['HeightField']:
+        """Return the cells any point of which is within radius of centre; None if none. Cached."""
+        key = (round(centre[0], 3), round(centre[1], 3), round(radius, 3))
+        if key not in self._parts:
+            r, (n0, e0) = self.res, self.origin
+            cells = {(i, j): h for (i, j), h in self.cells.items()
+                     if math.hypot(max(n0 + i * r - centre[0], 0.0, centre[0] - n0 - (i + 1) * r),
+                                   max(e0 + j * r - centre[1], 0.0, centre[1] - e0 - (j + 1) * r))
+                     <= radius}
+            self._parts[key] = (HeightField(self.origin, r, cells, self.name, self.margin)
+                                if cells else None)
+        return self._parts[key]
+
 
 class Within:
     """
@@ -359,6 +373,63 @@ class Limits:
     # 业主的地块（按顺序的北、东角点），地图给出时每一段航线都不离开它；只有紧急情况才越过
     # 邻居的地块，那不在规划之内。为空时表示没有给出地块。
     lot: Tuple[Tuple[float, float], ...] = ()
+    # The open column above the takeoff point that the operator confirms clear
+    # (docs/OBSTACLE_AVOIDANCE.md, L0): its radius (0: none), and how far the
+    # drone's body reaches round its position. Where that body stays inside the
+    # column, a zone counts only by its part inside the column: what stands
+    # outside is the column's edge away, at least the body's reach, and the
+    # operator's look holds the column clear, which a margin reaching in from a
+    # crown beside a driveway would otherwise close. 操作员确认开阔的起飞竖直通道：
+    # 半径（0 表示没有）和机体在其位置周围占据的范围。机体整个在通道内时，禁飞区只按它
+    # 在通道内的部分计算：通道外的东西至少隔着机体的范围，通道本身由操作员确认是空的；
+    # 否则车道旁树冠的余量会把通道封住。
+    column_radius: float = 0.0
+    column_body: float = 0.0
+
+
+def in_column(limits: Limits, home: Tuple[float, float], p: Sequence[float]) -> bool:
+    """Return whether the drone's body at p is wholly inside the open column above home."""
+    return (limits.column_radius > 0.0
+            and math.hypot(p[0] - home[0], p[1] - home[1])
+            <= limits.column_radius - limits.column_body + 1e-9)
+
+
+def column_crossing(limits: Limits, home: Tuple[float, float], a: Sequence[float],
+                    b: Sequence[float]) -> Tuple[float, float, float]:
+    """
+    Return where the leg a -> b crosses the edge of where the body is wholly in the column.
+
+    One of a and b must be in it (in_column) and the other not: the column is round and
+    upright, so the leg crosses its edge once. 一端在通道内、一端在外的一段与边界只交一次。
+    """
+    rho = limits.column_radius - limits.column_body
+    fn, fe = a[0] - home[0], a[1] - home[1]
+    dn, de = b[0] - a[0], b[1] - a[1]
+    qa = dn * dn + de * de
+    qb = fn * dn + fe * de
+    qc = fn * fn + fe * fe - rho * rho
+    root = math.sqrt(max(0.0, qb * qb - qa * qc))
+    # Out of it the far root, into it the near one. 出通道取远根，进通道取近根。
+    t = (-qb + root) / qa if qc <= 0.0 else (-qb - root) / qa
+    t = min(1.0, max(0.0, t))
+    return tuple(float(a[k] + (b[k] - a[k]) * t) for k in range(3))
+
+
+def column_part(zone: 'NoFly', centre: Tuple[float, float], radius: float) -> Optional['NoFly']:
+    """
+    Return the part of zone inside the upright column of radius round centre; None if none.
+
+    A height field keeps its cells reaching a cell's width or more into the column: a
+    cell holds what was seen anywhere in it, and what stands just outside the column,
+    where the space the operator confirms clear ends, puts cells across its edge. Any
+    other zone is kept whole if its footprint, grown square by the radius, takes in the
+    centre. 高度栅格保留伸进通道一个格宽以上的格子：格子装的是其中任何地方看到的东西，紧贴
+    通道外的东西（操作员确认的空间到此为止）会让格子跨过边缘。其他禁飞区按外扩后是否包含
+    中心整体保留或去掉。
+    """
+    if isinstance(zone, HeightField):
+        return zone.part_near(centre, radius - zone.res)
+    return zone if zone.inflated(radius).contains(centre[0], centre[1], 0.0) else None
 
 
 def on_lot(lot: Sequence[Tuple[float, float]], north: float, east: float) -> bool:
@@ -483,25 +554,82 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
     if not isinstance(plan[-1], TERMINAL):
         err('the last skill must be land or return_home')
     margins = [margin_of(z, limits) for z in limits.no_fly]
+    home = (float(start[0]), float(start[1]))
+    # Each zone as a whole, and its part inside the open column (None: it stays out),
+    # for where the body is wholly inside the column. 每个禁飞区整体，以及它在起飞通道
+    # 内的部分（None 表示不进入通道），用于机体整个在通道内的位置。
+    zones = {False: list(limits.no_fly)}
+    if limits.column_radius > 0.0:
+        zones[True] = [column_part(z, home, limits.column_radius) for z in limits.no_fly]
 
-    def grown(z: int, m: float):
-        """Zone z grown by m; a height field's margin tested exactly (Within)."""
-        zone = limits.no_fly[z]
+    def grown(z: int, m: float, inner: bool = False):
+        """Zone z (its part in the column if inner) grown by m; None if no such part."""
+        zone = zones[inner][z]
+        if zone is None:
+            return None
         if isinstance(zone, HeightField) and m > 0:
             return zone.within(m)
         return zone.inflated(m)
 
-    boxes = [grown(z, m) for z, m in enumerate(margins)]
-    bands: Dict[int, list] = {}
-    deepest: Dict[int, float] = {}
+    boxes = {False: [grown(z, m) for z, m in enumerate(margins)]}
+    if limits.column_radius > 0.0:
+        boxes[True] = [grown(z, m, True) for z, m in enumerate(margins)]
+    bands: Dict[Tuple[int, bool], list] = {}
+    deepest: Dict[Tuple[int, bool], float] = {}
 
-    def band(z: int, p) -> int:
+    def band(z: int, p, inner: bool) -> int:
         """Return which band of zone z's margin p is in: 0 in the zone itself."""
-        if z not in bands:
-            bands[z] = [grown(z, margins[z] * k / MARGIN_BANDS) for k in range(MARGIN_BANDS)]
-        return next((k for k, b in enumerate(bands[z]) if b.contains(*p)), MARGIN_BANDS)
+        if (z, inner) not in bands:
+            bands[z, inner] = [grown(z, margins[z] * k / MARGIN_BANDS, inner)
+                               for k in range(MARGIN_BANDS)]
+        return next((k for k, b in enumerate(bands[z, inner]) if b.contains(*p)), MARGIN_BANDS)
 
-    home = (float(start[0]), float(start[1]))
+    def inside(p) -> bool:
+        return in_column(limits, home, p)
+
+    def check_leg(where: str, path: str, p, q, inner: bool, into: bool) -> None:
+        """
+        Check the leg p -> q against the zones (inner: their parts in the column).
+
+        It may not go nearer a zone than it starts; into the column, than the nearer of
+        its ends, as the way home comes down the column. 不能比起点更靠近禁飞区；进通道
+        的一段不能比两端中较近的一端更近（回家时沿通道下降）。
+        """
+        for z, box in enumerate(boxes[inner]):
+            if box is None:
+                continue
+            name, m = box.name or '?', margins[z]
+
+            def level(x) -> int:
+                """Return the band of the margin x is in: 0 in the zone, past them outside."""
+                return band(z, x, inner) if box.contains(*x) else MARGIN_BANDS + 1
+
+            k = start = level(p)
+            if into:
+                k = min(start, level(q))
+            if k > MARGIN_BANDS:
+                if _segment_hits(p, q, box, limits.sample_step):
+                    err(f'{path} comes within {m} m of no-fly box {name}')
+            elif k > 0:
+                if _segment_hits(p, q, bands[z, inner][k - 1], limits.sample_step):
+                    err(f'{path} goes nearer no-fly box {name} than it '
+                        f'{"starts" if k == start else "ends"}, within its margin')
+            elif start > 0:
+                err(f'{path} ends in no-fly box {name}')
+            else:
+                # In the zone itself: only out. Only a plan's start can be in it
+                # (from outside, no leg may enter it). 在本体内只能退出；只有计划的
+                # 起点可能在本体内（从外面进入的一段都不通过）。
+                body = bands[z, inner][0]
+                if (z, inner) not in deepest:
+                    d = body.depth(*p, m)
+                    deepest[z, inner] = d + DEPTH_TOLERANCE
+                    if d >= m:
+                        err(f'{where}: starts {m} m or more inside no-fly box '
+                            f'{name}: no way out of it can be checked')
+                if _segment_deeper(p, q, body, deepest[z, inner], m, limits.sample_step):
+                    err(f'{path} goes deeper into no-fly box {name} than the plan starts')
+
     pos = (home[0], home[1], 0.0) if initial is None else tuple(map(float, initial))
     # Started off the lot (drifted past its edge): no further off, and once back over it,
     # not off again (Codex, PR 19). 从地块外开始（漂移越过了边界）时，不能更远；回到地块
@@ -530,8 +658,8 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
             if isinstance(skill, (TakePhoto, Scan, Decide)) and not skill.label.strip():
                 err(f'{where}: label is empty')
             if isinstance(skill, (Hover, TakePhoto, Scan, Decide)):
-                for box, m in zip(boxes, margins):
-                    if box.contains(*pos):
+                for box, m in zip(boxes[inside(pos)], margins):
+                    if box is not None and box.contains(*pos):
                         err(f'{where}: within {m} m of no-fly box '
                             f'{box.name or "?"}: move out of it first')
 
@@ -550,35 +678,27 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                 # Only as far off as the plan still is. 只放宽到计划此刻仍在地块外的距离。
                 still = off_lot(limits.lot, nxt[0], nxt[1])
                 off_allowed = 0.0 if still == 0.0 else min(off_allowed, still + DEPTH_TOLERANCE)
-            for z, box in enumerate(boxes):
-                path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
-                name, m = box.name or '?', margins[z]
-                if not box.contains(*pos):
-                    if _segment_hits(pos, nxt, box, limits.sample_step):
-                        err(f'{path} comes within {m} m of no-fly box {name}')
-                    continue
-                k = band(z, pos)
-                if k > 0:
-                    if _segment_hits(pos, nxt, bands[z][k - 1], limits.sample_step):
-                        err(f'{path} goes nearer no-fly box {name} than it starts, '
-                            f'within its margin')
-                    continue
-                # In the zone itself: only out. Only a plan's start can be in it
-                # (from outside, no leg may enter it). 在本体内只能退出；只有计划的
-                # 起点可能在本体内（从外面进入的一段都不通过）。
-                body = bands[z][0]
-                if z not in deepest:
-                    d = body.depth(*pos, m)
-                    deepest[z] = d + DEPTH_TOLERANCE
-                    if d >= m:
-                        err(f'{where}: starts {m} m or more inside no-fly box '
-                            f'{name}: no way out of it can be checked')
-                if _segment_deeper(pos, nxt, body, deepest[z], m, limits.sample_step):
-                    err(f'{path} goes deeper into no-fly box {name} than the plan starts')
+            # The column is upright and round: a leg between two points of it is in it. A
+            # leg across its edge is checked in two parts, as the planner checks each point
+            # (Codex, PR 27): in the column, by what stands in it; out of it, from the
+            # edge, where a plan may start, within a margin, and no nearer than there; into
+            # it, no nearer than the nearer of its ends, one of them the edge.
+            # 通道是竖直的圆柱：两端都在里面的一段整段都在里面。跨过边界的一段分两部分检查，
+            # 与路径规划逐点检查一致（Codex，PR 27）：通道内只算通道内的东西；出通道从边界
+            # 算起，可以从余量以内开始，不能比边界处更近；进通道不能比两端中较近的一端更近。
+            path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
+            if inside(pos) == inside(nxt):
+                check_leg(where, path, pos, nxt, inside(pos), False)
+            else:
+                edge = column_crossing(limits, home, pos, nxt)
+                into = inside(nxt)
+                check_leg(where, path, pos, edge, not into, into)
+                check_leg(where, path, edge, nxt, into, into)
         pos = nxt
     # The final descent (land or return_home) goes straight down.
-    for box in boxes:
-        if _segment_hits(pos, (pos[0], pos[1], 0.0), box, limits.sample_step):
+    for box in boxes[inside(pos)]:
+        if box is not None and _segment_hits(pos, (pos[0], pos[1], 0.0), box,
+                                             limits.sample_step):
             err(f'landing at {_fmt(pos)} descends into no-fly box {box.name or "?"}')
     return result
 

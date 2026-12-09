@@ -92,6 +92,11 @@ class WorldMap:
     house_kind: Optional[str] = None
     # What open data showed of the site before takeoff (prior.py): it only adds caution.
     prior: Optional[SitePrior] = None
+    # The radius of the open column above the takeoff point that the operator
+    # confirms clear, where the site gives one (a driveway between a garage and
+    # a crown); None leaves SurveyConfig's. 操作员确认开阔的起飞竖直通道半径，场地给了
+    # 就用它（例如车库和树冠之间的车道），否则用 SurveyConfig 的默认值。
+    open_column_radius: Optional[float] = None
 
     @property
     def find_house(self) -> bool:
@@ -193,6 +198,9 @@ def load_world(path: str) -> WorldMap:
     kind = 'townhouse_row' if site.get('townhouse') else site.get('kind')
     if kind not in (None, 'detached', 'townhouse_row'):
         raise ValueError(f'site kind must be detached or townhouse_row, not {kind!r}')
+    column = (data.get('takeoff') or {}).get('open_column_radius')
+    if column is not None and not float(column) > 0:
+        raise ValueError(f'the open column radius must be positive, not {column!r}')
     return WorldMap(name=str(data.get('name', 'map')), houses=tuple(houses), limits=limits,
                     camera_hfov_deg=float(cam.get('horizontal_fov_deg', 90)),
                     camera_vfov_deg=float(cam.get('vertical_fov_deg', 60)),
@@ -201,4 +209,5 @@ def load_world(path: str) -> WorldMap:
                     max_building_height=float(data.get('max_building_height', 12.0)),
                     townhouse=kind == 'townhouse_row', house_kind=kind,
                     prior=(load_prior(data['prior'], os.path.dirname(os.path.abspath(path)))
-                           if data.get('prior') else None))
+                           if data.get('prior') else None),
+                    open_column_radius=float(column) if column is not None else None)

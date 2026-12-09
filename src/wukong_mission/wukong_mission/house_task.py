@@ -37,15 +37,15 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import weakref
 
 import numpy as np
-from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, Land, Limits,
-                                  margin_of, on_lot, ReturnHome, Scan, Skill, Takeoff,
+from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, in_column, Land,
+                                  Limits, margin_of, on_lot, ReturnHome, Scan, Skill, Takeoff,
                                   TakePhoto)
 from wukong_perception.geometry import compass, DEPTH_RANGE, Eave, merge
 from wukong_perception.heightmap import (bare_crowns, building_rectangle, buildings, crowns,
                                          eave_lines, edge_cells, FreeSpace, ground_height,
                                          HeightMap, Rectangle)
 from wukong_perception.register import align_scans, Alignment
-from wukong_perception.voxels import Column, FREE, VoxelMap
+from wukong_perception.voxels import Column, FREE, VoxelConfig, VoxelMap
 
 from .explore import (back_along, ExploreConfig, legs_facing_ahead, reach, sloped, Stop,
                       stops_of, too_steep)
@@ -55,8 +55,8 @@ from .inspection import (InspectionConfig, lengthened, plan_inspection, Skipped,
 from .judge import Judge
 from .pathplan import Planner, PointSight, route_home
 from .prior import (as_built, building_cells, building_labels, measured_as_given,
-                    over_column, place, place_each, target_mask, unplaced, whole_pieces,
-                    zones as prior_zones)
+                    over_column, place, place_each, PLAIN_SIGHT, target_mask, unplaced,
+                    whole_pieces, zones as prior_zones)
 from .world import RoughHouse, WorldMap
 
 DISCOVERY = 'discovery'
@@ -306,7 +306,7 @@ def _in_margin(planner: Planner, p: Sequence[float]) -> bool:
     within a margin, and the way out is the same: back along the trail or a step onto it.
     在地块外（漂移越过边界）时，从 p 出发的规划全被拒绝，和在余量内一样，退出的办法也一样。
     """
-    return (any(z.contains(*p[:3]) for z in planner.zones)
+    return (any(z.contains(*p[:3]) for z in planner.zones_at(p))
             or not on_lot(planner.limits.lot, p[0], p[1]))
 
 
@@ -476,6 +476,9 @@ class HouseTask(GutterTask):
         self.facing = facing
         self.advances = 0              # discovery steps taken towards the house
         self.survey = survey
+        # The open column's radius: the site's, where it gives one (WorldMap).
+        self.column_radius = (world.open_column_radius if world.open_column_radius is not None
+                              else survey.open_column_radius)
         # Line the survey scans up with each other before measuring the eaves
         # (register.align_scans): PX4's heading is off by up to several degrees,
         # differently from scan to scan, and an eave seen from two stations came
@@ -512,6 +515,11 @@ class HouseTask(GutterTask):
         self._from_flight: 'weakref.WeakSet[HeightField]' = weakref.WeakSet()
         self._flight_cache: dict = {}
         self.explore = ExploreConfig()
+        # The plan check knows the open column too (Limits.column_radius), with the
+        # body _in_column takes. 计划检查也知道起飞通道，机体范围与 _in_column 相同。
+        self.world = dataclasses.replace(world, limits=dataclasses.replace(
+            world.limits, column_radius=self.column_radius,
+            column_body=self.explore.radius + VoxelConfig().res))
         # Where the drone has flown, the first point above the takeoff point
         # (class A goes home this way), and the points of the skills just given.
         # 飞过的路线（A 级沿它回家），第一个点在起飞点上方；以及刚给出的技能经过的点。
@@ -566,8 +574,8 @@ class HouseTask(GutterTask):
             when = f' ({p.weather_date})' if p.weather_date else ''
             return (f'snow lies on the site{when}: the gutters may be under it, and the '
                     f'depth cameras find little on smooth snow')
-        over = over_column(p, self.start, self.survey.open_column_radius,
-                           self.world.limits.min_altitude)
+        over = over_column(p, self.start, self.column_radius,
+                           max(self.world.limits.min_altitude, PLAIN_SIGHT))
         if over:
             return f'{over}; place the drone where nothing stands over it'
         return None
@@ -995,7 +1003,7 @@ class HouseTask(GutterTask):
         """
         if self.voxels is None:
             self.voxels = VoxelMap(self.start)
-            self.voxels.assume_free(Column(self.start, self.survey.open_column_radius, 0.0,
+            self.voxels.assume_free(Column(self.start, self.column_radius, 0.0,
                                            self.world.limits.max_altitude + 1.0))
         # The frames since the last time, in order: the scans and the frames
         # taken in flight, each saying whether it may count space free. A
@@ -1502,8 +1510,7 @@ class HouseTask(GutterTask):
 
     def _in_column(self, p: Sequence[float]) -> bool:
         """Return whether the body at p is wholly inside the open column above the takeoff."""
-        inside = self.survey.open_column_radius - self.explore.radius - self._update_voxels().res
-        return math.dist(p[:2], self.start) <= inside
+        return in_column(self.world.limits, self.start, p)
 
     def _steep_ok(self, a: Sequence[float], b: Sequence[float]) -> bool:
         """
@@ -2087,7 +2094,7 @@ class HouseTask(GutterTask):
             lim = self.world.limits
             self._prior_cache = (key, prior_zones(
                 p, self.placement, target, lim.margin, lim.tree_margin, seen,
-                self._prior_labels[0], self._prior_each))
+                self._prior_labels[0], self._prior_each, (self.start, lim.column_radius)))
         return self._prior_cache[1]
 
     def _prior_target(self) -> np.ndarray:

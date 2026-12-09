@@ -13,8 +13,9 @@ from wukong_mission.house_task import HouseTask
 from wukong_mission.judge import FakeJudge
 from wukong_mission.prior import (building_cells, building_labels, load_prior,
                                   measured_as_given, over_column, place, place_each,
-                                  Placement, PRIOR_BUILDINGS, PRIOR_OTHER, save_heights,
-                                  SitePrior, target_mask, unplaced, whole_pieces, zones)
+                                  Placement, PLAIN_SIGHT, PRIOR_BUILDINGS, PRIOR_OTHER,
+                                  save_heights, SitePrior, target_mask, unplaced, whole_pieces,
+                                  zones)
 from wukong_mission.world import load_world, WorldMap
 from wukong_perception.heightmap import HeightMap, Rectangle
 
@@ -300,6 +301,51 @@ def test_something_over_the_open_column_asks_for_another_spot():
     assert 'a tree or a pole' in over_column(p, (30.0, 6.0), 3.5, 1.5)
     assert 'a building' in over_column(p, (10.0, -3.0), 3.5, 1.5)
     assert over_column(p, (28.0, 13.5), 3.5, 1.5) is None              # its crown 4.5 m off
+
+
+def test_what_stands_lower_than_a_person_is_in_plain_sight():
+    """A car parked on the takeoff spot when the data was taken: no refusal, no zone."""
+    p = _prior()
+    n, e = p.cell_centres()
+    car = (np.abs(n - 0.5) <= 2.35) & (np.abs(e) <= 0.95)
+    other = np.where(car, 1.6, p.other)
+    parked = dataclasses.replace(p, other=other)
+    assert over_column(parked, (0.0, 0.0), 3.5, 1.5) is not None
+    assert over_column(parked, (0.0, 0.0), 3.5, PLAIN_SIGHT) is None
+    assert _task(parked).before_takeoff() is None
+    rest = [z for z in zones(parked, unplaced(parked), None, 2.0, 3.0) if z.name == PRIOR_OTHER]
+    assert rest and not rest[0].contains(0.5, 0.0, 1.0)
+    assert min(rest[0].cells.values()) >= PLAIN_SIGHT
+    # A shed as low is a building: it keeps its zone. 同样矮的棚屋是建筑，照样是禁飞区。
+    built = [z for z in zones(p, unplaced(p), None, 2.0, 3.0) if z.name == PRIOR_BUILDINGS]
+    assert built[0].contains(26.0, -8.0, 2.0)
+
+
+def test_the_prior_leaves_the_open_column_to_the_operators_look():
+    """Its cells in the column, where it now lies, are no zone; those outside keep theirs."""
+    p = _prior()
+    placed = Placement((-25.0, -6.0), 0.5, support=100.0)    # the tree over the takeoff point
+    rest = [z for z in zones(p, placed, None, 2.0, 3.0, column=((0.0, 0.0), 2.5))
+            if z.name == PRIOR_OTHER][0]
+    whole = [z for z in zones(p, placed, None, 2.0, 3.0) if z.name == PRIOR_OTHER][0]
+    assert whole.contains(0.0, 0.0, 10.0) and not rest.contains(0.0, 0.0, 10.0)
+    assert rest.contains(3.2, 0.0, 10.0) and rest.part_near((0.0, 0.0), 2.5) is None
+    assert len(whole.cells) - len(rest.cells) == len(whole.part_near((0.0, 0.0), 2.5).cells)
+
+
+def test_the_site_gives_the_open_columns_radius(tmp_path):
+    (tmp_path / 'map.yaml').write_text('name: t\nsearch_radius: 30\n'
+                                       'takeoff:\n  open_column_radius: 2.5\n')
+    w = load_world(str(tmp_path / 'map.yaml'))
+    assert w.open_column_radius == 2.5
+    t = HouseTask(w, GutterRequest('x', 'nearest', []), (1.0, 2.0), '/tmp', FakeJudge(), 'x')
+    assert t.column_radius == 2.5 and t.world.limits.column_radius == 2.5
+    assert t.world.limits.column_body == pytest.approx(t.explore.radius + 0.25)
+    assert t._in_column((1.0, 2.75, 5.0)) and not t._in_column((1.0, 2.8, 5.0))
+    assert _task(None).column_radius == 3.5                           # SurveyConfig's
+    (tmp_path / 'map.yaml').write_text('name: t\ntakeoff:\n  open_column_radius: 0\n')
+    with pytest.raises(ValueError):
+        load_world(str(tmp_path / 'map.yaml'))
 
 
 def _task(prior, lot=()):

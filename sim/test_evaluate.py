@@ -7,6 +7,7 @@ Tests for the acceptance scorer (sim/evaluate.py).
 """
 
 import json
+import math
 import os
 import sys
 
@@ -149,6 +150,37 @@ def test_a_flight_near_a_branch_or_under_a_crown_is_a_problem():
     assert len(near) == 1 and near[0].startswith('TOO CLOSE: 1.8 m from tree_1_spruce')
     on_ground = evaluate.near_trees(truth, _Poses((7.0, 2.5, 0.1)))
     assert on_ground == []                       # standing on the ground is not flying
+
+
+def test_in_the_open_column_only_a_branch_reaching_into_it_counts():
+    """A branch 2.7 m east of the takeoff point, the operator's column 2.5 m round it."""
+    truth = {'obstacles': [{'name': 'tree_1', 'at': [0.0, 2.8],
+                            'boxes': [[2.8, 0.0, 6.0, 0, 0, 0, 0.2, 0.2, 2.0]]}]}
+    up = _Poses((0.0, 0.0, 6.0), (0.3, 0.4, 6.0), (-1.3, -0.3, 6.0))   # Gazebo's drift
+    assert evaluate.near_trees(truth, up)[0].startswith('TOO CLOSE: 2.3 m from tree_1')
+    assert evaluate.near_trees({**truth, 'open_column_radius': 2.5}, up) == []
+    # The body no longer wholly inside: the tree margin. 机体不再整个在通道内：用树木余量。
+    assert evaluate.near_trees({**truth, 'open_column_radius': 2.5},
+                               _Poses((0.0, 1.6, 6.0))) != []
+    # A branch inside the column keeps the tree margin, from anywhere (Codex, PR 27).
+    # 通道内的枝条在任何位置都保留树木余量。
+    inside = {'open_column_radius': 2.5,
+              'obstacles': [{'name': 'tree_1', 'at': [1.7, 0.0],
+                             'boxes': [[0.0, 1.7, 6.0, 0, 0, 0, 0.2, 0.2, 0.2]]}]}
+    assert evaluate.near_trees(inside, _Poses((-1.0, 0.0, 6.0)))[0].startswith(
+        'TOO CLOSE: 2.6 m from tree_1')
+
+
+def test_a_tilted_boxs_level_distance_from_the_takeoff_point():
+    """A branch 3 m east, 2 m long, tilted 45 degrees: its near end 2.22 m off, level."""
+    import raycast
+    boxes = raycast.boxes_from([[3.0, 0.0, 6.0, 0.0, math.radians(45.0), 0.0, 2.0, 0.2, 0.2],
+                                [0.0, -4.0, 6.0, 0.0, 0.0, math.pi / 2, 3.0, 1.0, 1.0],
+                                [0.5, 0.0, 6.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0]])
+    d = evaluate.footprint_distance(boxes)
+    near = 3.0 - math.cos(math.radians(45.0)) * 1.0 - math.sin(math.radians(45.0)) * 0.1
+    assert d[0] == pytest.approx(near, abs=1e-6)
+    assert d[1] == pytest.approx(2.5, abs=1e-6) and d[2] == 0.0
 
 
 def test_debris_below_the_lip_is_noted_with_the_angle_it_needs():

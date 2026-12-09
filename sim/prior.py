@@ -16,6 +16,8 @@ sim/scenario.py calls write() for a scenario with a `prior:` section:
                                # them this much lower, and a quarter of it narrower
       missing: [house/addition, tree_3_spruce]   # not in the prior: built or planted since
                                # (a building, a block "building/block", or a tree)
+      parked: [[0.3, 0.2, 0]]  # in the prior only: a car parked there when the data was
+                               # taken, gone since; (north, east, heading deg) of its middle
       position_error: 2.5      # m: what the prior says of its own positions
       date: '2023-05-20'       # when the data was taken
       snow: true               # today's weather: snow lies on the site
@@ -31,6 +33,7 @@ is not told them.
 
 import argparse
 import json
+import math
 import os
 import sys
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -50,6 +53,7 @@ PAD = 6.0                   # m round everything in the scene
 # "a prior pulled towards the end seen").
 PHASE = (0.17, 0.29)        # m (north, east)
 FILE = 'prior.npz'
+CAR = (4.7, 1.9, 1.6)       # m: length, width, height of a parked car (errors: parked)
 
 
 def _in_polygon(n: np.ndarray, e: np.ndarray, poly: Sequence[Sequence[float]]) -> np.ndarray:
@@ -192,6 +196,14 @@ def make(world_sdf: str, truth: dict, errors: Optional[dict] = None
         if grown > 0:
             dsm = _narrower(dsm - grown, grown / 4)
         other = np.fmax(other, np.where(dsm >= 0.05, dsm, np.nan))
+    for n, e, heading in errors.get('parked', []):
+        # Its roof seen from above, in the other layer, as the lidar's unclassified
+        # returns put a car. 从上方看到的车顶，和激光雷达的未分类点一样放在其他层。
+        h = math.radians(float(heading))
+        along = (cn - n) * math.cos(h) + (ce - e) * math.sin(h)
+        across = -(cn - n) * math.sin(h) + (ce - e) * math.cos(h)
+        car = (np.abs(along) <= CAR[0] / 2) & (np.abs(across) <= CAR[1] / 2)
+        other = np.where(car, np.fmax(other, CAR[2]), other)
     dn, de = (float(v) for v in errors.get('offset', (0.0, 0.0)))
     return (round(n0 + dn, 3), round(e0 + de, 3)), RES, built, other
 

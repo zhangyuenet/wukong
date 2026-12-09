@@ -1,0 +1,65 @@
+# M4 takeoff from a driveway (docs/OBSTACLE_AVOIDANCE.md, L0): two_storey's house moved
+# so that the drone stands at the street end of the driveway, 6.5 m in front of the garage
+# door, between two crowns by the street whose branches come within 2.8 and 3.0 m of it. The
+# operator confirms a column of 2.5 m clear above it, less than the 3.5 m the drone asks for
+# by default. The site prior lies 0.8 m off and shows a car parked on the driveway when the
+# data was taken, gone since: lower than a person, in plain sight, it is no reason to
+# refuse the spot nor a no-fly zone of the prior.
+# 从车道起飞：two_storey 的房屋平移，飞机放在车道临街一端，离车库门 6.5 米，两侧临街的
+# 树枝离它只有 2.8 和 3.0 米。操作员确认上方 2.5 米半径的竖直通道是空的，小于默认要求的
+# 3.5 米。先验偏 0.8 米，并且显示采集数据时车道上停着一辆车，现在已经开走。
+seed: 11
+target: house
+open_column_radius: 2.5
+skipped_stations: 2             # the high ring's next two: the west crown is in the way
+buildings:
+  - name: house
+    center: [11.0, -8.75]        # north, east of the takeoff point
+    bearing: 90                  # main ridge runs east-west; "right" (-y) faces south
+    blocks:
+      - name: main               # two storeys, hip roof: gutters on all four sides
+        size: [12.0, 9.0]
+        wall_height: 5.8
+        roof: hip
+        pitch: 28
+        gutters:
+          right: [clean, leaves, clean, clean]   # south, front
+          left:  [clean, clean, blocked, clean]  # north, back
+          end:   [clean, clean, clean]           # east
+          start: [clean, clean, clean]           # west
+      - name: garage             # one storey, attached on the east end; its door faces
+        offset: [8.75, -1.0]     # the takeoff point, 6.5 m north of it
+        size: [5.5, 7.0]
+        wall_height: 2.8
+        roof: gable
+        pitch: 25
+        details: false
+        gutters:
+          right: [clean, blocked]
+          left:  [clean, clean]
+      - name: porch              # open porch on posts in front of the door
+        offset: [0.0, -5.6]
+        size: [4.0, 2.2]
+        wall_height: 2.6
+        roof: shed
+        pitch: 15
+        posts: true
+        low_side: right
+        gutters:
+          right: [leaves]
+trees:
+  - kind: deciduous              # by the street, west of the driveway: its crown's
+    at: [-2.5, -5.3]             # branches 3.0 m from the takeoff point
+    height: 9.0
+    crown_base: 2.8
+    crown_radius: 2.8
+  - kind: deciduous              # by the street, east of it: 2.8 m
+    at: [-2.5, 5.3]
+    height: 8.0
+    crown_base: 2.6
+    crown_radius: 2.8
+prior:
+  offset: [-0.7, 0.4]
+  position_error: 2.5
+  date: '2023-04-11'
+  parked: [[0.4, 0.1, 0]]        # a car on the driveway, nose to the garage

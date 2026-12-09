@@ -60,13 +60,18 @@ trap stop_sim EXIT INT TERM
 # decisions, to replay them (sim/decision_replay.py): such a skip is rare (2 of
 # 160 scenario runs by 2026-12-01), and row_middle's far low ring, skipped once,
 # could not be reproduced offline. Prints what the log says of it. Sets
-# note[sc]. 跳过测绘站点的运行连同记录的决策一起保留，以便重放：这种情况很少见
+# note[sc]. Stations a scene's trees stand in the way of, skipped every run
+# (truth skipped_stations: driveway), are not counted.
+# 跳过测绘站点的运行连同记录的决策一起保留，以便重放：这种情况很少见
 # （到 2026-12-01 为止 160 次场景运行中 2 次），row_middle 远侧低圈被跳过的那一次
-# 也无法离线复现。打印日志中相关的几行，并设置 note[sc]。
+# 也无法离线复现。打印日志中相关的几行，并设置 note[sc]。场景里的树挡住、每次都会
+# 跳过的站点（真值 skipped_stations，例如 driveway）不算。
 keep_if_skipped() {  # keep_if_skipped <scenario> <log dir>
-    local sc=$1 log=$2 n
+    local sc=$1 log=$2 n expected
     n=$(grep -c '\[house\] skipping .* station' "$log/run_task.log" 2>/dev/null || true)
-    [ "${n:-0}" -gt 0 ] || return 0
+    expected=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("skipped_stations", 0))' \
+        "$log/truth.json" 2>/dev/null || echo 0)
+    [ "${n:-0}" -gt "${expected:-0}" ] || return 0
     grep -E '\[house\] (no slope from|skipping .* station)' "$log/run_task.log" \
         | cut -c1-400 || true
     echo "$sc: $n survey station(s) skipped; replay: python3 sim/decision_replay.py $log -v" \

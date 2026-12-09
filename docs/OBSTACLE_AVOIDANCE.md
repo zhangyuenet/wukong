@@ -292,6 +292,23 @@ tree crown or under a porch roof are not.
   this is the only step that relies on human judgement, a question before takeoff that zero
   intervention allows (decision 17); it is also the only place where class A may climb or
   descend straight up and down.
+  - **Its radius** is 3.5 m by default (section 9, step 3: the camera sees both sides of
+    the body only about 2 m ahead). Where the spot allows less, the site gives its own
+    (the map's `takeoff: open_column_radius`; a scenario's `open_column_radius`): the
+    owner's driveway, between a garage, a porch roof and two crowns, has 2.5 m, and no
+    spot on that lot has 3.5 m (2026-12-08).
+  - **Margins stop at its edge**: where the drone's body (the explore radius and a
+    voxel, 1.75 m) is wholly inside the column, a no-fly zone counts only by its part
+    inside the column (`Limits.column_radius`, in `check_plan` and the planner). What
+    stands outside is the column's edge away, at least the body's reach, and the
+    operator's look holds the column clear; a crown's 3 m margin reaching in from beside
+    a driveway would otherwise close it, and with it the way home. A height field's
+    cells count as inside from a cell's width in: what stands just outside the column
+    puts cells across its edge. A leg across the column's edge is checked in two parts,
+    as the planner checks each point (Codex, PR 27): inside, by what stands inside; out
+    of the column it starts at the edge, where a plan may start, within a margin, and
+    goes no nearer than there; into it, no nearer than the nearer of its ends, so that
+    the way home may come in past a crown beside a driveway, and from within its margin.
 - Extend M3's scan: first rise above the takeoff point and turn a full circle to look
   around (M3's existing look-around), then move only into space already seen, looking as
   it goes, high first, then low (the same as M3's layered scan). M3 looked only for the
@@ -332,10 +349,12 @@ tree crown or under a porch roof are not.
   (`sim/prior.py`), from the owner's town's open lidar by `wukong_mission/lidar_prior.py`
   (PLAN.md M4, step 6). What it does, never more than add caution:
   - Before takeoff: snow lying on the site means no flight (the gutters may be under it);
-    something it shows in the open column above the takeoff point asks for another spot.
-    It shows it where it shows it: the operator looked at the column and confirmed it
-    clear, and the prior checks that look rather than doubting it as far off as the
-    prior may be.
+    something 2.5 m tall or more that it shows in the open column above the takeoff point
+    asks for another spot. It shows it where it shows it: the operator looked at the
+    column and confirmed it clear, and the prior checks that look rather than doubting it
+    as far off as the prior may be. Lower things (a car, a bin, a fence) are in the
+    operator's plain sight and may have moved: the town's lidar shows a car parked on the
+    owner's driveway (`prior.PLAIN_SIGHT`).
   - It is placed by what the drone measures (`prior.place`): from the first look round,
     each time there are new scans and afresh, every shift within its stated error is
     scored by how far its buildings' heights lie from the points measured, binned into
@@ -353,7 +372,12 @@ tree crown or under a porch roof are not.
     measured. Unplaced, the prior adds no zone: grown by all of its position error, its
     margins reached the takeoff point of `tree_front_prior`. Discovery flies by no zones
     at all: it moves only where the voxel map has seen the way free and nothing stands
-    ahead, near the open column.
+    ahead, near the open column. Two things of it are no zone (2026-12-08): of the rest,
+    what stands lower than 2.5 m (a car, a fence, a hedge: solid to the depth cameras
+    whenever the drone flies that low, and it may move; a car parked on a driveway when
+    the data was taken, grown by the tree margin and the prior's error, closed the space
+    round the takeoff spot up to 7 m), and its cells in the open column where it now
+    lies, which the operator's look stands for, as before takeoff.
   - A margin is narrowed only where measured geometry agrees (decision 20), in three
     ways:
     - A building cell the drone has measured as tall as the prior gives it is left to
@@ -2261,7 +2285,9 @@ gimbal, class B):
    prior"; [PLAN.md](PLAN.md) M4, step 5).
 8. Reading the open lidar point clouds; a private scene of the owner's house, never
    committed. Reading done 2026-12-08 (`wukong_mission/lidar_prior.py`; [PLAN.md](PLAN.md)
-   M4, step 6); the private scene next.
+   M4, step 6). The private scene made the same day, flown offline from the driveway: a
+   narrower open column given by the site, and margins that stop at its edge (L0, "How
+   to observe"); its long sides, on a lot 2 m wider than the house, next.
 9. Depth noise measured on real data; the way home under it (the trail home within 4.5 m
    of a bare crown seen since, `log/eval_m2/20261203-172647`).
 10. Real-time braking (L3), evacuation and the failure table (L5) with fault injection,

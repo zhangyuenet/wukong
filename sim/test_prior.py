@@ -71,3 +71,16 @@ def test_snow_is_only_the_weather_and_a_name_not_in_the_scene_is_refused(tmp_pat
     assert rough['prior']['weather']['snow'] is True and truth['prior'] == {'snow': True}
     with pytest.raises(ValueError):
         prior.make(str(gen / 'wukong_basic_snow.sdf'), truth, {'missing': ['shed']})
+
+
+@needs_px4
+def test_a_car_parked_when_the_data_was_taken_is_in_the_prior_only(tmp_path):
+    gen, truth, rough = _generate('driveway', tmp_path)
+    assert rough['takeoff'] == {'open_column_radius': 2.5}
+    sdf = str(gen / 'wukong_driveway.sdf')
+    origin, _, _, other = prior.make(sdf, truth, {})
+    assert np.isnan(_at(origin, other, 0.4, 0.1))                       # not in the scene
+    o2, _, _, x2 = prior.make(sdf, truth, {'parked': [[0.4, 0.1, 0]]})
+    assert _at(o2, x2, 0.4, 0.1) == pytest.approx(prior.CAR[2])
+    assert _at(o2, x2, 0.4 + 2.2, 0.1) == pytest.approx(prior.CAR[2])  # nose to the garage
+    assert np.isnan(_at(o2, x2, 0.4, 0.1 + 1.3))                        # 1.9 m wide

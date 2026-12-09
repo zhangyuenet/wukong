@@ -859,6 +859,36 @@ decisions are the owner's):
     them, other parameters).
   - Next: a private scene of the owner's house (step 6's second half), flown with this
     prior.
+- **Taking off from a driveway** (2026-12-08, step 6, its second half begun): the private
+  scene of the owner's house (`private/`, made from the lot survey and the 2023 lidar,
+  which it matches to 0.06 m in median roof height), flown offline from the front
+  driveway, where the owner will take off. No spot on the lot has the 3.5 m open column
+  the drone asked for (the widest is under crowns; the lawn has 3 m); on the driveway's
+  lawn side nothing taller than a person stands within 2.9 m. Every rule that met a
+  narrower column closed it in turn (knowledge episode of 2026-12-08):
+  - the site gives the column's radius (the map's `takeoff: open_column_radius`; 2.5 m
+    there), 3.5 m by default;
+  - where the drone's body is wholly inside the column, a no-fly zone counts only by its
+    part inside it, in the plan check and the planner; a leg across the column's edge is
+    checked in two parts, as the planner checks each point: out of the column from the
+    edge on, no nearer a zone than there, and into it (the way home) no nearer than the
+    nearer of its ends;
+  - the prior's trees and the rest count from 2.5 m (a car parked on the driveway in the
+    2023 lidar refused the spot, and with the shrubs round it closed everything within
+    5 m up to 7 m), and its cells inside the column are no zone.
+  The 14 scenes fly offline exactly as before. A public scene, `driveway` (two_storey's
+  house, the takeoff point at the street end of its driveway between two crowns 2.8 and
+  3.0 m off, a prior with a parked car), is refused with 3.5 m and passes with 2.5 m
+  offline (26 photos, as two_storey); in Gazebo it passed once (31/31 segments right,
+  `log/eval_m2/20261208-233852`) and once missed 6.65 m of the main east gutter above the
+  garage, as two_storey has before (`log/eval_m2/20261208-232031`). In the column the
+  truth check counts only the branches reaching into it, with the whole tree margin,
+  while the drone's body, 1.0 m, not the planning reach, is inside it: Gazebo's position
+  drifted 1.3 m from its axis. The owner's scene now gets past
+  takeoff, the overview photo and the house type and surveys from above the roof (6
+  stations, 3 of 9 eaves, 4 photos, nothing too close); its long sides are the next
+  problem: the house is 13 m wide with its overhangs on a 15 m lot, so they are only
+  reached from above.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

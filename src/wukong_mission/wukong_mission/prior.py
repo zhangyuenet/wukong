@@ -44,6 +44,13 @@ PRIOR_OTHER = 'trees and the rest (site prior)'
 # Lower than this is not a no-fly zone of the prior (a fence, a car, a hedge): as for
 # what the drone sees (inspection.surfaces_from_heightmap).
 MIN_HEIGHT = 0.8                    # m
+# Of the rest, lower than this is not a no-fly zone of the prior either, nor a reason to
+# doubt the takeoff spot (over_column): a car, a bin, a fence, a hedge is in plain sight,
+# solid to the depth cameras whenever the drone flies that low, and it may move. A car
+# parked on a driveway when the data was taken, grown by the tree margin and the prior's
+# error, closed the space round the takeoff spot up to 7 m (offline). Crowns and poles,
+# which the cameras may miss in part, stand higher.
+PLAIN_SIGHT = 2.5                   # m
 # A building in the prior is at least this tall; lower raised cells are left out of the
 # buildings told apart (target_mask).
 MIN_BUILDING = 2.5                  # m
@@ -471,7 +478,9 @@ def building_cells(prior: SitePrior, placement: Placement, measured: 'HeightMap'
 def zones(prior: SitePrior, placement: Placement, target: Optional[np.ndarray],
           margin: float, tree_margin: float, seen: Optional[np.ndarray] = None,
           labels: Optional[np.ndarray] = None,
-          each: Optional[Dict[int, Placement]] = None) -> Tuple[HeightField, ...]:
+          each: Optional[Dict[int, Placement]] = None,
+          column: Optional[Tuple[Tuple[float, float], float]] = None
+          ) -> Tuple[HeightField, ...]:
     """
     Return the prior's no-fly zones where it now lies, the house to inspect left out.
 
@@ -488,17 +497,30 @@ def zones(prior: SitePrior, placement: Placement, target: Optional[np.ndarray],
     across a 2.4 m gap, which kept the roof ring off close_neighbours' east eave
     (offline). The rest is kept wherever it is, seen or not: of a bare tree the depth
     cameras see only some branches, and between them the ground.
+
+    column, the open column the operator confirmed clear ((north, east), radius): the
+    cells in it where the prior now lies are left out. The operator's look stands for
+    the column, as before takeoff (over_column), and a placement that moves a crown, or
+    a car parked there when the data was taken, into it does not close it: the plan
+    check then counts none of the prior inside it (Limits.column_radius).
     """
     if not prior.has_heights:
         return ()
     out = []
 
-    def field(grid: np.ndarray, name: str, keep: float, at: Placement) -> None:
-        i, j = np.nonzero(np.nan_to_num(grid, nan=-1.0) >= MIN_HEIGHT)
+    def field(grid: np.ndarray, name: str, keep: float, at: Placement,
+              low: float = MIN_HEIGHT) -> None:
+        i, j = np.nonzero(np.nan_to_num(grid, nan=-1.0) >= low)
         if not len(i):
             return
         cells = {(int(a), int(b)): float(grid[a, b]) for a, b in zip(i, j)}
         origin = (prior.origin[0] + at.shift[0], prior.origin[1] + at.shift[1])
+        if column is not None:
+            inside = HeightField(origin, prior.res, cells).part_near(*column)
+            for c in (inside.cells if inside is not None else ()):
+                del cells[c]
+            if not cells:
+                return
         out.append(HeightField(origin, prior.res, cells, name, keep + at.error))
 
     built = np.array(prior.buildings, dtype=float)
@@ -510,26 +532,27 @@ def zones(prior: SitePrior, placement: Placement, target: Optional[np.ndarray],
             field(np.where(labels == k, built, np.nan), PRIOR_BUILDINGS, margin, at)
         built[np.isin(labels, list(each))] = np.nan
     field(built, PRIOR_BUILDINGS, margin, placement)
-    field(np.array(prior.other, dtype=float), PRIOR_OTHER, tree_margin, placement)
+    field(np.array(prior.other, dtype=float), PRIOR_OTHER, tree_margin, placement, PLAIN_SIGHT)
     return tuple(out)
 
 
 def over_column(prior: SitePrior, at: Tuple[float, float], radius: float,
-                min_altitude: float) -> Optional[str]:
+                above: float) -> Optional[str]:
     """
     Return what the prior shows standing over the open column, if anything; else None.
 
-    Where the prior shows it, above the lowest altitude flown. The operator looks at
-    the column and confirms it clear before takeoff: the prior is a check on that look
-    (a crown high over a slope is easy to miss), not a reason to doubt it wherever the
-    prior may lie. Its zones still keep their margins, as far off as it may be.
+    Where the prior shows it, at least `above` high. The operator looks at the column
+    and confirms it clear before takeoff: the prior is a check on that look (a crown
+    high over a slope is easy to miss), not a reason to doubt it wherever the prior may
+    lie, nor about what stands in plain sight lower down and may have moved since (a
+    car on a driveway). Its zones still keep their margins, as far off as it may be.
     """
     if not prior.has_heights:
         return None
     cn, ce = prior.cell_centres()
     near = np.hypot(cn - at[0], ce - at[1]) <= radius + prior.res / 2
     for grid, what in ((prior.buildings, 'a building'), (prior.other, 'a tree or a pole')):
-        tall = near & (np.nan_to_num(grid, nan=0.0) >= min_altitude)
+        tall = near & (np.nan_to_num(grid, nan=0.0) >= above)
         if tall.any():
             return (f'the site prior shows {what} up to {float(np.nanmax(grid[tall])):.1f} m '
                     f'within {radius:g} m of the takeoff point')

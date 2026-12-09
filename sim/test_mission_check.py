@@ -35,3 +35,28 @@ def _loaded_range(*args):
 ])
 def test_the_depth_range_given_is_the_one_the_perception_modules_load(args, expected):
     assert _loaded_range(*args) == expected
+
+
+def test_in_the_open_column_only_a_branch_reaching_into_it_counts():
+    sys.path.insert(0, HERE)
+    import mission_check
+    import raycast
+    # A branch 2.55 m north of the takeoff point, 6 m up. 起飞点以北 2.55 米、6 米高的枝条。
+    box = raycast.boxes_from([[0.0, 2.8, 6.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5]])
+    branch = [('tree', box, (2.8, 0.0, 0.25, 6.25))]
+    up = ((0.0, 0.0, 2.0), (0.0, 0.0, 8.0))
+    assert mission_check._near_tree(*up, branch) is not None
+    assert mission_check._near_tree(*up, branch, (2.5, 1.0)) is None
+    assert mission_check._near_tree(*up, branch, (3.0, 1.0)) is not None
+    # The body wholly inside up to 1.5 m from the axis; beyond, the tree margin.
+    # 机体整个在通道内只到离轴 1.5 米；再往外用树木余量。
+    near = ((1.4, 0.0, 6.0), (1.4, 0.0, 6.0))                      # 1.15 m from the branch
+    assert mission_check._near_tree(*near, branch, (2.5, 1.0)) is None
+    out = ((1.6, 0.0, 6.0), (1.6, 0.0, 6.0))
+    assert mission_check._near_tree(*out, branch, (2.5, 1.0)) is not None
+    # A branch inside the column keeps the tree margin, from anywhere (Codex, PR 27).
+    # 通道内的枝条在任何位置都保留树木余量。
+    inside = raycast.boxes_from([[0.0, 1.7, 6.0, 0.0, 0.0, 0.0, 0.2, 0.2, 0.2]])
+    near = mission_check._near_tree((-1.0, 0.0, 6.0), (-1.0, 0.0, 6.0),
+                                    [('tree', inside, (1.7, 0.0, 0.1, 6.1))], (2.5, 1.0))
+    assert near is not None and near[2] == '2.6 m from a branch'

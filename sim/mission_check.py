@@ -178,14 +178,20 @@ class RayCastDepth:
 CLEARANCE = 1.0   # m: closer than this to a real building counts as a collision
 
 
-def _near_tree(a, b, trees_):
-    """Where the leg a -> b comes within the tree margin of a branch or under a crown, or None."""
+def _near_tree(a, b, trees_, column: Optional[Tuple[float, float]] = None):
+    """
+    Where the leg a -> b comes within the tree margin of a branch or under a crown, or None.
+
+    column: the open column the operator confirms clear above the takeoff point (0, 0),
+    (radius, the drone's body, evaluate.COLUMN_BODY): where the body is wholly inside it,
+    only the branches reaching into the column count (evaluate.branch_distance).
+    """
     n = max(1, int(math.dist(a, b) / 0.25))
     k = np.linspace(0.0, 1.0, n + 1)[:, None]
     ned = np.array(a) + k * (np.array(b) - np.array(a))       # (north, east, altitude)
     enu = ned[:, [1, 0, 2]]
     for name, boxes, (tn, te, radius, top) in trees_:
-        d = raycast.box_distance(enu, boxes)
+        d = evaluate.branch_distance(enu, boxes, column)
         i = int(np.argmin(d))
         if d[i] < trees.TREE_MARGIN:
             return name, tuple(ned[i]), f'{d[i]:.1f} m from a branch'
@@ -254,7 +260,8 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
             if off is not None:
                 problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
                                 f'{new[2]:.1f} leaves the lot at N {off[0]:.1f} E {off[1]:.1f}')
-            near = _near_tree(pos, new, trees_)
+            near = _near_tree(pos, new, trees_, (limits.column_radius, evaluate.COLUMN_BODY)
+                              if limits.column_radius > 0.0 else None)
             if near:
                 name, (n, e, z), what = near
                 problems.append(f'skill {i + 1}: leg to N {new[0]:.1f} E {new[1]:.1f} alt '
@@ -406,7 +413,7 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     plan = task.plan()
     t0 = time.time()
     solid = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'), skip_debris=True)
-    flight = fly(task, plan, start, world.limits, solid, trees_,
+    flight = fly(task, plan, start, task.world.limits, solid, trees_,
                  [tuple(p) for p in truth.get('lot', [])])
     photos, problems = flight.photos, flight.problems
     if recorder is not None:
