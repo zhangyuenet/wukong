@@ -379,3 +379,19 @@ def test_a_gutter_carried_on_stops_at_its_corner_and_at_another_piece_of_it():
     # A lower eave round the corner is the garage's, not this one's.
     low = Eave('lower east gutter', (12.0, 6.0), (19.0, 6.0), 3.0, 90.0)
     assert lengthened(hm, [south, low])[0].end[1] == pytest.approx(6.4, abs=0.21)
+
+
+def test_paths_start_in_the_open_column_as_check_plan_lets_them():
+    """A crown 2.6 m off: from the column's axis a path out; without the column none."""
+    crown = HeightField((2.6, -0.75), 0.5, {(i, j): 9.0 for i in range(3) for j in range(3)},
+                        'crown', margin=3.0)
+    lim = Limits(no_fly=(crown,), max_altitude=18.0)
+    assert not Planner(lim, home=(0.0, 0.0)).free((0.0, 0.0, 6.0))
+    column = Planner(Limits(no_fly=(crown,), max_altitude=18.0, column_radius=2.5,
+                            column_body=1.75), home=(0.0, 0.0))
+    assert column.free((0.0, 0.0, 6.0)) and not column.free((1.0, 0.0, 6.0))
+    assert column.zones_at((0.0, 0.0, 6.0)) == []
+    route = column.path((0.0, 0.0, 6.0), (-8.0, 0.0, 6.0))
+    assert route is not None
+    assert check_plan([GoTo(*p) for p in route] + [ReturnHome()], column.limits,
+                      initial=(0.0, 0.0, 6.0)).ok

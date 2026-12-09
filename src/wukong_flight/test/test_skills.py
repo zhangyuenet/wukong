@@ -266,3 +266,62 @@ def test_whatever_is_measured_within_a_margin_is_within_its_cells():
             assert field.inflated(3.0).contains(*p)
         if field.inflated(0.0).contains(*p):
             assert field.within(0.5).contains(*p)          # the zone itself, in every margin
+
+
+def _crown(north, east, name='crown'):
+    """Return a crown's cells from (north, east): 1.5 m square, 9 m tall, tree margin 3 m."""
+    from wukong_flight.skills import HeightField
+    cells = {(i, j): 9.0 for i in range(3) for j in range(3)}
+    return HeightField((north, east), 0.5, cells, name, margin=3.0)
+
+
+def test_a_margin_stops_at_the_open_columns_edge():
+    """A crown 2.6 m off closes the takeoff point with its 3 m; the column 2.5 m round it not."""
+    crown = _crown(2.6, -0.75)                     # north 2.6..4.1, east -0.75..0.75
+    plan = [Takeoff(6.0), Scan('look round'), GoTo(0.0, 0.0, 2.0), TakePhoto('overview'),
+            ReturnHome()]
+    assert not check_plan(plan, Limits(no_fly=(crown,))).ok
+    column = Limits(no_fly=(crown,), column_radius=2.5, column_body=1.75)
+    assert check_plan(plan, column).ok
+    # Where the body is wholly inside it, 0.75 m round the axis. 机体整个在通道内的范围。
+    assert check_plan([Takeoff(6.0), GoTo(0.7, 0.0, 6.0), Scan('x'), ReturnHome()], column).ok
+    # Out of it the margin holds as ever: away from the crown, but not nearer it.
+    # 出了通道，余量照常：可以远离树冠，不能更靠近。
+    assert check_plan([Takeoff(6.0), GoTo(-3.0, 0.0, 6.0), Scan('x'), ReturnHome()],
+                      column).ok
+    errors = check_plan([Takeoff(6.0), GoTo(0.9, 0.0, 6.0), ReturnHome()], column).errors
+    assert any('nearer no-fly box crown than it starts' in e for e in errors)
+    # A plan made in flight from the column, as Mission checks one. 飞行中从通道内开始的计划。
+    assert check_plan([GoTo(0.0, 0.0, 3.0), Scan('x'), ReturnHome()], column,
+                      initial=(0.0, 0.0, 8.0)).ok
+
+
+def test_what_stands_inside_the_open_column_keeps_its_margin_there():
+    """A branch seen a cell's width or more inside the column counts; one on its edge not."""
+    plan = [Takeoff(6.0), Scan('look round'), ReturnHome()]
+    column = {'column_radius': 2.5, 'column_body': 1.75}
+    assert check_plan(plan, Limits(no_fly=(_crown(2.1, -0.75),), **column)).ok
+    errors = check_plan(plan, Limits(no_fly=(_crown(1.9, -0.75),), **column)).errors
+    assert any('within 3.0 m of no-fly box crown' in e for e in errors)
+    # Any other zone counts whole if it reaches in. 其他禁飞区伸进通道就整体计入。
+    near = Box(north_min=1.9, north_max=6, east_min=-1, east_max=1, top=9, name='shed')
+    errors = check_plan(plan, Limits(no_fly=(near,), **column)).errors
+    assert any('within 2.0 m of no-fly box shed' in e for e in errors)
+    far = Box(north_min=2.6, north_max=6, east_min=-1, east_max=1, top=9, name='shed')
+    assert check_plan(plan, Limits(no_fly=(far,), **column)).ok
+
+
+def test_the_way_home_comes_into_the_open_column_no_nearer_than_it_ends():
+    """Into the column as out of it, the other way round: from the far side, not past the crown."""
+    column = Limits(no_fly=(_crown(2.6, -0.75),), column_radius=2.5, column_body=1.75)
+    assert check_plan([GoTo(-8.0, 0.0, 6.0), ReturnHome()], column,
+                      initial=(-8.0, 0.0, 6.0)).ok
+    errors = check_plan([GoTo(8.0, 0.0, 6.0), ReturnHome()], column,
+                        initial=(8.0, 0.0, 6.0)).errors
+    assert any('goes nearer no-fly box crown than it ends' in e for e in errors)
+    # Over the crown's margin it may come from anywhere. 从树冠余量上方可以从任何方向来。
+    assert check_plan([GoTo(8.0, 0.0, 12.5), ReturnHome()], column,
+                      initial=(8.0, 0.0, 12.5)).ok
+    errors = check_plan([GoTo(-8.0, 0.0, 6.0), GoTo(0.3, 2.0, 6.0), GoTo(0.0, 0.0, 6.0),
+                         ReturnHome()], column, initial=(-8.0, 0.0, 6.0)).errors
+    assert any('crown' in e for e in errors)

@@ -151,6 +151,18 @@ def test_a_flight_near_a_branch_or_under_a_crown_is_a_problem():
     assert on_ground == []                       # standing on the ground is not flying
 
 
+def test_in_the_open_column_a_branch_counts_only_nearer_than_its_edge():
+    """A branch 2.7 m east of the takeoff point, the operator's column 2.5 m round it."""
+    truth = {'obstacles': [{'name': 'tree_1', 'at': [0.0, 2.8],
+                            'boxes': [[2.8, 0.0, 6.0, 0, 0, 0, 0.2, 0.2, 2.0]]}]}
+    up = _Poses((0.0, 0.0, 6.0), (0.3, 0.4, 6.0), (-1.3, -0.3, 6.0))   # Gazebo's drift
+    assert evaluate.near_trees(truth, up)[0].startswith('TOO CLOSE: 2.3 m from tree_1')
+    assert evaluate.near_trees({**truth, 'open_column_radius': 2.5}, up) == []
+    # The body no longer wholly inside: the tree margin. 机体不再整个在通道内：用树木余量。
+    assert evaluate.near_trees({**truth, 'open_column_radius': 2.5},
+                               _Poses((0.0, 1.6, 6.0))) != []
+
+
 def test_debris_below_the_lip_is_noted_with_the_angle_it_needs():
     # Wet leaves 0.03 m thick, seen from 6 m out and 1.2 m above the lip: 11 deg
     # down, while their top shows only from atan(0.10 / 0.13) = 38 deg. Judged

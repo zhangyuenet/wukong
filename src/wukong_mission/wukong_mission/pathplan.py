@@ -18,7 +18,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from wukong_flight.skills import HeightField, Limits, margin_of, on_lot
+from wukong_flight.skills import column_part, HeightField, in_column, Limits, margin_of, on_lot
 
 Point3 = Tuple[float, float, float]      # north, east, altitude
 CAMERA_ABOVE_BODY = 0.26                 # m, x500_depth camera mount
@@ -39,6 +39,20 @@ class Planner:
         # 起飞点：给出时路径也要在 max_distance 以内，与 check_plan() 一致（绕过联排一端的
         # 路线曾超出）。
         self.home = home
+        # Where the body is wholly inside the open column above it, the zones' parts
+        # inside the column, as check_plan() counts them (Limits.column_radius).
+        # 机体整个在起飞通道内时，只算禁飞区在通道内的部分，与 check_plan() 一致。
+        self.inner: Optional[list] = None
+        if home is not None and limits.column_radius > 0.0:
+            parts = ((column_part(z, home, limits.column_radius), margin_of(z, limits))
+                     for z in limits.no_fly)
+            self.inner = [z.inflated(m) for z, m in parts if z is not None]
+
+    def zones_at(self, p: Sequence[float]) -> list:
+        """Return the inflated zones that count at p: in the open column, their parts in it."""
+        if self.inner is not None and in_column(self.limits, self.home, p):
+            return self.inner
+        return self.zones
 
     # -- collision --------------------------------------------------------------------
 
@@ -51,7 +65,7 @@ class Planner:
             return False
         if not on_lot(lim.lot, p[0], p[1]):
             return False
-        return not any(z.contains(*p) for z in self.zones)
+        return not any(z.contains(*p) for z in self.zones_at(p))
 
     def segment_free(self, a: Point3, b: Point3) -> bool:
         n = max(1, int(math.ceil(math.dist(a, b) / self.step)))
@@ -78,7 +92,7 @@ class Planner:
                 return f'more than {lim.max_distance:g} m from home'
             if not on_lot(lim.lot, p[0], p[1]):
                 return f'off the lot at N {p[0]:.1f} E {p[1]:.1f}'
-            for z in self.zones:
+            for z in self.zones_at(p):
                 if z.contains(*p):
                     return (f'{z.name or "a no-fly zone"} with its margin, at N {p[0]:.1f} '
                             f'E {p[1]:.1f} alt {p[2]:.1f}')

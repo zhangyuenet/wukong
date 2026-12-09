@@ -338,6 +338,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     # 放置飞机。
     facing = float(cfg.get('takeoff_facing_deg', 0.0))
     truth['takeoff_facing_deg'] = facing
+    # The open column the operator confirms clear above the takeoff point, where
+    # the spot allows less than SurveyConfig's: a driveway beside a garage.
+    # 操作员确认开阔的起飞竖直通道半径，起飞点只有比默认值小的空间时给出（例如车库旁的车道）。
+    if 'open_column_radius' in cfg:
+        rough['takeoff'] = {'open_column_radius': float(cfg['open_column_radius'])}
+        truth['open_column_radius'] = float(cfg['open_column_radius'])
+    # Survey stations the scene's trees stand in the way of, skipped every run: the
+    # evaluation keeps a run only for more (scripts/eval_m2.sh).
+    # 场景里的树挡住、每次都会跳过的测绘站点数；评估只在跳过更多时保留运行目录。
+    truth['skipped_stations'] = int(cfg.get('skipped_stations', 0))
     with open(os.path.join(out, 'spawn_pose'), 'w', encoding='utf-8') as f:
         f.write(f'0,0,0,0,0,{math.radians(90.0 - facing):.4f}\n')
     world_name = f'wukong_{name}'
