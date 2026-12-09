@@ -149,6 +149,9 @@ SLOPE_TOLERANCE = 0.01      # m
 # 29 deg less a degree, as they are sampled every FLIGHT_STRIDE pixels.
 # 飞行中建图的深度帧最低（最高）的射线：相机的 29 度，减去隔像素取样少掉的约 1 度。
 FRAME_VIEW_DEG = 28.0
+# The depth frames' half width, as FRAME_VIEW_DEG: 36.5 deg (73 deg across) less
+# a degree. 深度帧的半宽，同 FRAME_VIEW_DEG：36.5 度（全宽 73 度）减去约 1 度。
+FRAME_SIDE_DEG = 35.5
 # A leg rising or falling no more steeply than this flies as level: it needs
 # no level start (sloped). 坡度不超过这么多的一段按平飞对待，不需要先平飞。
 LEVEL_DEG = 5.0

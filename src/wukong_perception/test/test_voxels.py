@@ -230,6 +230,20 @@ def test_beside_and_above_the_drone_is_unseen_by_a_level_camera():
     assert m.first_blocked(CAM, (4.0, 0.0, 5.0), radius=1.0) == 0.0
 
 
+def test_blocking_says_where_and_whether_it_was_seen_occupied():
+    """Unseen beside the drone, it may be looked at; a wall seen ahead, not."""
+    m = VoxelMap((0.0, 0.0))
+    _wall_scan(m)
+    d, (n, e, z), hit = m.blocking(CAM, (4.0, 0.0, 5.0), radius=1.0)
+    assert d == 0.0 and not hit and math.hypot(n, e) <= 1.0 + m.res
+    assert m.first_blocked(CAM, (4.0, 0.0, 5.0), radius=1.0) == d
+    m.assume_free(Ball(CAM, 2.0))
+    d, (n, e, z), hit = m.blocking(CAM, (7.5, 0.0, 5.0), radius=1.0)
+    assert hit and n == pytest.approx(8.1, abs=m.res) and d == m.first_blocked(
+        CAM, (7.5, 0.0, 5.0), radius=1.0)
+    assert m.blocking(CAM, (4.0, 0.0, 5.0), radius=1.0) is None
+
+
 def test_the_open_column_above_the_takeoff_point_is_free():
     m = VoxelMap((0.0, 0.0))
     m.assume_free(Column((0.0, 0.0), 2.0, 0.0, 7.0))

@@ -11,7 +11,6 @@
 seed: 11
 target: house
 open_column_radius: 2.5
-skipped_stations: 2             # the high ring's next two: the west crown is in the way
 buildings:
   - name: house
     center: [11.0, -8.75]        # north, east of the takeoff point

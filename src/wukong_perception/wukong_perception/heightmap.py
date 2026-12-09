@@ -731,6 +731,7 @@ def eave_lines(hm: HeightMap, cells: List[EdgeCell], min_length: float = 2.0,
     lines = _merge_collinear(lines)
     lines = [_extend(hm, e) for e in lines]
     lines = _merge_collinear(lines)       # extended pieces may now overlap
+    lines = _join_hidden(hm, lines)
     lines = _snap_corners(lines, hm=hm, building=building)
     # The rise test is only reliable enough for short lines, which is where the
     # false ones are (a gable apex is about 2 m); long eaves are kept as they are.
@@ -920,6 +921,56 @@ def _snap_corners(lines: List[Eave], reach: float = 1.5, height_tol: float = 0.4
             for e, (s0, s1) in zip(lines, ends)]
 
 
+def _join_hidden(hm: HeightMap, lines: List[Eave], reach: float = 10.0, apart: float = 3.0
+                 ) -> List[Eave]:
+    """
+    Join two pieces of one eave further apart than _merge_collinear joins, seen at both ends.
+
+    Two pieces on one line at one height (as _merge_collinear tells), more than
+    `apart` and at most `reach` metres apart, are one eave where nothing seen
+    between them says otherwise: walked from one towards the other as runs_on
+    walks past an eave's end, the roof at the eave's height, nothing seen, or for
+    a short way what is under the overhang, and nothing as high a metre out,
+    however long the stretch not seen. Offline, on the driveway scene
+    (2026-12-09), the main block's east eave over the garage was 13 m from the
+    high ring, out of the depth camera's range, and no roof station stood over
+    it: 4.6 m of the roof by it was never seen, and the eave came out as two
+    pieces, 3.6 m and 2.0 m, the gutter between them missed.
+    两段在同一直线、同一高度上的屋檐，相距超过 apart、不超过 reach 米，中间看到的东西没有
+    与之矛盾（像 runs_on 越过屋檐端点那样走过去：屋面在屋檐高度，或者完全没看到，或者
+    短短一段是屋檐下面的东西；外侧 1 米没有一样高的东西），不论没看到的一段多长，就是
+    同一条屋檐。
+    """
+    lines = list(lines)
+    joined = True
+    while joined:
+        joined = False
+        for a in range(len(lines)):
+            for b in range(len(lines)):
+                if a == b:
+                    continue
+                e, f = lines[a], lines[b]
+                d = np.array(e.end) - np.array(e.start)
+                d /= np.linalg.norm(d) or 1.0
+                for at_end, ref, way in ((True, e.end, d), (False, e.start, -d)):
+                    # f past this end of e, measured along e. f 在 e 这一端之外（沿 e 量）。
+                    gap = min((np.array(p) - np.array(ref)) @ way for p in (f.start, f.end))
+                    if not apart < gap <= reach:
+                        continue
+                    one = _merge_collinear([e, f], gap=gap + 0.5)
+                    if len(one) == 1 and runs_on(hm, e, at_end, gap=reach,
+                                                 reach=gap + 0.5) >= gap - hm.res:
+                        joined = True
+                        break
+                if joined:
+                    lines[a] = one[0]
+                    del lines[b]
+                    break
+            if joined:
+                break
+    return lines
+
+
 def _hidden(hm: HeightMap, building: np.ndarray, e: Eave, a: np.ndarray, b: np.ndarray,
             gap: float = 1.0) -> bool:
     """
@@ -1007,7 +1058,7 @@ def _extend(hm: HeightMap, e: Eave, max_extend: float = 3.0) -> Eave:
 
 
 def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float = 10.0,
-            apart: Optional[np.ndarray] = None) -> float:
+            apart: Optional[np.ndarray] = None, under: float = 0.6) -> float:
     """
     How far past one end the roof runs on at the eave's height, where its edge was not measured.
 
@@ -1017,10 +1068,13 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
     the line or just inside it (as _extend looks), the roof at the eave's height
     (within 0.5 m) goes on; not seen at all, for up to `gap`, it may. It stops
     where what is seen there is not that roof (the ground past a corner or a
-    gable, a taller part), where the roof goes on outwards too, 1 m out (a wing
-    in front: scans not quite lined up spread a roof's edge half a metre out, as
-    on tree_front's garage), or on a cell of `apart` (another building).
-    Returns the distance to the last cell of that roof, 0 if none.
+    gable, a taller part). Something lower for at most `under`, with the roof
+    seen again past it, is what is under the overhang, the eave above it not
+    seen there: it walks on. It stops too where the roof goes on outwards, 1 m
+    out, the line seen there or not (a wing in front: scans not quite lined up
+    spread a roof's edge half a metre out, as on tree_front's garage), or on a
+    cell of `apart` (another building). Returns the distance to the last cell of
+    that roof, 0 if none.
 
     In Gazebo (2026-12-08) the garage's south gutter behind tree_front's tree
     was measured 2.6 m long, its west 1.4 m not seen; past that the garage roof
@@ -1028,6 +1082,11 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
     the report said nothing. And the house's south eave was measured 2.8 m short
     of its corner, where just inside its edge only the ground under the
     overhang was seen, the roof above it not: the edge itself was, on the line.
+
+    In Gazebo (2026-12-09) on driveway, the house's east eave over the garage
+    came out in two pieces 4.6 m apart. From the north one the roof ran on for
+    3.4 m, then on one 0.2 m row only the garage's ridge was seen on the line,
+    under the overhang; the eave's height was seen again just past it.
     """
     o = np.array(e.outward)
     h = e.height - hm.ground_level
@@ -1042,12 +1101,16 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
             return float(hm.top[i, j]), (i, j)
         return math.nan, None
 
-    last = unseen = s = 0.0
+    last = unseen = lower = s = 0.0
     while s < reach:
         s += hm.res
         p = p0 + d * s
         seen = [(t, c) for t, c in (top(p - o * k) for k in (0.0, 0.15, 0.15 + hm.res))
                 if math.isfinite(t)]
+        # A wing in front stops it, seen there or not. 前面有一翼就停下，不论这里看没看到。
+        out, _ = top(p + o * 1.0)
+        if math.isfinite(out) and out > h - 0.5:
+            break
         if not seen:
             unseen += hm.res
             if unseen > gap:
@@ -1055,13 +1118,14 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
             continue
         roof = [c for t, c in seen if abs(t - h) < 0.5]
         if not roof:
-            break
-        out, _ = top(p + o * 1.0)
-        if math.isfinite(out) and out > h - 0.5:
-            break
+            # Lower, for a short way: what is under the overhang. 较低且不长：屋檐下面的东西。
+            lower += hm.res
+            if any(t > h for t, _ in seen) or lower > under + 1e-6:
+                break
+            continue
         if apart is not None and any(apart[c] for c in roof):
             break
-        unseen, last = 0.0, s
+        unseen, lower, last = 0.0, 0.0, s
     return round(last, 3)
 
 

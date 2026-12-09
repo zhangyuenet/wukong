@@ -9,9 +9,9 @@ import pytest
 
 from test_geometry import synthetic_house  # noqa: I100 - sibling test module
 from wukong_perception.geometry import Eave
-from wukong_perception.heightmap import (_extend, _merge_collinear, building_rectangle,
-                                         buildings, eave_lines, edge_cells, ground_height,
-                                         HeightMap, roof_cells, runs_on)
+from wukong_perception.heightmap import (_extend, _join_hidden, _merge_collinear,
+                                         building_rectangle, buildings, eave_lines, edge_cells,
+                                         ground_height, HeightMap, roof_cells, runs_on)
 
 
 def _eaves(points, takeoff=(0.0, 0.0)):
@@ -567,6 +567,59 @@ def test_an_eave_past_whose_end_the_roof_runs_on_unseen_is_followed_to_the_talle
     # Measured up to the house's wall: nothing past it.
     whole = Eave('lower south gutter', (12.0, 6.0), (12.0, 11.5), 2.8, 180.0)
     assert runs_on(_garage_behind_a_tree(hole=0.0), whole, at_end=False) < 0.5
+
+
+def _east_eave_over_a_garage(hole=(9.7, 14.3), between=np.nan, wing=None):
+    """
+    Return the driveway scene's main east eave as one flight saw it: the roof unseen by it.
+
+    The main roof (east -16..-2.2) 5.6 m high at its east eave, sloping up westwards;
+    a garage roof east of it, 2.6 to 4.4 m. Between north `hole`, the main roof's
+    last 1.4 m and the garage roof under it are not seen (between: what was seen
+    there instead). wing: (north, north) of a part as high as the eave 1 m out.
+    """
+    res = 0.2
+    north, east = np.arange(4.0, 18.0, res) + res / 2, np.arange(-8.0, 4.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    top = np.zeros_like(nn)
+    main = (nn > 6.0) & (nn < 16.0) & (ee < -2.2)
+    top[main] = (5.6 + 0.45 * (-2.2 - ee))[main]
+    garage = (nn > 6.0) & (nn < 14.0) & (ee >= -2.2)
+    top[garage] = (2.6 + 0.45 * np.minimum(nn - 6.0, 14.0 - nn))[garage]
+    top[(nn > hole[0]) & (nn < hole[1]) & (ee > -3.6) & (ee < 0.0)] = between
+    if wing is not None:
+        top[(nn > wing[0]) & (nn < wing[1]) & (ee > -2.2) & (ee < 0.0)] = 5.6
+    return HeightMap((4.0, -8.0), res, top, ground_level=0.0)
+
+
+def test_two_pieces_of_an_eave_with_its_roof_unseen_between_them_are_one():
+    # Offline, driveway (2026-12-09): the east eave over the garage came out as 3.6 m
+    # and 2.0 m, 4.6 m of the roof by it never seen; the gutter between was missed.
+    south = Eave('upper east gutter', (6.0, -2.2), (9.6, -2.2), 5.6, 90.0)
+    north = Eave('upper east gutter', (14.2, -2.2), (16.0, -2.2), 5.6, 90.0)
+    for pieces in ([south, north], [north, south],
+                   [Eave(north.name, north.end, north.start, 5.6, 90.0), south]):
+        one = _join_hidden(_east_eave_over_a_garage(), pieces)
+        assert len(one) == 1
+        assert sorted((one[0].start[0], one[0].end[0])) == pytest.approx([6.0, 16.0], abs=0.1)
+    # Seen between them, and not the roof (the ground, a gap between two roofs): two.
+    assert len(_join_hidden(_east_eave_over_a_garage(between=0.0), [south, north])) == 2
+    # A part as high as the eave in front of it between them: two.
+    assert len(_join_hidden(_east_eave_over_a_garage(wing=(11.0, 12.0)), [south, north])) == 2
+    # Further apart than reach: two.
+    assert len(_join_hidden(_east_eave_over_a_garage(), [south, north], reach=4.0)) == 2
+    # Pieces at different heights, or a step apart across the line, are not one eave.
+    assert len(_join_hidden(_east_eave_over_a_garage(), [
+        south, Eave(north.name, north.start, north.end, 6.2, 90.0)])) == 2
+    assert len(_join_hidden(_east_eave_over_a_garage(), [
+        south, Eave(north.name, (14.2, -1.2), (16.0, -1.2), 5.6, 90.0)])) == 2
+    # Gazebo, the same scene: on the line between them, only the garage's ridge under
+    # the overhang was seen, on one row. For 0.4 m, one; for a metre, two.
+    for rows, pieces in ((2, 1), (5, 2)):
+        hm = _east_eave_over_a_garage()
+        i, j = (int((at - lo) / hm.res + 0.5) for at, lo in ((9.8, 4.0), (-2.6, -8.0)))
+        hm.top[i:i + rows, j:j + 4] = 4.4
+        assert len(_join_hidden(hm, [south, north])) == pieces
 
 
 def test_an_eave_whose_edge_is_seen_past_its_end_but_not_the_roof_behind_runs_on():

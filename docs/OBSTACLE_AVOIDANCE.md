@@ -297,6 +297,15 @@ tree crown or under a porch roof are not.
     (the map's `takeoff: open_column_radius`; a scenario's `open_column_radius`): the
     owner's driveway, between a garage, a porch roof and two crowns, has 2.5 m, and no
     spot on that lot has 3.5 m (2026-12-08).
+  - **Leaving a narrow one**: a way out is flown, like every way, only where the swept
+    body is seen free. Looking along it, the depth frame (73° wide) leaves the body's
+    front corners unseen for about 2 m, and at the edge of a 2.5 m column they are no
+    longer inside it: on the owner's driveway every way out was blocked there, by
+    unseen space at the body's front corners (2026-12-09). So when a look along the way has not freed it,
+    the drone looks at what first blocks it, once from each spot, if that is space not
+    seen at all (no hit there or next to it: rays stop short of what they hit), out of
+    the frame along the way and within the frame looking at it (`VoxelMap.blocking`,
+    `HouseTask._look_at_block`).
   - **Margins stop at its edge**: where the drone's body (the explore radius and a
     voxel, 1.75 m) is wholly inside the column, a no-fly zone counts only by its part
     inside the column (`Limits.column_radius`, in `check_plan` and the planner). What

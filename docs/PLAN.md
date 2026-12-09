@@ -889,6 +889,34 @@ decisions are the owner's):
   stations, 3 of 9 eaves, 4 photos, nothing too close); its long sides are the next
   problem: the house is 13 m wide with its overhangs on a 15 m lot, so they are only
   reached from above.
+- **Leaving a narrow column** (2026-12-09, step 6): from the owner's driveway every way
+  out of the 2.5 m column was refused as not seen free. Looking along a way, the depth
+  frame (73° wide) leaves the body's front corners unseen for about 2 m, and there they
+  are past the column's edge. When a look along the way has not freed it, the drone now
+  looks at what first blocks it, once from each spot, if that is space not seen at all,
+  out of the frame along the way and within the frame looking at it
+  (`HouseTask._look_at_block`, `VoxelMap.blocking`). `driveway` then reaches the four
+  high ring stations it skipped (its `skipped_stations` had blamed the west crown), and
+  the main block's east eave over the garage, 13 m from the high ring and with no roof
+  station over it now, came out as two pieces 4.6 m apart, the gutter between them
+  missed: coverage that had come from skipped stations. Two pieces of an eave on one
+  line at one height, up to 10 m apart, are now one where nothing seen between them says
+  otherwise (`heightmap._join_hidden`). Offline 13 scenes fly exactly as before, row_end
+  reaches a station it skipped and passes, driveway passes (26 photos, 551 m flown
+  instead of 655). In Gazebo (`log/eval_m2/20261209-122845`, `-132756`) driveway skips
+  no station. Its east eave came out in two pieces once more, on one row between them
+  only the garage's ridge seen under the overhang: `runs_on` now walks across something
+  lower for up to 0.6 m when the roof is seen again past it, and the next run measured
+  the eave whole, 10.3 m (on main 6.65 m of its gutter was missed in one of two runs).
+  Both runs still fail, on the porch's gutter (4 m and 1.05 m missed): on main a roof
+  ring station stood over the porch only because high ring stations had been skipped,
+  and the low ring station in front of it falls in the west crown. The owner's
+  private scene, rebuilt to the lidar's roofs (it had not been: the prior's placement
+  claimed up to 3.4 m, and its zones grown by that closed the way home), now surveys from
+  above the roof and flies home with no hold and nothing too close: 7 stations, 3 of the
+  house's eaves, 3 photos, 7 segments skipped for want of a safe viewpoint. Next: a
+  survey that looks where it has not seen yet (the porch), then those segments, the
+  long sides on the narrow lot (knowledge episodes of 2026-12-09).
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
