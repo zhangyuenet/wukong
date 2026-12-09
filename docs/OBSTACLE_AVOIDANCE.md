@@ -2288,7 +2288,9 @@ gimbal, class B):
    the roof on that scene (`close_neighbours`), done the same day: the owner's lot bounds
    every leg, class A+D comes straight down where its down camera sees the column free,
    and the roof ring surveys from above the roof's edge where the high ring cannot stand
-   ([PLAN.md](PLAN.md) M4).
+   ([PLAN.md](PLAN.md) M4). Since 2026-12-09 it goes above the roof again after the low
+   ring where nothing past the roof's edge was seen (`HouseTask._edge_stations`,
+   `heightmap.unseen_edges`).
 7. The site prior's interface; in simulation, priors made from the scene with errors
    (offset, trees grown, a structure missing, snow). Done 2026-12-06 (L0, "The site
    prior"; [PLAN.md](PLAN.md) M4, step 5).

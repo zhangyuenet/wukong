@@ -1313,6 +1313,27 @@ def test_the_roof_ring_goes_above_the_edges_no_high_ring_station_faced():
     assert not any(abs(n - 15.0) < 3.0 and e < -3.9 for (n, e), _ in t._roof_stations())
 
 
+def test_after_the_low_ring_class_a_d_goes_above_where_nothing_past_the_edge_was_seen():
+    """The ground seen all round but for 2 m past 3 m of the front edge: one station there."""
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', facing=0.0)
+    house = _block((15.0, 0.0), (12.0, 9.0), 6.0)            # north 9 .. 21, east -4.5 .. 4.5
+    n, e = np.meshgrid(np.arange(3.0, 27.0, 0.1), np.arange(-10.0, 10.0, 0.1), indexing='ij')
+    n, e = n.ravel(), e.ravel()
+    keep = ~(((n >= 8.9) & (n < 21.1) & (np.abs(e) < 4.6))   # under the house
+             | ((n >= 7.0) & (n < 9.0) & (e > -3.0) & (e < 0.0)))   # not seen
+    t.depth = _Scans(house, np.column_stack([n[keep], e[keep], 0.0 * n[keep]]))
+    t.depth.labels = ['high ring station 1', 'low ring station 2']
+    [(at, face)] = t._edge_stations()
+    assert at == pytest.approx((9.0 + 0.5, -1.5), abs=0.15)            # above the edge, inside
+    assert face == pytest.approx((9.0 - 10.0, -1.5), abs=0.15)         # facing out
+    # Seen there too: nothing to look at. 那里也看到了：不用再看。
+    under = (n >= 8.9) & (n < 21.1) & (np.abs(e) < 4.6)
+    t.depth = _Scans(house, np.column_stack([n, e, 0.0 * n])[~under])
+    t.depth.labels = ['high ring station 1', 'low ring station 2']
+    assert t._edge_stations() == []
+
+
 def test_the_house_is_on_the_owner_s_lot_however_a_neighbour_joins_on():
     """Two roofs across a gap filled by noise: one building, split where the lot ends."""
     from wukong_perception.heightmap import buildings, HeightMap

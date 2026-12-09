@@ -917,6 +917,22 @@ decisions are the owner's):
   house's eaves, 3 photos, 7 segments skipped for want of a safe viewpoint. Next: a
   survey that looks where it has not seen yet (the porch), then those segments, the
   long sides on the narrow lot (knowledge episodes of 2026-12-09).
+- **Looking where nothing past the edge was seen** (2026-12-09, step 6): on driveway the
+  porch's gutter was missed in Gazebo, its east half between the low ring stations'
+  frames (the one in front of it in the west crown's margin); on main a roof ring
+  station had stood over it only because high ring stations were skipped. After the low
+  ring, class A+D now goes above the roof again where, along at least 1 m of the
+  building's outline, no point and no ray was seen past it (`heightmap.unseen_edges`,
+  `unseen_stretches`, `HouseTask._edge_stations`), one station every 6 m at most, as the
+  roof ring's. Offline 13 public scenes fly exactly as before; tree_front and
+  tree_front_prior add one to two stations and pass, their low gutters measured longer
+  (the porch 3.8 m of 4, the garage's south gutter 5.0 m instead of 2.6); the owner's
+  scene adds four and measures what it did. In Gazebo (`log/eval_m2/20261209-150158`,
+  `-153449`) driveway passes twice, 27 of 27 and 26 of 26 right, one station above the
+  porch each time (its gutter 3.8 and 3.6 m), and tree_front_prior passes, 26 of 26, with
+  two. In one driveway run the east eave came out in two pieces again, the second bent
+  0.9 m inwards at its end and so not joined; its gutter was photographed whole all the
+  same. Next: that bend, and the owner's long sides.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

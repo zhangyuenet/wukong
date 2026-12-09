@@ -566,6 +566,140 @@ def _gradient(top: np.ndarray, i: int, j: int, r: int) -> Optional[Tuple[float, 
     return -gi / m, -gj / m
 
 
+def _beyond(hm: HeightMap, i: int, j: int, di: int, dj: int,
+            clear_below: Optional[Callable[[float, float, float], float]], drop: float,
+            reach: float = 1.2) -> Optional[str]:
+    """
+    Return what lies outwards of the roof cell (i, j) along (di, dj), within `reach`.
+
+    'lower': a drop of more than `drop`, seen or seen free from the roof's height
+    down (clear_below, as edge_cells says); 'out': past the height map; 'on': the
+    roof goes on, or only something less than `drop` lower is seen; None: nothing
+    there seen at all. 屋面格子 (i, j) 沿 (di, dj) 往外 reach 以内是什么：'lower'
+    下降超过 drop（看到的，或从屋面高度往下确认为空）；'out' 出了高度图；'on' 屋面继续，
+    或只看到低不到 drop 的东西；None 什么都没看到。
+    """
+    top = hm.top
+    rows, cols = top.shape
+    h = top[i, j]
+    ground = hm.ground_level
+    seen = False
+    for s in range(1, max(3, int(round(reach / hm.res))) + 1):
+        a, b = i + di * s, j + dj * s
+        if not (0 <= a < rows and 0 <= b < cols):
+            return 'out'
+        t = top[a, b]
+        if not np.isfinite(t):
+            if clear_below is not None:
+                n = hm.origin[0] + (a + 0.5) * hm.res
+                e = hm.origin[1] + (b + 0.5) * hm.res
+                if clear_below(n, e, h + ground) - ground < h - drop:
+                    return 'lower'                 # seen free from the roof down
+            continue                               # no data here: look further out
+        seen = True
+        if t >= h - 0.3:
+            return 'on'                            # roof continues
+        if t < h - drop:
+            return 'lower'
+    return 'on' if seen else None
+
+
+def unseen_edges(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: float = 1.8,
+                 clear_below: Optional[Callable[[float, float, float], float]] = None
+                 ) -> List[Tuple[Cell, Tuple[float, float]]]:
+    """
+    Return the roof cells on a building's outline past which nothing at all was seen.
+
+    Each with its outward direction (dn, de). The outline is the edge of `mask`
+    with its holes filled; outwards of such a cell, within 1.2 m, edge_cells
+    found no drop, no roof going on, nothing lower: no point and no ray. Where a
+    roof was seen but never what is past its edge, whether it ends there, and
+    where its gutter runs, is not known. On driveway in Gazebo (2026-12-09) the
+    porch's east half was never seen, nor anything past the half that was, and its
+    gutter was missed. 返回建筑轮廓上外侧什么都没看到的屋面格子，及其朝外方向。轮廓
+    是 mask 填满孔洞后的边缘；这些格子外侧 1.2 米内，edge_cells 既没找到下降、也没看到
+    屋面继续或更低的东西：没有点，也没有射线经过。只看到屋面、没看到边缘外侧时，屋面是否
+    在那里结束、水槽在哪里，都不知道。
+    """
+    rows, cols = mask.shape
+    outside = np.zeros_like(mask, dtype=bool)        # reached from the map's border
+    todo = deque((i, j) for i in range(rows) for j in (0, cols - 1) if not mask[i, j])
+    todo.extend((i, j) for j in range(cols) for i in (0, rows - 1) if not mask[i, j])
+    for c in todo:
+        outside[c] = True
+    while todo:
+        i, j = todo.popleft()
+        for a, b in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+            if 0 <= a < rows and 0 <= b < cols and not mask[a, b] and not outside[a, b]:
+                outside[a, b] = True
+                todo.append((a, b))
+    out = []
+    for i, j in np.argwhere(mask):
+        h = hm.top[i, j]
+        if not np.isfinite(h) or h < min_height:
+            continue
+        dn = de = 0
+        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            a, b = i + di, j + dj
+            if not (0 <= a < rows and 0 <= b < cols) or outside[a, b]:
+                if _beyond(hm, i, j, di, dj, clear_below, drop) in (None, 'out'):
+                    dn += di
+                    de += dj
+        if dn or de:
+            m = math.hypot(dn, de)
+            out.append(((int(i), int(j)), (dn / m, de / m)))
+    return out
+
+
+def unseen_stretches(hm: HeightMap, cells: List[Tuple[Cell, Tuple[float, float]]],
+                     min_length: float = 1.0, spacing: float = 6.0
+                     ) -> List[Tuple[Tuple[float, float], Tuple[float, float]]]:
+    """
+    Return the stretches of unseen_edges to look at: (middle (north, east), outward unit).
+
+    Cells touching (corners too) make one stretch; one shorter than `min_length`
+    along its length is left (a corner, a gap between two scans), one longer than
+    `spacing` is cut into equal pieces no longer. 相邻（含对角）的格子连成一段；
+    沿长度方向短于 min_length 的不看（转角、两次扫描之间的缝），长于 spacing 的等分成
+    不超过 spacing 的几段。
+    """
+    out_of = dict(cells)
+    left = set(out_of)
+    found = []
+    while left:
+        group, todo = [], [left.pop()]
+        while todo:
+            i, j = todo.pop()
+            group.append((i, j))
+            for a in (i - 1, i, i + 1):
+                for b in (j - 1, j, j + 1):
+                    if (a, b) in left:
+                        left.remove((a, b))
+                        todo.append((a, b))
+        pts = np.array([(hm.origin[0] + (i + 0.5) * hm.res, hm.origin[1] + (j + 0.5) * hm.res)
+                        for i, j in group])
+        mid = pts.mean(axis=0)
+        axis = np.linalg.svd(pts - mid)[2][0] if len(pts) > 1 else np.array([1.0, 0.0])
+        along = (pts - mid) @ axis
+        length = float(along.max() - along.min()) + hm.res
+        if length < min_length:
+            continue
+        k = int(math.ceil(length / spacing - 1e-9))
+        edges = np.linspace(along.min(), along.max() + 1e-6, k + 1)
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            part = (along >= lo) & (along < hi)
+            if not part.any():
+                continue
+            o = np.sum([out_of[group[n]] for n in np.flatnonzero(part)], axis=0)
+            m = float(np.hypot(*o))
+            if m < 1e-6:
+                continue
+            c = pts[part].mean(axis=0)
+            found.append(((round(float(c[0]), 2), round(float(c[1]), 2)),
+                          (float(o[0] / m), float(o[1] / m))))
+    return sorted(found)
+
+
 def edge_cells(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: float = 1.8,
                clear_below: Optional[Callable[[float, float, float], float]] = None
                ) -> List[EdgeCell]:
@@ -589,36 +723,13 @@ def edge_cells(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: f
     """
     top = hm.top
     out = []
-    rows, cols = top.shape
-    look = max(3, int(round(1.2 / hm.res)))      # look this far outwards for the drop
-    ground = hm.ground_level
     for i, j in np.argwhere(mask):
         h = top[i, j]
         if not np.isfinite(h) or h < min_height:
             continue
         dn = de = 0.0
         for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            lower = False
-            for s in range(1, look + 1):
-                a, b = i + di * s, j + dj * s
-                if not (0 <= a < rows and 0 <= b < cols):
-                    lower = True
-                    break
-                t = top[a, b]
-                if not np.isfinite(t):
-                    if clear_below is not None:
-                        n = hm.origin[0] + (a + 0.5) * hm.res
-                        e = hm.origin[1] + (b + 0.5) * hm.res
-                        if clear_below(n, e, h + ground) - ground < h - drop:
-                            lower = True           # seen free from the roof down
-                            break
-                    continue                       # no data here: look further out
-                if t >= h - 0.3:
-                    break                          # roof continues
-                if t < h - drop:
-                    lower = True
-                    break
-            if lower:
+            if _beyond(hm, i, j, di, dj, clear_below, drop) in ('lower', 'out'):
                 dn += di
                 de += dj
         if dn == 0 and de == 0:

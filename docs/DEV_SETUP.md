@@ -243,7 +243,9 @@ viewpoint above is free (`pathplan.above_viewpoint`), and from the side otherwis
 scans with both depth cameras once the down camera's camera info has come
 (`GutterTask.has_down_camera`), maps both cameras' frames in flight, comes straight down
 where the down camera has seen the column free, and surveys from above the roof's edge
-where the high ring cannot stand (the roof ring). With `SIM_MODEL=gz_x500_depth` it flies
+where the high ring cannot stand (the roof ring) and, after the low ring, where nothing past
+the roof's edge was seen yet (the edge ring, since 2026-12-09). With
+`SIM_MODEL=gz_x500_depth` it flies
 as class A. `sensor_check` flies a route computed from the scene's truth to a
 piece of debris below the lip and checks both cameras; start it in a freshly started
 simulation, since the truth is relative to the spawn point:
