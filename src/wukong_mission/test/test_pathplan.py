@@ -7,8 +7,8 @@ import math
 import numpy as np
 import pytest
 
-from wukong_flight.skills import (check_plan, GoTo, HeightField, Land, Limits, ReturnHome,
-                                  Takeoff, TakePhoto)
+from wukong_flight.skills import (check_plan, Cylinder, GoTo, HeightField, Land, Limits,
+                                  ReturnHome, Takeoff, TakePhoto)
 from wukong_mission.inspection import (InspectionConfig, lengthened, plan_inspection,
                                        runs_into_taller)
 from wukong_mission.pathplan import (CAMERA_ABOVE_BODY, choose_viewpoint, line_of_sight, Planner,
@@ -395,3 +395,15 @@ def test_paths_start_in_the_open_column_as_check_plan_lets_them():
     assert route is not None
     assert check_plan([GoTo(*p) for p in route] + [ReturnHome()], column.limits,
                       initial=(0.0, 0.0, 6.0)).ok
+
+
+def test_a_path_into_the_open_column_passes_check_plan():
+    """Codex's case (PR 27): into the column past a pole, nearer it only inside the column."""
+    pole = Cylinder((2.6, 0.0), 0.05, 9.0, 'pole', margin=3.0)
+    planner = Planner(Limits(no_fly=(pole,), max_altitude=18.0, column_radius=2.5,
+                             column_body=1.75), home=(0.0, 0.0))
+    start = (1.1, 8.0, 6.0)
+    route = planner.path(start, (-0.45, 0.3, 6.0))
+    assert route == [(-0.45, 0.3, 6.0)]
+    assert check_plan([GoTo(*p) for p in route] + [ReturnHome()], planner.limits,
+                      initial=start).ok

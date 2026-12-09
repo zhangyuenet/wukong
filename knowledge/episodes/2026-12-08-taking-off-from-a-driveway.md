@@ -63,8 +63,10 @@ because nothing low had stood near a takeoff point before.
 - Where the drone's body (1.5 m and a voxel) is wholly inside the column, a no-fly zone
   counts only by its part inside the column, in `check_plan` and in the planner: what
   stands outside is at least the body's reach away. A height field's cells count as inside
-  from a cell's width in. A leg out of the column may not go nearer a zone than it
-  starts, a leg into it not nearer than it ends.
+  from a cell's width in. A leg across the column's edge is checked in two parts, as the
+  planner checks each point (the reviewer found a route the planner gave that the check
+  refused): out of the column it may not go nearer a zone than at the edge, and into it
+  not nearer than the nearer of its ends.
 - The prior's other layer counts from 2.5 m (`prior.PLAIN_SIGHT`), before takeoff and as a
   zone; its cells inside the column are no zone.
 - The truth checks, offline and in Gazebo, take a branch inside the column, not one within

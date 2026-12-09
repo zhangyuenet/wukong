@@ -394,6 +394,27 @@ def in_column(limits: Limits, home: Tuple[float, float], p: Sequence[float]) -> 
             <= limits.column_radius - limits.column_body + 1e-9)
 
 
+def column_crossing(limits: Limits, home: Tuple[float, float], a: Sequence[float],
+                    b: Sequence[float]) -> Tuple[float, float, float]:
+    """
+    Return where the leg a -> b crosses the edge of where the body is wholly in the column.
+
+    One of a and b must be in it (in_column) and the other not: the column is round and
+    upright, so the leg crosses its edge once. 一端在通道内、一端在外的一段与边界只交一次。
+    """
+    rho = limits.column_radius - limits.column_body
+    fn, fe = a[0] - home[0], a[1] - home[1]
+    dn, de = b[0] - a[0], b[1] - a[1]
+    qa = dn * dn + de * de
+    qb = fn * dn + fe * de
+    qc = fn * fn + fe * fe - rho * rho
+    root = math.sqrt(max(0.0, qb * qb - qa * qc))
+    # Out of it the far root, into it the near one. 出通道取远根，进通道取近根。
+    t = (-qb + root) / qa if qc <= 0.0 else (-qb - root) / qa
+    t = min(1.0, max(0.0, t))
+    return tuple(float(a[k] + (b[k] - a[k]) * t) for k in range(3))
+
+
 def column_part(zone: 'NoFly', centre: Tuple[float, float], radius: float) -> Optional['NoFly']:
     """
     Return the part of zone inside the upright column of radius round centre; None if none.
@@ -566,6 +587,49 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
     def inside(p) -> bool:
         return in_column(limits, home, p)
 
+    def check_leg(where: str, path: str, p, q, inner: bool, into: bool) -> None:
+        """
+        Check the leg p -> q against the zones (inner: their parts in the column).
+
+        It may not go nearer a zone than it starts; into the column, than the nearer of
+        its ends, as the way home comes down the column. 不能比起点更靠近禁飞区；进通道
+        的一段不能比两端中较近的一端更近（回家时沿通道下降）。
+        """
+        for z, box in enumerate(boxes[inner]):
+            if box is None:
+                continue
+            name, m = box.name or '?', margins[z]
+
+            def level(x) -> int:
+                """Return the band of the margin x is in: 0 in the zone, past them outside."""
+                return band(z, x, inner) if box.contains(*x) else MARGIN_BANDS + 1
+
+            k = start = level(p)
+            if into:
+                k = min(start, level(q))
+            if k > MARGIN_BANDS:
+                if _segment_hits(p, q, box, limits.sample_step):
+                    err(f'{path} comes within {m} m of no-fly box {name}')
+            elif k > 0:
+                if _segment_hits(p, q, bands[z, inner][k - 1], limits.sample_step):
+                    err(f'{path} goes nearer no-fly box {name} than it '
+                        f'{"starts" if k == start else "ends"}, within its margin')
+            elif start > 0:
+                err(f'{path} ends in no-fly box {name}')
+            else:
+                # In the zone itself: only out. Only a plan's start can be in it
+                # (from outside, no leg may enter it). 在本体内只能退出；只有计划的
+                # 起点可能在本体内（从外面进入的一段都不通过）。
+                body = bands[z, inner][0]
+                if (z, inner) not in deepest:
+                    d = body.depth(*p, m)
+                    deepest[z, inner] = d + DEPTH_TOLERANCE
+                    if d >= m:
+                        err(f'{where}: starts {m} m or more inside no-fly box '
+                            f'{name}: no way out of it can be checked')
+                if _segment_deeper(p, q, body, deepest[z, inner], m, limits.sample_step):
+                    err(f'{path} goes deeper into no-fly box {name} than the plan starts')
+
     pos = (home[0], home[1], 0.0) if initial is None else tuple(map(float, initial))
     # Started off the lot (drifted past its edge): no further off, and once back over it,
     # not off again (Codex, PR 19). 从地块外开始（漂移越过了边界）时，不能更远；回到地块
@@ -614,45 +678,22 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                 # Only as far off as the plan still is. 只放宽到计划此刻仍在地块外的距离。
                 still = off_lot(limits.lot, nxt[0], nxt[1])
                 off_allowed = 0.0 if still == 0.0 else min(off_allowed, still + DEPTH_TOLERANCE)
-            # The column is upright and round: a leg between two points of it is in it.
-            # Out of it a leg starts where a plan may start, within a margin, and may not
-            # go nearer than it starts; into it, the same the other way round: no nearer
-            # than it ends, as the way home comes down the column. 通道是竖直的圆柱：两端
-            # 都在里面的一段整段都在里面。出通道的一段和计划起点一样可以从余量以内开始，不能
-            # 比起点更近；进通道的一段反过来，不能比终点更近（回家时沿通道下降）。
-            inner = inside(pos) and inside(nxt)
-            into = not inner and inside(nxt) and not inside(pos)
-            a, b = (nxt, pos) if into else (pos, nxt)
-            for z, box in enumerate(boxes[inner]):
-                if box is None:
-                    continue
-                path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
-                name, m = box.name or '?', margins[z]
-                if not box.contains(*a):
-                    if _segment_hits(a, b, box, limits.sample_step):
-                        err(f'{path} comes within {m} m of no-fly box {name}')
-                    continue
-                k = band(z, a, inner)
-                if k > 0:
-                    if _segment_hits(a, b, bands[z, inner][k - 1], limits.sample_step):
-                        err(f'{path} goes nearer no-fly box {name} than it '
-                            f'{"ends" if into else "starts"}, within its margin')
-                    continue
-                if into:
-                    err(f'{path} ends in no-fly box {name}')
-                    continue
-                # In the zone itself: only out. Only a plan's start can be in it
-                # (from outside, no leg may enter it). 在本体内只能退出；只有计划的
-                # 起点可能在本体内（从外面进入的一段都不通过）。
-                body = bands[z, inner][0]
-                if (z, inner) not in deepest:
-                    d = body.depth(*pos, m)
-                    deepest[z, inner] = d + DEPTH_TOLERANCE
-                    if d >= m:
-                        err(f'{where}: starts {m} m or more inside no-fly box '
-                            f'{name}: no way out of it can be checked')
-                if _segment_deeper(pos, nxt, body, deepest[z, inner], m, limits.sample_step):
-                    err(f'{path} goes deeper into no-fly box {name} than the plan starts')
+            # The column is upright and round: a leg between two points of it is in it. A
+            # leg across its edge is checked in two parts, as the planner checks each point
+            # (Codex, PR 27): in the column, by what stands in it; out of it, from the
+            # edge, where a plan may start, within a margin, and no nearer than there; into
+            # it, no nearer than the nearer of its ends, one of them the edge.
+            # 通道是竖直的圆柱：两端都在里面的一段整段都在里面。跨过边界的一段分两部分检查，
+            # 与路径规划逐点检查一致（Codex，PR 27）：通道内只算通道内的东西；出通道从边界
+            # 算起，可以从余量以内开始，不能比边界处更近；进通道不能比两端中较近的一端更近。
+            path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
+            if inside(pos) == inside(nxt):
+                check_leg(where, path, pos, nxt, inside(pos), False)
+            else:
+                edge = column_crossing(limits, home, pos, nxt)
+                into = inside(nxt)
+                check_leg(where, path, pos, edge, not into, into)
+                check_leg(where, path, edge, nxt, into, into)
         pos = nxt
     # The final descent (land or return_home) goes straight down.
     for box in boxes[inside(pos)]:

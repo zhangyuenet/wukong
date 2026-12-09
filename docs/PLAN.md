@@ -869,8 +869,10 @@ decisions are the owner's):
   - the site gives the column's radius (the map's `takeoff: open_column_radius`; 2.5 m
     there), 3.5 m by default;
   - where the drone's body is wholly inside the column, a no-fly zone counts only by its
-    part inside it, in the plan check and the planner; legs out of it go no nearer a zone
-    than they start, legs into it (the way home) no nearer than they end;
+    part inside it, in the plan check and the planner; a leg across the column's edge is
+    checked in two parts, as the planner checks each point: out of the column from the
+    edge on, no nearer a zone than there, and into it (the way home) no nearer than the
+    nearer of its ends;
   - the prior's trees and the rest count from 2.5 m (a car parked on the driveway in the
     2023 lidar refused the spot, and with the shrubs round it closed everything within
     5 m up to 7 m), and its cells inside the column are no zone.

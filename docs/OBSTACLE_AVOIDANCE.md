@@ -304,9 +304,11 @@ tree crown or under a porch roof are not.
     operator's look holds the column clear; a crown's 3 m margin reaching in from beside
     a driveway would otherwise close it, and with it the way home. A height field's
     cells count as inside from a cell's width in: what stands just outside the column
-    puts cells across its edge. A leg out of the column starts where a plan may start,
-    within a margin, and goes no nearer than it starts; a leg into it, the other way
-    round, no nearer than it ends.
+    puts cells across its edge. A leg across the column's edge is checked in two parts,
+    as the planner checks each point (Codex, PR 27): inside, by what stands inside; out
+    of the column it starts at the edge, where a plan may start, within a margin, and
+    goes no nearer than there; into it, no nearer than the nearer of its ends, so that
+    the way home may come in past a crown beside a driveway, and from within its margin.
 - Extend M3's scan: first rise above the takeoff point and turn a full circle to look
   around (M3's existing look-around), then move only into space already seen, looking as
   it goes, high first, then low (the same as M3's layered scan). M3 looked only for the

@@ -289,8 +289,13 @@ def test_a_margin_stops_at_the_open_columns_edge():
     # 出了通道，余量照常：可以远离树冠，不能更靠近。
     assert check_plan([Takeoff(6.0), GoTo(-3.0, 0.0, 6.0), Scan('x'), ReturnHome()],
                       column).ok
-    errors = check_plan([Takeoff(6.0), GoTo(0.9, 0.0, 6.0), ReturnHome()], column).errors
-    assert any('nearer no-fly box crown than it starts' in e for e in errors)
+    # Out of the column a leg starts at its edge, 0.75 m from the axis and 1.85 m from the
+    # crown: no nearer than there. 出通道的一段从边界算起，不能比那里更近。
+    assert check_plan([Takeoff(6.0), GoTo(0.9, 0.0, 6.0), ReturnHome()], column).ok
+    errors = check_plan([Takeoff(6.0), GoTo(1.5, 0.0, 6.0), ReturnHome()], column).errors
+    assert errors == ['skill 2 (GoTo): path from (N 0.0, E 0.0, alt 6.0) to '
+                      '(N 1.5, E 0.0, alt 6.0) goes nearer no-fly box crown than it starts, '
+                      'within its margin']
     # A plan made in flight from the column, as Mission checks one. 飞行中从通道内开始的计划。
     assert check_plan([GoTo(0.0, 0.0, 3.0), Scan('x'), ReturnHome()], column,
                       initial=(0.0, 0.0, 8.0)).ok
@@ -325,3 +330,6 @@ def test_the_way_home_comes_into_the_open_column_no_nearer_than_it_ends():
     errors = check_plan([GoTo(-8.0, 0.0, 6.0), GoTo(0.3, 2.0, 6.0), GoTo(0.0, 0.0, 6.0),
                          ReturnHome()], column, initial=(-8.0, 0.0, 6.0)).errors
     assert any('crown' in e for e in errors)
+    # From within the crown's margin beside the column, home, away from it.
+    # 从通道旁树冠的余量内回家，远离树冠。
+    assert check_plan([ReturnHome()], column, initial=(1.5, 0.0, 6.0)).ok
