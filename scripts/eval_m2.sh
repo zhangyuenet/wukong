@@ -61,11 +61,13 @@ trap stop_sim EXIT INT TERM
 # 160 scenario runs by 2026-12-01), and row_middle's far low ring, skipped once,
 # could not be reproduced offline. Prints what the log says of it. Sets
 # note[sc]. Stations a scene's trees stand in the way of, skipped every run
-# (truth skipped_stations: driveway), are not counted.
+# (truth skipped_stations), are not counted; no scene names any since
+# 2026-12-09 (driveway's two were the narrow open column's, not the trees').
 # 跳过测绘站点的运行连同记录的决策一起保留，以便重放：这种情况很少见
 # （到 2026-12-01 为止 160 次场景运行中 2 次），row_middle 远侧低圈被跳过的那一次
 # 也无法离线复现。打印日志中相关的几行，并设置 note[sc]。场景里的树挡住、每次都会
-# 跳过的站点（真值 skipped_stations，例如 driveway）不算。
+# 跳过的站点（真值 skipped_stations）不算；2026-12-09 起没有场景需要（driveway 的两个
+# 是窄竖直通道造成的，不是树）。
 keep_if_skipped() {  # keep_if_skipped <scenario> <log dir>
     local sc=$1 log=$2 n expected
     n=$(grep -c '\[house\] skipping .* station' "$log/run_task.log" 2>/dev/null || true)

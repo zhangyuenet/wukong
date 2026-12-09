@@ -47,13 +47,13 @@ from wukong_perception.heightmap import (bare_crowns, building_rectangle, buildi
 from wukong_perception.register import align_scans, Alignment
 from wukong_perception.voxels import Column, FREE, VoxelConfig, VoxelMap
 
-from .explore import (back_along, ExploreConfig, legs_facing_ahead, reach, sloped, Stop,
-                      stops_of, too_steep)
+from .explore import (back_along, ExploreConfig, FRAME_SIDE_DEG, FRAME_VIEW_DEG,
+                      legs_facing_ahead, reach, sloped, Stop, stops_of, too_steep)
 from .gutter_task import GutterRequest, GutterTask, matching_gutters
 from .inspection import (InspectionConfig, lengthened, plan_inspection, Skipped,
                          surfaces_from_heightmap)
 from .judge import Judge
-from .pathplan import Planner, PointSight, route_home
+from .pathplan import CAMERA_ABOVE_BODY, Planner, PointSight, route_home
 from .prior import (as_built, building_cells, building_labels, measured_as_given,
                     over_column, place, place_each, PLAIN_SIGHT, target_mask, unplaced,
                     whole_pieces, zones as prior_zones)
@@ -1143,6 +1143,13 @@ class HouseTask(GutterTask):
                         # Class A+D: the down camera looks down the column from there.
                         # A+D 级：从那里由下视相机朝下看这段竖直通道。
                         bearing = DOWN
+                    looking = 'along'
+                    if not part and bearing != DOWN and self._looked(end, bearing):
+                        # Looked along it already: what blocks it may lie beside the way,
+                        # out of that view. 已经朝前看过：挡路的可能在路旁，不在那个视野里。
+                        aside = self._look_at_block(voxels, end, nxt)
+                        if aside is not None:
+                            bearing, looking = aside, 'beside'
                     if math.hypot(dn, de) < 0.1 and bearing != DOWN:
                         why = 'the way there goes straight up or down, which the camera cannot see'
                     elif not part and self._looked(end, bearing):
@@ -1159,7 +1166,7 @@ class HouseTask(GutterTask):
                                           Decide(CONTINUE)]
                         flying += [tuple(p) for p in part]
                         cur = end
-                        note = f'{note}; looking along the way to {stop.label}'
+                        note = f'{note}; looking {looking} the way to {stop.label}'
                         break
             way = planner.path(cur, stop.goal) if route is None else route
             if not self._in_column(cur) and self._climbs(cur, way) \
@@ -1585,6 +1592,35 @@ class HouseTask(GutterTask):
                    and (b == DOWN or abs((b - bearing + math.pi) % (2 * math.pi) - math.pi)
                         < math.radians(10))
                    for p, b in self._looks)
+
+    def _look_at_block(self, voxels: VoxelMap, at: Tuple[float, float, float],
+                       to: Tuple[float, float, float]) -> Optional[float]:
+        """
+        Return the bearing to look at what first blocks the leg at -> to, if that may help.
+
+        Only space not seen at all, out of the frame looking along the leg, in the
+        frame looking at it, and not looked at from here that way: beside the drone's
+        body leaving a narrow open column, the camera looking along the way sees
+        neither side within about 2 m (OBSTACLE_AVOIDANCE.md, L0). None otherwise.
+        挡住这一段的如果是完全没看过的空间、不在朝这一段看的画面里、在朝它看的画面里、
+        并且从这里还没朝那边看过，返回朝它看的方位；否则 None。离开窄的起飞通道时，
+        朝前看看不到机体两侧约 2 米以内。
+        """
+        x = self.explore
+        block = voxels.blocking(at, to, x.radius, x.half_height)
+        if block is None or block[2]:
+            return None
+        _, (n, e, z), _ = block
+        level = math.hypot(n - at[0], e - at[1]) + voxels.res / 2
+        rise = max(abs(z - at[2] - CAMERA_ABOVE_BODY) - voxels.res / 2, 0.0)
+        if level < voxels.res or math.degrees(math.atan2(rise, level)) > FRAME_VIEW_DEG:
+            return None
+        bearing = math.atan2(e - at[1], n - at[0])
+        along = math.atan2(to[1] - at[1], to[0] - at[0])
+        aside = abs((bearing - along + math.pi) % (2 * math.pi) - math.pi)
+        if math.degrees(aside) < FRAME_SIDE_DEG:
+            return None
+        return None if self._looked(at, bearing) else bearing
 
     def _skip_station(self, stop: Stop, why: str, pose):
         """Give up on a survey station and choose the next one from here."""

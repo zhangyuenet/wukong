@@ -249,6 +249,23 @@ class VoxelMap:
         位移加大（水平、竖直分别加）的机体里，所以路径上每一点都被覆盖，而不只是采样点；
         返回的是第一个可能接触的小段的起点，不会超过第一次接触的位置。
         """
+        block = self.blocking(a, b, radius, half_height)
+        return None if block is None else block[0]
+
+    def blocking(self, a: Sequence[float], b: Sequence[float], radius: float,
+                 half_height: Optional[float] = None
+                 ) -> Optional[Tuple[float, Tuple[float, float, float], bool]]:
+        """
+        Return where a -> b is first blocked, as first_blocked, and by what; None if free.
+
+        (how far from a, the centre of the nearest voxel the body first meets that is
+        not seen free, whether any voxel it meets there or next to that one is occupied:
+        rays stop short of what they hit, so the voxel before a wall stays unseen).
+        Space not seen at all may still be looked at; space seen occupied not.
+        路径第一次被挡住的位置和原因：离 a 多远、最近那个未确认为空的体素的中心、那里或者
+        紧挨着它的体素是否被占据（射线在击中处之前停下，墙前的体素仍是没看过的）。完全
+        没看过的空间还可以去看；看到被占据的不行。
+        """
         if half_height is None:
             half_height = radius
         a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
@@ -295,7 +312,26 @@ class VoxelMap:
             # 飞机已经在 a 处，身后那一半余量不会进入（水平的相机看不到机身旁边和后方）。
             u = (b - a) / length
             bad &= ((mid - a) @ u) >= -self.res / 2
-        return float(t[s[bad].min()]) if bad.any() else None
+        if not bad.any():
+            return None
+        first = s[bad].min()
+        at = np.flatnonzero(bad & (s == first))
+        nearest = at[np.argmin(np.linalg.norm(gap[at], axis=1))]
+        cells = ijk[s[at]] + box[c[at]]
+        near = ijk[s[nearest]] + box[c[nearest]]
+        lo, hi = np.maximum(near - 1, 0), np.minimum(near + 2, self.shape)
+        if np.all(hi > lo):
+            part = tuple(slice(i, j) for i, j in zip(lo, hi))
+            around = self.hits[part] > 0
+            around &= ~self._free(self.hits[part], self.frees[part])
+            hit = bool(around.any())
+        else:
+            hit = False
+        inside = np.all((cells >= 0) & (cells < np.array(self.shape)), axis=1)
+        cells = cells[inside]
+        if len(cells):
+            hit |= bool(np.any(self.hits[tuple(cells.T)] > 0))
+        return float(t[first]), tuple(float(v) for v in mid[nearest]), hit
 
 
 @dataclass(frozen=True)

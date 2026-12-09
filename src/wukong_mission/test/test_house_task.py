@@ -601,9 +601,21 @@ def test_class_a_flies_what_it_has_seen_and_looks_before_going_on():
     assert decide == Decide(CONTINUE) and scan.label.startswith('way check')
     assert look.look_at[1] > look.east + 5.0                           # facing east, towards b
     assert isinstance(skills[-1], ReturnHome) and 'looking along the way to b' in note
-    # Nothing new seen from there: b is skipped and the drone goes home.
-    # 在那里没有看到新的东西：跳过 b，返航。
-    skills, _, _ = t.on_decide(CONTINUE, (look.north, look.east, look.altitude, math.pi / 2))
+    # Nothing new seen from there: what blocks the way is the body's front corner on
+    # its left, out of that frame, so the drone looks at it once.
+    # 在那里没有看到新的东西：挡路的是机体左前角，不在那个画面里，所以朝它看一次。
+    skills, _, note = t.on_decide(CONTINUE, (look.north, look.east, look.altitude, math.pi / 2))
+    kinds = [type(k).__name__ for k in skills]
+    aside = skills[kinds.index('Scan') - 1]
+    assert (aside.north, aside.east) == (look.north, look.east)
+    bearing = math.degrees(math.atan2(aside.look_at[1] - aside.east,
+                                      aside.look_at[0] - aside.north))
+    assert 35.5 < 90.0 - bearing < 90.0                                 # north of east
+    assert 'looking beside the way to b' in note
+    # Nothing new seen from there either: b is skipped and the drone goes home.
+    # 那里也没有看到新的东西：跳过 b，返航。
+    skills, _, _ = t.on_decide(CONTINUE, (aside.north, aside.east, aside.altitude,
+                                          math.radians(bearing)))
     assert [k for k in skills if isinstance(k, (TakePhoto, Scan))] == []
     assert isinstance(skills[-1], ReturnHome)
     assert [k.label for k in t.skipped] == ['b'] and 'not seen free' in t.skipped[0].reason
