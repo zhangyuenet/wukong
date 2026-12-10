@@ -288,6 +288,21 @@ class AboveConfig:
     shifts: Tuple[float, ...] = (0.0,)                    # m along the eave
     min_down_deg: float = 60.0
     aim_below: float = 0.05                              # m: aim at the channel, below the lip
+    # Where none of those is free, nearly straight above the gutter and higher, lowest
+    # first. On the owner's narrow lot (offline, 2026-12-09) a long gutter's lot line is
+    # 0.55 m past it as measured, so every viewpoint 0.7 m out is off the lot; on the
+    # other side, a chimney on the neighbour's roof 3 to 4.6 m away (in the site prior
+    # with the trees, its margin 3 m and the prior's error 1.6 m) closes everything below
+    # 7.3 m above the lip. Not straight above: which side of the gutter the viewpoint
+    # is on tells the photo's crop which way is out (gutter_task._outward). At 7.7 m the
+    # camera sees 5.5 mm a pixel, the channel's bottom about 30 pixels across.
+    # 上面这些都不可用时，几乎在水槽正上方、或更高处，由低到高。业主的窄地块上（离线），
+    # 一条长边的水槽外 0.55 米（按测量）就是地块界线，外移 0.7 米的视点都在地块之外；
+    # 另一边，邻居屋顶上的烟囱在 3 到 4.6 米外（先验里和树归在一起，余量 3 米，加上先验
+    # 1.6 米的误差），屋檐上方 7.3 米以下全被挡住。不取正上方：视点在水槽哪一侧，照片
+    # 裁剪就以哪一侧为外（gutter_task._outward）。7.7 米处相机每像素 5.5 毫米，槽底约 30 像素宽。
+    near_outs: Tuple[float, ...] = (0.2, 0.45)           # m out from the gutter
+    higher: Tuple[float, ...] = (5.2, 5.7, 6.2, 6.7, 7.2, 7.7)   # m above the lip
 
 
 def above_viewpoint(planner: 'Planner', mid: Tuple[float, float], height: float,
@@ -299,27 +314,31 @@ def above_viewpoint(planner: 'Planner', mid: Tuple[float, float], height: float,
     The first, nearest and lowest, free of every no-fly zone and with nothing seen
     in the way, from which the gimbal camera looks at least min_down_deg down at
     the segment's middle; the pitch aims it there (negative: down). None if none.
-    返回从上方拍某段水槽的视点和云台俯仰角（向下为负）；没有可用视点时返回 None。
+    Where none of cfg.outs and cfg.aboves is, the first of cfg.near_outs and
+    cfg.higher too, lowest first. 返回从上方拍某段水槽的视点和云台俯仰角（向下为负）；
+    没有可用视点时返回 None。outs 与 aboves 都不行时，再加上 near_outs 与 higher，由低到高。
     """
     along = (-outward[1], outward[0])
     target = (mid[0], mid[1], height - cfg.aim_below)
-    for out in cfg.outs:
-        for up in cfg.aboves:
-            down = math.degrees(math.atan2(up + GIMBAL_ABOVE_BODY + cfg.aim_below, out))
-            if down < cfg.min_down_deg:
+    tried = [(out, up) for out in cfg.outs for up in cfg.aboves]
+    more = [(out, up) for up in cfg.aboves + cfg.higher for out in cfg.near_outs + cfg.outs
+            if (out, up) not in tried]
+    for out, up in tried + more:
+        down = math.degrees(math.atan2(up + GIMBAL_ABOVE_BODY + cfg.aim_below, out))
+        if down < cfg.min_down_deg:
+            continue
+        for sh in cfg.shifts:
+            vp = (round(mid[0] + outward[0] * out + along[0] * sh, 2),
+                  round(mid[1] + outward[1] * out + along[1] * sh, 2),
+                  round(height + up, 2))
+            if not planner.free(vp):
                 continue
-            for sh in cfg.shifts:
-                vp = (round(mid[0] + outward[0] * out + along[0] * sh, 2),
-                      round(mid[1] + outward[1] * out + along[1] * sh, 2),
-                      round(height + up, 2))
-                if not planner.free(vp):
-                    continue
-                cam = (vp[0], vp[1], vp[2] + GIMBAL_ABOVE_BODY)
-                if not line_of_sight(cam, target, surfaces):
-                    continue
-                pitch = -math.degrees(math.atan2(cam[2] - target[2], math.hypot(
-                    target[0] - cam[0], target[1] - cam[1])))
-                return vp, round(pitch, 1)
+            cam = (vp[0], vp[1], vp[2] + GIMBAL_ABOVE_BODY)
+            if not line_of_sight(cam, target, surfaces):
+                continue
+            pitch = -math.degrees(math.atan2(cam[2] - target[2], math.hypot(
+                target[0] - cam[0], target[1] - cam[1])))
+            return vp, round(pitch, 1)
     return None
 
 

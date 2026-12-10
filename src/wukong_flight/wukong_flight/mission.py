@@ -281,10 +281,17 @@ class Mission:
 
     def photo_pending(self, label: str) -> bool:
         """Whether the mission is waiting for the photo with this label right now."""
+        return self._waiting_for(TakePhoto, label)
+
+    def scan_pending(self, label: str) -> bool:
+        """Whether the mission is waiting for the depth scan with this label right now."""
+        return self._waiting_for(Scan, label)
+
+    def _waiting_for(self, kind: type, label: str) -> bool:
         if self.finished or self.index >= len(self.plan):
             return False
         s = self.plan[self.index]
-        return (isinstance(s, TakePhoto) and s.label == label and self._asked_t is not None
+        return (isinstance(s, kind) and s.label == label and self._asked_t is not None
                 and not self._answered)
 
     def photo_done(self, ok: bool = True) -> None:

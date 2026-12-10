@@ -184,7 +184,21 @@ class MissionNode(Node):
         if self.on_scan is None:
             self.mission.scan_done(False)
             return
-        self.on_scan(label, self._pose(state), self.mission.scan_done)
+
+        def done(ok: bool) -> None:
+            # A scan that ends after its time answers nothing: the mission has gone on,
+            # and what waits now is another skill. In Gazebo (the owner's scene,
+            # 2026-12-09) a way check timed out, and its answer, 0.1 s later, was taken
+            # by the decision next for its own: the node failed. What the scan saw is
+            # kept all the same. 超时后才结束的扫描不再作答：任务已经往下走，现在等待的是
+            # 别的技能。Gazebo 中一次查看航线的扫描超时，0.1 秒后它的回答被下一个决策当成
+            # 自己的，节点因此出错。扫描看到的东西照样保留。
+            if not self.mission.scan_pending(label):
+                self.get_logger().warn(f'scan "{label}" ended after its time: not an answer')
+                return
+            self.mission.scan_done(ok)
+
+        self.on_scan(label, self._pose(state), done)
 
     def _decide(self, label: str, state) -> None:
         if self.on_decide is None:

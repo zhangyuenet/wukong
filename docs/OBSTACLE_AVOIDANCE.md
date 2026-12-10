@@ -491,7 +491,11 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
      42° one, so on a steep roof the viewpoint moves out and up (0.5 m out and 2.7 m up is
      2.3 m from a 42° roof, looking about 80° down). Above a narrow gap between two houses
      it keeps the margin from the neighbour's eave too. This is the only view into a
-     gutter that faces a close neighbour.
+     gutter that faces a close neighbour. Where nothing 0.7 to 2 m out is free (the
+     lot's line just past the gutter, a neighbour's roof or chimney within its margin),
+     nearly straight above the gutter, 0.2 or 0.45 m out, and higher, up to 7.7 m above
+     the lip, lowest first (2026-12-09, a narrow lot; knowledge episode "a long side on
+     a narrow lot").
   1. **Front, camera level**: the standard viewpoint until 2026-12-04, 4.5 m from the
      eave. It shows the gutter's outer face and what stands above the lip; a section seen
      only this way is reported as partly inspected, never as clean.

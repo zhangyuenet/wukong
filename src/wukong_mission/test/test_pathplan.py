@@ -303,6 +303,32 @@ def test_no_viewpoint_from_above_where_something_tall_stands_by_the_gutter():
     assert above_viewpoint(Planner(lim), (10.0, 0.0), 5.8, (-1.0, 0.0), [house, wall]) is None
 
 
+def test_where_nothing_out_from_the_gutter_is_free_it_is_photographed_from_nearly_above():
+    # The owner's narrow lot (offline, 2026-12-09): the lot's line 0.5 m past the gutter.
+    # Nearly straight above it, 0.2 m out, the gutter on the viewpoint's side as ever.
+    # 业主的窄地块：水槽外 0.5 米就是地块界线。几乎在正上方，外移 0.2 米。
+    import dataclasses
+    from wukong_mission.pathplan import above_viewpoint, AboveConfig
+    house = _hip(10.0, 18.0, -5.0, 5.0, 5.8, 'house')
+    lim = Limits(max_altitude=18, max_distance=45, no_fly=(house,))
+    assert above_viewpoint(Planner(lim), (10.0, 0.0), 5.8, (-1.0, 0.0), [house])[0][0] < 9.5
+    lot = ((9.5, -20.0), (9.5, 20.0), (30.0, 20.0), (30.0, -20.0))
+    vp, pitch = above_viewpoint(Planner(dataclasses.replace(lim, lot=lot)), (10.0, 0.0), 5.8,
+                                (-1.0, 0.0), [house])
+    assert vp[0] == pytest.approx(10.0 - AboveConfig().near_outs[0]) and pitch < -85
+    # Something tall 2.5 m out (a neighbour's chimney): higher, as low as it is free.
+    # 外侧 2.5 米处有高的东西（邻居的烟囱）：更高，在可用处尽量低。
+    chimney = HeightField((0.0, 0.0), 0.5, {(15, j): 9.5 for j in range(-20, 20)}, 'chimney')
+    lim = dataclasses.replace(lim, no_fly=(house, chimney))
+    vp, _ = above_viewpoint(Planner(lim), (10.0, 0.0), 5.8, (-1.0, 0.0), [house, chimney])
+    assert vp[2] - 5.8 > max(AboveConfig().aboves) and Planner(lim).free(vp)
+    assert not Planner(lim).free((vp[0], vp[1], vp[2] - 0.5))
+    # Without those, none. 没有这些就没有。
+    tight = dataclasses.replace(AboveConfig(), near_outs=(), higher=())
+    assert above_viewpoint(Planner(lim), (10.0, 0.0), 5.8, (-1.0, 0.0), [house, chimney],
+                           tight) is None
+
+
 def test_with_a_gimbal_each_segment_is_photographed_from_above_first():
     house = _hip(10.0, 18.0, -5.0, 5.0, 5.8, 'house')
     lim = Limits(max_altitude=15, max_distance=45, max_skills=200, no_fly=(house,))
