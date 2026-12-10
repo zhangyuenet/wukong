@@ -1785,19 +1785,31 @@ class HouseTask(GutterTask):
         the takeoff point at the altitude the trail had left it was. With no way
         home that passes the check, every plan was refused and the drone landed
         where it was.
+
+        Straight there first. The planner keeps up to a cell's diagonal more
+        than a margin (HeightField.inflated; the check measures it, Within), so
+        from a point just out of one, where a step out (_step_out) leaves the
+        drone, it refuses a straight leg along the margin's edge and goes round
+        further out, through space that may never have been seen. In the owner's
+        scene in Gazebo the roof ring's back corner came within a margin seen
+        there; the step out of it ended 0.25 m clear, the straight leg from
+        there to the trail's point before the corner was seen free and passed
+        the check, the planner's way round crossed a roof not looked at, and
+        every plan was refused for want of a way home.
         """
         flight = self._flight_limits(planner.limits)
         for j in list(range(len(pts) - 1, i + 1, -1))[:tries]:
-            route = planner.path(pts[i], pts[j])
-            if route is not None and not self.explore.steep_seen_free:
-                route = self._sloped(pts[i], route, planner)
-            if (route is None or not self._seen_free(pts[i], route)
-                    or not self._legal(pts[i], route)):
-                continue
-            route = [tuple(p) for p in route]
-            if not any(_leg_errors(flight, self.start, a, b)
-                       for a, b in zip([pts[i]] + route[:-1], route)):
-                return j, route
+            planned = planner.path(pts[i], pts[j])
+            if planned is not None and not self.explore.steep_seen_free:
+                planned = self._sloped(pts[i], planned, planner)
+            for route in ([pts[j]], planned):
+                if (route is None or not self._seen_free(pts[i], route)
+                        or not self._legal(pts[i], route)):
+                    continue
+                route = [tuple(p) for p in route]
+                if not any(_leg_errors(flight, self.start, a, b)
+                           for a, b in zip([pts[i]] + route[:-1], route)):
+                    return j, route
         return None
 
     def _in_the_way(self, here: Tuple[float, float, float], u: Tuple[float, float],

@@ -974,6 +974,25 @@ decisions are the owner's):
   (`sensor_check --view-out 0.2 --view-above 7.7`) showed it plainly and was judged to
   need cleaning. Next: the owner's scene in Gazebo, that way home first, then the front
   of the north-west wing, whose roof the survey never saw.
+- **Stepped out of a margin onto the planner's slack** (2026-12-09, step 6): that way
+  home, replayed. At the back corner of the roof a scan saw the neighbour's gable end in
+  pieces, taken for a bare crown (decision 18), 3.1 m off; the drone stepped 2 m out of
+  its 4.5 m margin, to where the planner's grid ends (it keeps up to a cell's diagonal
+  more than the margin, which the check measures since 2026-12-07). The trail home led
+  back into the margin; the straight leg to the trail's point before the corner was
+  seen free and passed the check, but the planner refused it, and its ways round crossed
+  roof never looked at. A way round a trail leg now tries the straight leg first, on the
+  same terms (`HouseTask._rejoin`). Replayed, the plan passes the check; all 16 scenes
+  offline decide as before. Flown again in Gazebo (`log/eval_m2/20261209-233355`), the
+  owner's scene went through for the first time, 10 photos, 12 of 15 reported segments
+  right, both long gutters judged right where photographed; its decisions replay the
+  same on main (it backed out 1.2 m higher, where the planner's way home was seen free).
+  Its three wrong answers: the pavilion's gable end, its rake at 8 deg taken for an
+  eave, reported as not inspected (twice), and 2.1 m of the north-west gutter, with
+  debris, skipped for want of a viewpoint. Not reported, as before: the north-west
+  wing's front by the spruce, the two short gutters inside the valley between the wings,
+  the cross gable's and the canopy's short gutters, the pavilion's north-west gutter.
+  Next: the owner's scene, the front by the spruce.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

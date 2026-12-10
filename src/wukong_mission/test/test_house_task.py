@@ -1042,6 +1042,42 @@ def test_class_a_goes_home_round_a_leg_flown_before_and_rejoins_the_way(monkeypa
     assert t._legal(end, way)
 
 
+def test_class_a_rejoins_the_way_home_straight_where_the_planner_keeps_more_than_the_margin(
+        monkeypatch):
+    """
+    Stepped just out of a margin: home straight along its edge, as the check measures it.
+
+    The owner's scene in Gazebo: at the roof ring's back corner a margin was seen
+    beside the trail; the step out of it ended just clear, the planner (a cell's
+    diagonal more than the margin) refused the straight leg back along its edge,
+    its way round crossed space never seen, and every plan was refused.
+    """
+    from wukong_mission.house_task import _in_margin, _leg_errors, SEEN_BARE
+    t = _class_a([_frame((6.0, 0.0, 6.0), 0.0), _frame((12.0, 0.0, 6.0), math.pi)])
+    for p in [(6.0, 0.0, 6.0), (12.0, 0.0, 6.0)]:            # flown north
+        t._record_trail(p)
+    # Seen at the end, beside the last leg: a roof's edge taken for a bare crown.
+    edge = HeightField((0.0, 0.0), 0.5, {(i, j): 4.0 for i in range(16, 28) for j in range(9, 11)},
+                       SEEN_BARE, margin=4.5)                # N 8..14, E 4.5..5.5
+    limits = dataclasses.replace(world().limits, no_fly=(edge,))
+    planner = Planner(limits, home=t.start)
+    cur = (12.0, 0.0, 6.0)
+    assert _in_margin(planner, cur)
+    t._update_voxels()                                      # as _run_queue does first
+    out = t._back_out(cur, planner)
+    end = out[-1]
+    assert len(out) == 1 and not _in_margin(planner, end)   # a step out, just clear
+    home = (0.0, 0.0, 6.0)
+    assert not planner.segment_free(end, home)              # within the planner's slack
+    assert not _leg_errors(t._flight_limits(limits), t.start, end, home)
+    monkeypatch.setattr(t, '_planned_home', lambda *args: None)     # no way home seen free
+    monkeypatch.setattr(planner, 'path', lambda *args: None)        # nor a way round
+    way = t._way_home(end, planner, [])
+    assert cur not in way and way[-1] == home
+    assert check_plan([GoTo(*p) for p in way] + [ReturnHome()], limits, initial=end).ok
+    assert t._seen_free(end, way) and t._legal(end, way)
+
+
 def test_a_way_cut_short_ends_where_its_last_leg_passes_the_check_on_its_own():
     """The cut leg is checked at other points than the whole one was: pull its end back."""
     wall = Box(11.0, 13.0, -3.0, 3.0, 8.0, 'wall')                  # margin from 9 m north
