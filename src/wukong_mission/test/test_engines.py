@@ -14,6 +14,7 @@ one fails until it does. Whether its answers are right is for its live cases
 import io
 import os
 import re
+import sys
 from types import SimpleNamespace
 from typing import List, Literal, Optional
 
@@ -62,6 +63,7 @@ class ClaudeFake:
 
     engine = ClaudeEngine
     levels = {e: e for e in llm.EFFORTS}       # how hard the engine is asked to think
+    sdk = ('anthropic',)
 
     def __init__(self) -> None:
         self.requests: List[dict] = []
@@ -121,6 +123,7 @@ class GeminiFake:
 
     engine = GeminiEngine
     levels = LEVELS
+    sdk = ('google', 'google.genai')
 
     def __init__(self) -> None:
         self.requests: List[dict] = []
@@ -257,6 +260,16 @@ def test_without_a_key_it_says_which_one_to_set(monkeypatch, name):
         llm.make_engine(name)
 
 
+@pytest.mark.parametrize('name', sorted(llm.ENGINES))
+def test_without_its_sdk_it_says_how_to_install_it(monkeypatch, name):
+    fake = FAKES[name]
+    for module in fake.sdk:
+        monkeypatch.setitem(sys.modules, module, None)    # import fails, as when missing
+    monkeypatch.setenv(fake.engine.KEYS[0], 'test-key')
+    with pytest.raises(llm.LlmError, match='05_python_deps.sh'):
+        llm.make_engine(name)
+
+
 def test_the_engine_is_chosen_by_name_model_or_wukong_engine(monkeypatch):
     monkeypatch.delenv('WUKONG_ROOT', raising=False)
     monkeypatch.delenv(llm.ENGINE_VARIABLE, raising=False)
@@ -296,6 +309,17 @@ def test_claude_says_when_another_model_answered(capsys):
     fake.answer(ANSWER)
     ClaudeEngine(client=fake).ask('s', QUESTION, Answer)
     assert capsys.readouterr().err == ''
+
+
+def test_gemini_asks_v1beta_where_preview_models_are_served(monkeypatch):
+    from google import genai
+    made = {}
+    monkeypatch.setattr(genai, 'Client', lambda **kw: made.update(kw) or 'client')
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    e = GeminiEngine(model='gemini-robotics-er-2-preview', timeout=20.0, max_retries=1)
+    o = made['http_options']
+    assert e.client == 'client' and made['api_key'] == 'test-key'
+    assert (o.api_version, o.timeout, o.retry_options.attempts) == ('v1beta', 20000, 2)
 
 
 def test_gemini_says_a_question_blocked_before_any_answer_was_declined():

@@ -18,6 +18,7 @@ T = TypeVar('T')
 LEVELS = {'low': 'LOW', 'medium': 'MEDIUM', 'high': 'HIGH'}
 # Where an answer ended normally.
 DONE = ('STOP', 'FINISH_REASON_UNSPECIFIED')
+API_VERSION = 'v1beta'
 
 
 def inline_refs(schema: dict) -> dict:
@@ -64,6 +65,9 @@ class GeminiEngine:
             client = genai.Client(
                 api_key=api_key(self.KEYS, 'Gemini'),
                 http_options=types.HttpOptions(
+                    # Preview models (gemini-robotics-er-2-preview) are served only on
+                    # v1beta, which serves the others too; the SDK's default is v1.
+                    api_version=API_VERSION,
                     timeout=int(timeout * 1000),
                     retry_options=types.HttpRetryOptions(attempts=max_retries + 1)))
         self.client = client

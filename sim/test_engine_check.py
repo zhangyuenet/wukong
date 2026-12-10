@@ -48,6 +48,15 @@ class SameAnswer:
         }[schema]
 
 
+class NoAnswer:
+    """An engine whose every call fails, as on a rate limit."""
+
+    name, model = 'none', 'no-answer'
+
+    def ask(self, system, parts, schema, effort='medium', max_tokens=16000):
+        raise E.llm.LlmError('Gemini API rate limit: try later')
+
+
 def test_every_group_has_cases_with_unique_ids():
     for g in E.GROUPS:
         ids = [c['id'] for c in CASES[g]]
@@ -98,6 +107,13 @@ def test_a_right_answer_after_the_flight_stopped_waiting_fails():
     assert E.in_time(E.Result('photo', 'p', True, 'yes', 'yes'), 99.0, None).ok
     lines = E.summary([late])
     assert 'TOO SLOW' in '\n'.join(lines) and lines[-1].startswith('FAIL')
+
+
+def test_an_engine_that_never_answers_passes_no_case():
+    results = E.run(NoAnswer(), CASES, jobs=2, say=lambda m: None)
+    assert results and not [(r.group, r.case) for r in results if r.ok]
+    none = [r for r in results if r.group == 'boundary' and r.case == 'row_end-south-2']
+    assert none and all(r.got == 'error' and 'rate limit' in r.note for r in none)
 
 
 def test_a_boundary_counts_within_its_tolerance():

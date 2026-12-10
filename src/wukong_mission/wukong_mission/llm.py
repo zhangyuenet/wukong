@@ -147,12 +147,12 @@ def make_engine(spec: Optional[str] = None, model: Optional[str] = None,
     """
     name, named = engine_choice(spec)
     module, _, cls = ENGINES[name].partition(':')
-    try:
+    try:     # an engine imports its SDK when it is made
         engine_cls = getattr(importlib.import_module(module), cls)
+        return engine_cls(model=model or named or engine_cls.DEFAULT_MODEL, **kwargs)
     except ImportError as e:
         raise LlmError(f'the {name} engine needs its SDK ({e.name}): '
                        f'run scripts/setup/05_python_deps.sh') from e
-    return engine_cls(model=model or named or engine_cls.DEFAULT_MODEL, **kwargs)
 
 
 def describe(engine: Engine) -> str:

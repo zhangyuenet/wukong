@@ -741,16 +741,25 @@ Measured on 2026-12-10, three rounds of the cases:
 | Engine | Right and in time | The house (the drone waits 30 s) | Other failures |
 |---|---|---|---|
 | `claude-opus-5-5` | 99 of 99: passes | 6 s median, 16 s slowest | none |
-| `gemini-3.8-flash` | 91 of 99: fails | 18 s median, 43 s slowest; 5 right but too late | a clean gutter: "unclear" twice, "yes" once |
+| `gemini-3.8-flash` | 93 of 99: fails | 16 s median, 38 s slowest; 5 right but too late | a clean gutter "unclear" once |
+| `gemini-robotics-er-2-preview` | 90 of 99: fails | 6 s median, 13 s slowest; 3 wrong | a clean gutter "unclear" 6 times |
 
-Gemini answered every house right, but at its MEDIUM thinking level a row of houses took
-it 35 to 43 s, some 3800 tokens of thinking; at LOW it was fast enough, but took
-close_neighbours (detached houses close together) for a row. So did Claude at low effort,
-which is why the house is asked at medium. In Gazebo the same happened: on driveway
-Gemini's answer took more than 30 s, the decision timed out and the drone came home with
-no photos; row_end, answered in 14.5 s, scored 11 of 11 segments right. Gemini misses no
-debris; to fly with it, the house must be answered in time (a faster model, or a longer
-wait while hovering) and the check run again.
+`gemini-3.8-flash` answered every house right, but at its MEDIUM thinking level a row
+of houses took it 35 to 43 s, some 3800 tokens of thinking; at LOW it was fast enough,
+but took close_neighbours (detached houses close together) for a row. So did Claude at
+low effort, which is why the house is asked at medium. In Gazebo the same happened: on
+driveway Gemini's answer took more than 30 s, the decision timed out and the drone came
+home with no photos; row_end, answered in 14.5 s, scored 11 of 11 segments right.
+
+`gemini-robotics-er-2-preview` (Gemini's model for robots, built on Gemini 3.5 Flash) is
+fast enough, but once took driveway (a two-storey house with a one-storey wing) for a
+row of two, and twice read row_end's end 1.7 m short on the ruler. At HIGH thinking it
+did no better (88 of 99). Its strength, pointing at things and boxing them in a picture,
+is not asked yet: M5 asks for targets in the photos.
+
+Neither Gemini model misses debris. To fly with one, its failures must be gone (a
+faster or better model, or a longer wait while hovering) and the check run again.
+Preview models are served only on the API's v1beta, which the engine asks.
 
 To add an engine: a module in `wukong_mission/engines/` (a class with `name`,
 `DEFAULT_MODEL`, `KEYS` and `ask()`, as `llm.Engine` describes), one line in

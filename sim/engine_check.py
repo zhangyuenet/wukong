@@ -157,8 +157,27 @@ def ask_photo(engine: llm.Engine, case: dict, instruction: str) -> Result:
     return r
 
 
+class Watched:
+    """An engine that remembers the error it raised: code that hides one still fails here."""
+
+    def __init__(self, engine: llm.Engine) -> None:
+        self.engine, self.error = engine, None
+
+    def ask(self, *args, **kwargs):
+        """Ask the engine, keeping any LlmError."""
+        try:
+            return self.engine.ask(*args, **kwargs)
+        except llm.LlmError as e:
+            self.error = e
+            raise
+
+
 def ask_boundary(engine: llm.Engine, case: dict, instruction: str) -> Result:
-    at, why = ModelJudge(engine).find_boundary(case['image'], case['home'])
+    watched = Watched(engine)
+    at, why = ModelJudge(watched).find_boundary(case['image'], case['home'])
+    if watched.error is not None:      # find_boundary answers None, as for no boundary seen
+        return Result('boundary', case['id'], False, str(case['expect']), 'error',
+                      note=str(watched.error))
     r = score_boundary(case, at)
     r.note = why
     return r

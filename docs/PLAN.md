@@ -1197,6 +1197,9 @@ instruction → understand the inspection target → scan the house (already in 
 3. **Point out targets in the photos**: Claude marks a box or a point for the target on
    each photo, with a number and a short description. A grid or scale can be overlaid on
    the photo (the same way M3 judges unit boundaries) to make the readings more precise.
+   Gemini's model for robots (`gemini-robotics-er-2-preview`) is made for pointing and
+   boxing; it is a candidate here, measured with the same kind of cases as the engines
+   (2026-12-10: fast, but not yet right enough on Wukong's other questions).
 4. **Combine into a 3D position**: project the pixels inside the box along the line of
    sight onto the depth point cloud, or onto the wall or roof surface, to get a 3D
    position. The same target in several photos is merged into one, with a position range
@@ -1293,8 +1296,9 @@ parallel.
 - [x] Cloud large model: Claude (`claude-opus-5-5`) by default, behind a switchable AI
   engine (2026-12-10): `--engine` or `WUKONG_ENGINE` picks Claude or Gemini; an engine
   flies only after it passes `sim/engine_check.py`, see [DEV_SETUP.md](DEV_SETUP.md)
-  section 11. `gemini-3.8-flash` does not pass yet: it says what kind of house it sees
-  too late for the drone hovering for the answer
+  section 11. No Gemini model passes yet: `gemini-3.8-flash` says what kind of house it
+  sees too late for the drone hovering for the answer, `gemini-robotics-er-2-preview` in
+  time but not always right
 - [x] Open-source license: Apache-2.0
 - [x] Real drone sensors: class A+D, a forward and a down-looking stereo depth camera and a
   photo camera on a tilt gimbal; no lidar for now (2026-12-04)
