@@ -13,12 +13,12 @@ from wukong_mission.explore import back_along, Stop, too_steep
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import (clip_to_window, CONTINUE, DISCOVERY, HouseTask, LOOK_AHEAD,
                                        OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT, overview_shots,
-                                       ring_stations)
+                                       ring_stations, SEEN_BARE, SEEN_BUILDINGS, SEEN_OTHER)
 from wukong_mission.judge import FakeJudge
 from wukong_mission.pathplan import Planner
 from wukong_mission.world import RoughHouse, WorldMap
 from wukong_perception.geometry import DEPTH_RANGE, Eave
-from wukong_perception.heightmap import Rectangle
+from wukong_perception.heightmap import HeightMap, Rectangle
 from wukong_flight.skills import Limits  # noqa: I100
 
 
@@ -1040,6 +1040,21 @@ def test_class_a_goes_home_round_a_leg_flown_before_and_rejoins_the_way(monkeypa
     skills = [GoTo(*p) for p in way] + [ReturnHome()]
     assert check_plan(skills, limits, initial=end).ok
     assert t._legal(end, way)
+
+
+def test_what_is_not_a_building_is_put_on_the_survey_maps_grid_as_high_as_it_was_seen():
+    """The rest and bare crowns, over the coarser zones' cells; buildings left out (_over)."""
+    hm = HeightMap((0.0, 0.0), 0.2, np.full((10, 10), np.nan), ground_level=1.0)
+    zones = (HeightField((0.0, 0.0), 0.5, {(1, 1): 9.0}, SEEN_BUILDINGS),
+             HeightField((0.0, 0.0), 0.5, {(0, 0): 4.0, (1, 0): 5.0}, SEEN_OTHER),
+             HeightField((0.0, 0.0), 0.5, {(0, 0): 6.0}, SEEN_BARE))
+    over = HouseTask._over(hm, zones)
+    # Heights above the map's ground; the higher where two zones hold a cell.
+    # Zone cell (0, 0) holds the map's cells with centres north and east of 0..0.5 m.
+    assert over[0, 0] == pytest.approx(5.0) and over[1, 1] == pytest.approx(5.0)
+    assert over[2, 0] == pytest.approx(4.0) and over[4, 1] == pytest.approx(4.0)
+    assert np.isnan(over[0, 3]) and np.isnan(over[6, 0])
+    assert np.isnan(over[3, 3])                                        # the building's
 
 
 def test_class_a_rejoins_the_way_home_straight_where_the_planner_keeps_more_than_the_margin(

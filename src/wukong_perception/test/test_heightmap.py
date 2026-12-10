@@ -640,6 +640,61 @@ def test_an_eave_whose_edge_is_seen_past_its_end_but_not_the_roof_behind_runs_on
     assert runs_on(hm, e, at_end=True) < 0.5
 
 
+def _wing_by_a_spruce(end=17.5, ground=None, top=12.0):
+    """
+    Return a wing's roof as seen with a spruce at its front corner, and the crown's heights.
+
+    The wing (north 0..`end`, east 0..5), its west eave 6 m high at east 0; a
+    spruce 0.9 m west of that eave at north 17.5, its crown 2.5 m round and
+    `top` high, seen from above over everything it covers. The roof is seen up
+    to north 14; past that, under no crown, nothing is (ground: (north, north)
+    where the ground past the wing's end was seen instead).
+    """
+    res = 0.2
+    north, east = np.arange(-2.0, 24.0, res) + res / 2, np.arange(-6.0, 8.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    hm_top = np.zeros_like(nn)
+    wing = (nn > 0.0) & (nn < end) & (ee > 0.0) & (ee < 5.0)
+    hm_top[wing] = (6.0 + 0.5 * ee)[wing]
+    hm_top[(nn > 14.0) & (ee > -3.0) & (ee < 5.0)] = np.nan
+    if ground is not None:
+        hm_top[(nn > ground[0]) & (nn < ground[1]) & (ee > -3.0) & (ee < 5.0)] = 0.0
+    d = np.hypot(nn - 17.5, ee + 0.9)
+    over = np.where(d < 2.5, top - (top - 4.0) * d / 2.5, np.nan)
+    hm_top = np.where(np.isfinite(over), over, hm_top)
+    return HeightMap((-2.0, -6.0), res, hm_top, ground_level=0.0), over
+
+
+def test_an_eave_that_runs_under_a_crown_may_run_on_to_the_end_of_the_house():
+    # Gazebo, the owner's scene (2026-12-10): a spruce at a wing's front corner, 0.9 m
+    # off its side. The side's eave was measured to 3.5 m short of the corner, 1.8 m not
+    # seen past it, then the crown over the line; the report said nothing of the rest.
+    hm, over = _wing_by_a_spruce()
+    e = Eave('upper west gutter', (0.0, 0.0), (14.0, 0.0), 6.0, 270.0)
+
+    def house(p):
+        return 0.0 <= p[0] <= 17.5 and 0.0 <= p[1] <= 5.0
+
+    # A crown is taller than the eave: without knowing it is not the house, it stops.
+    assert runs_on(hm, e, at_end=True) < 0.5
+    # Under it the gutter may run on, up to the house's end as measured.
+    assert runs_on(hm, e, at_end=True, over=over, within=house) == pytest.approx(3.5, abs=0.3)
+    # Past that the crown stands over the ground, not the house.
+    assert runs_on(hm, e, at_end=True, over=over) > 17.5 - 14.0 + 1.0
+    # The ground seen past the wing's end before the crown: it ends there.
+    hm, over = _wing_by_a_spruce(end=14.0, ground=(14.0, 15.0))
+    assert runs_on(hm, e, at_end=True, over=over, within=house) < 0.5
+    # Measured to its end: nothing past it, whatever stands there.
+    hm, over = _wing_by_a_spruce()
+    whole = Eave(e.name, (0.0, 0.0), (17.5, 0.0), 6.0, 270.0)
+    assert runs_on(hm, whole, at_end=True, over=over, within=house) < 0.5
+    # A shrub lower than the eave hides nothing of it.
+    hm, over = _wing_by_a_spruce(top=5.5)
+    assert runs_on(hm, e, at_end=True, over=over, within=house) < 0.5
+    # The other end, past which the ground is seen: as before.
+    assert runs_on(hm, e, at_end=False, over=over, within=house) < 0.5
+
+
 def test_the_outline_past_which_nothing_was_seen_is_found_and_cut_into_stretches():
     # Gazebo, driveway (2026-12-09): the porch's east half was never seen, nor anything
     # past the half that was; its gutter was missed.
