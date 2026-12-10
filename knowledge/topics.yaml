@@ -11,14 +11,15 @@ eave-measurement:
   about: Finding a roof's eaves, and their heights, in depth points.
   skills: []
   no_skill_yet: >-
-    Five episodes, all on simulated depth without noise: an edge with no roof behind it
+    Six episodes, all on simulated depth without noise: an edge with no roof behind it
     is not an eave, an eave measured ends where the data stopped, not always where the
-    roof does, past one end or between two pieces of it, and where nothing past the
-    roof's edge was seen the survey has to look again. Their common ground, checking a
-    measured eave against the roof it implies, behind it, past its ends and between its
-    pieces, and against what was seen past the outline, is a candidate; it is drafted
-    once eaves are measured on real depth or on the town's open lidar (M4 step 6),
-    whose edges and gaps are not Gazebo's.
+    roof does, past one end or between two pieces of it, where nothing past the roof's
+    edge was seen the survey has to look again, and a short piece's direction is worth
+    less than the house's square. Their common ground, checking a measured eave against
+    the roof it implies, behind it, past its ends and between its pieces, against what
+    was seen past the outline, and against the house's other eaves, is a candidate; it
+    is drafted once eaves are measured on real depth or on the town's open lidar (M4
+    step 6), whose edges and gaps are not Gazebo's.
 
 scan-alignment:
   about: Lining up depth scans taken from different places, or a map with them.

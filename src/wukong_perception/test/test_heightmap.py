@@ -9,7 +9,7 @@ import pytest
 
 from test_geometry import synthetic_house  # noqa: I100 - sibling test module
 from wukong_perception.geometry import Eave
-from wukong_perception.heightmap import (_extend, _join_hidden, _merge_collinear,
+from wukong_perception.heightmap import (_extend, _join_hidden, _merge_collinear, _square_up,
                                          building_rectangle, buildings, eave_lines, edge_cells,
                                          ground_height, HeightMap, roof_cells, runs_on,
                                          unseen_edges, unseen_stretches)
@@ -695,3 +695,28 @@ def test_a_stretch_faces_one_way_round_corners_and_along_a_diagonal():
                 if o[0] * math.sqrt(0.5) + o[1] * math.sqrt(0.5) > math.cos(math.radians(20))]
     assert len(diagonal) == 2                                   # 7 m: two pieces
     assert all(abs(n + e - 15.0) < 0.4 for (n, e), _ in diagonal)
+
+
+def test_a_piece_shorter_than_the_house_s_eaves_is_turned_square_to_them():
+    # Gazebo, driveway (2026-12-09): 0.8 m of the east eave by its corner ran 18 deg off,
+    # and joined to the rest turned the whole eave 7 deg.
+    north = Eave('north gutter', (16.1, -15.4), (16.1, -2.0), 5.6, 0.0)
+    west = Eave('west gutter', (5.7, -15.4), (16.1, -15.4), 5.6, 270.0)
+    bent = Eave('east gutter', (15.5, -2.1), (14.7, -2.4), 5.6, 108.0)
+    off = Eave('east gutter', (12.0, 0.0), (11.0, 0.5), 2.6, 120.0)            # 30 deg off
+    out = _square_up([north, west, bent, off])
+    assert out[0] == north and out[1] == west and out[3] == off
+    turned = out[2]
+    assert turned.side_bearing_deg == pytest.approx(90.0)
+    assert turned.length == pytest.approx(bent.length, abs=0.01)
+    mid = np.add(turned.start, turned.end) / 2
+    assert mid == pytest.approx(np.add(bent.start, bent.end) / 2, abs=0.01)    # about its middle
+    assert turned.start[0] > turned.end[0]                                     # the same way
+    # A house turned 30 deg: its square too. 转了 30 度的房屋：按它自己的方正。
+    turn = [Eave(e.name, e.start, e.end, e.height, (e.side_bearing_deg + 30) % 360)
+            for e in (north, west, bent)]
+    assert _square_up(turn)[2].side_bearing_deg == pytest.approx(120.0)
+    # No eave long enough, or long ones not square to each other: as they are.
+    assert _square_up([bent, off]) == [bent, off]
+    skew = Eave('west gutter', west.start, west.end, 5.6, 250.0)
+    assert _square_up([north, skew, bent]) == [north, skew, bent]
