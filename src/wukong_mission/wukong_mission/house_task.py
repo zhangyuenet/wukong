@@ -2772,6 +2772,30 @@ class HouseTask(GutterTask):
         return out
 
     @staticmethod
+    def _over(hm: HeightMap, zones: Sequence) -> np.ndarray:
+        """
+        Return, on hm's grid, how high above its ground what is not a building was seen.
+
+        From the zones of what was seen (_seen_zones): the rest and the bare
+        crowns, each crown filled out to its outline; nan where there is none.
+        """
+        rows, cols = hm.top.shape
+        n = hm.origin[0] + (np.arange(rows) + 0.5) * hm.res
+        e = hm.origin[1] + (np.arange(cols) + 0.5) * hm.res
+        out = np.full((rows, cols), np.nan)
+        for z in zones:
+            if getattr(z, 'name', '') not in (SEEN_OTHER, SEEN_BARE) or not z.cells:
+                continue
+            zi = np.floor((n - z.origin[0]) / z.res).astype(int)
+            zj = np.floor((e - z.origin[1]) / z.res).astype(int)
+            for (i, j), t in z.cells.items():
+                r, c = np.nonzero(zi == i)[0], np.nonzero(zj == j)[0]
+                if len(r) and len(c):
+                    block = np.ix_(r, c)
+                    out[block] = np.fmax(out[block], t - hm.ground_level)
+        return out
+
+    @staticmethod
     def _outside(r: Rectangle, p: Sequence[float]) -> float:
         """Return how far p is outside the rectangle r (0 inside)."""
         u, v = r.to_uv(p[:2])
@@ -3071,14 +3095,25 @@ class HouseTask(GutterTask):
         if not self.is_row:
             # Where the roof runs on past an eave's measured end, so may its gutter:
             # photographed as far, or set aside segment by segment (lengthened).
+            # So it may where a crown stands over its line, hiding it, within the
+            # house's outline as measured (heightmap.runs_on).
             # In a row the eaves end at the party walls on purpose.
-            longer = {e.name: e for e in lengthened(
-                hm, eaves, np.any(others, axis=0) if others else None)}
+            apart = np.any(others, axis=0) if others else None
+            seen_on = {e.name: e for e in lengthened(hm, eaves, apart)}
+            longer = seen_on if self.full_rect is None else {e.name: e for e in lengthened(
+                hm, eaves, apart, over=self._over(hm, seen),
+                within=lambda p: self._outside(self.full_rect, p) <= 0.0)}
             for e in chosen:
-                f = longer[e.name]
-                ends = [f'{math.dist(p, q):.1f} m past its '
-                        f'{compass(math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])))} end'
-                        for p, q in ((e.start, f.start), (e.end, f.end)) if p != q]
+                f, g = longer[e.name], seen_on[e.name]
+                ends = []
+                for p, q, r in ((e.start, f.start, g.start), (e.end, f.end, g.end)):
+                    if p == q:
+                        continue
+                    side = compass(math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])))
+                    hid = math.dist(p, q) - math.dist(p, r)
+                    ends.append(f'{math.dist(p, q):.1f} m past its {side} end'
+                                + (f' ({hid:.1f} m of it hidden under what stands over it)'
+                                   if hid > 0.05 else ''))
                 if ends:
                     self.log(f'[house] {e.name}: the roof runs on ' + ' and '.join(ends)
                              + ', beyond where the eave was measured; photographed as far')

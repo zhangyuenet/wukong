@@ -407,6 +407,32 @@ def test_a_gutter_carried_on_stops_at_its_corner_and_at_another_piece_of_it():
     assert lengthened(hm, [south, low])[0].end[1] == pytest.approx(6.4, abs=0.21)
 
 
+def test_a_gutter_is_carried_on_under_a_crown_over_its_line_to_the_house_s_end():
+    """The rest of a gutter under a crown is carried on, so that the plan sets it aside."""
+    from wukong_perception.heightmap import HeightMap
+    res = 0.2
+    north, east = np.arange(-2.0, 16.0, res) + res / 2, np.arange(-4.0, 8.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    top = np.zeros_like(nn)
+    top[(nn > 0.0) & (nn < 10.0) & (ee > 0.0) & (ee < 5.0)] = 6.0
+    over = np.where((nn > 7.0) & (nn < 12.0) & (ee > -2.0) & (ee < 1.0), 9.0, np.nan)
+    top = np.where(np.isfinite(over), over, top)
+    hm = HeightMap((-2.0, -4.0), res, top, ground_level=0.0)
+    e = Eave('upper west gutter', (0.0, 0.0), (7.0, 0.0), 6.0, 270.0)
+    assert lengthened(hm, [e]) == [e]
+
+    def house(p):
+        return 0.0 <= p[0] <= 10.0 and 0.0 <= p[1] <= 5.0
+
+    (f,) = lengthened(hm, [e], over=over, within=house)
+    assert f.start == e.start and f.end[0] == pytest.approx(10.0, abs=0.21)
+    # Measured to its corner, or a little past it (the eave round it crossing its line
+    # behind its end): not past the corner, whatever stands over it.
+    for at in (7.0, 6.6):
+        corner = Eave('upper north gutter', (at, 0.0), (at, 5.0), 6.0, 0.0)
+        assert lengthened(hm, [e, corner], over=over, within=house)[0] == e
+
+
 def test_paths_start_in_the_open_column_as_check_plan_lets_them():
     """A crown 2.6 m off: from the column's axis a path out; without the column none."""
     crown = HeightField((2.6, -0.75), 0.5, {(i, j): 9.0 for i in range(3) for j in range(3)},

@@ -993,6 +993,42 @@ decisions are the owner's):
   wing's front by the spruce, the two short gutters inside the valley between the wings,
   the cross gable's and the canopy's short gutters, the pavilion's north-west gutter.
   Next: the owner's scene, the front by the spruce.
+- **A gutter that runs under a crown** (2026-12-10, step 6): the front of the owner's
+  north-west wing, replayed from the flight that went through
+  (`log/eval_m2/20261209-233355`). The wing's long gutter is 17.5 m; the survey measured
+  its eave 13.9 m, ending 3.5 m short of the corner, where the spruce's crown hangs over
+  the roof. Past that end lay 1.8 m that neither depth camera could see from outside the
+  crown's margin, then the crown. The walk on past an eave's measured end
+  (`heightmap.runs_on`) stopped at anything higher than the eave, as at a taller part of
+  the house, so the gutter under the crown was in neither the plan nor the report. What
+  was seen that is not a building (the rest, and the bare crowns filled out to their
+  outline: `HouseTask._over`), standing higher than the eave over its line, now hides the
+  eave: the walk goes on under it, within the house's rectangle as measured, and not past
+  another eave's line crossing at the end or just behind it (without that, tree_corner's
+  west eave ran 2.4 m past its corner under the spruce: the rectangle holds the porch).
+  Replayed, the gutter is carried 4.4 m on, all of it hidden, 0.9 m past the corner; the
+  last three of its 7 segments, 10.4 to 18.3 m, are set aside for want of a safe
+  viewpoint, which covers the 3.5 m no drone can photograph, and 8.3 to 10.4 m, set aside
+  in the flight, is photographed. All 16 scenes offline decide and score as on main; none
+  takes the walk under a crown (offline the owner's eave is measured 7.0 m and does not
+  reach it). In Gazebo the owner's scene was flown with it five times. Once the
+  simulation did not start, and once it ran at a fifteenth of real time for 4 s, the node
+  lost the vehicle's state and landed. Once discovery fitted the house's rectangle 84 deg
+  off round the front seen so far, the takeoff point inside one end, and the overview
+  faced away from the house (`log/eval_m2/20261210-132326`). Once, at the high ring's
+  back corner, a scan saw the neighbour's gable end, again taken for a bare crown,
+  between the drone and its trail: the way back along the trail came within its margin,
+  and no level step of up to 4.75 m was clear of the margins of the house, the trees, the
+  crown and the lot's edge, so every plan was refused and the drone held
+  (`log/eval_m2/20261210-132743`). Once it went through (`log/eval_m2/20261210-143142`):
+  11 photos, 12 of 15 reported segments right. Two of the high ring's back stations were
+  skipped there, their goals within the margins of the neighbour's back (a building seen
+  at one, taken for a bare crown at the other). The north-west eave was measured 4.8 m,
+  with 9 m of roof not seen between its end and the crown, and the walk stopped after
+  2 m, as it should. In both, the scene's neighbour stands 1.5 to 3 m past the site prior's
+  outline at its back. Next: the owner's scene, the neighbour's back at the back corner
+  (which of the scene and the prior is right there, then the stations and the way out of
+  a margin), then discovery's rectangle round the front.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

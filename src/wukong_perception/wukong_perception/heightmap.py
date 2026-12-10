@@ -1252,7 +1252,9 @@ def _extend(hm: HeightMap, e: Eave, max_extend: float = 3.0) -> Eave:
 
 
 def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float = 10.0,
-            apart: Optional[np.ndarray] = None, under: float = 0.6) -> float:
+            apart: Optional[np.ndarray] = None, under: float = 0.6,
+            over: Optional[np.ndarray] = None,
+            within: Optional[Callable[[np.ndarray], bool]] = None) -> float:
     """
     How far past one end the roof runs on at the eave's height, where its edge was not measured.
 
@@ -1281,6 +1283,19 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
     came out in two pieces 4.6 m apart. From the north one the roof ran on for
     3.4 m, then on one 0.2 m row only the garage's ridge was seen on the line,
     under the overhang; the eave's height was seen again just past it.
+
+    over, on hm's grid: the heights of what is not of the building (a crown,
+    filled to its outline; nan elsewhere). Where it stands higher than the eave
+    over the line (on it or just inside, where the roof is looked for), what is
+    under it cannot be seen, from above or from anywhere a drone may be: the
+    gutter may run on under it, and the run reaches as far as it stands there,
+    while `within` holds half a metre in from the line (inside the house's
+    outline as measured: a crown past the house's end does not lengthen it).
+    Nor is it a wing in front, 1 m out. On
+    the owner's scene in Gazebo (2026-12-10) a spruce stands at the front corner
+    of a wing, 0.9 m off its side: the side's eave was measured to 3.5 m short of
+    the corner, 1.8 m not seen past it, then the crown over the line to past the
+    corner, and the report said nothing of the rest of that gutter.
     """
     o = np.array(e.outward)
     h = e.height - hm.ground_level
@@ -1295,16 +1310,26 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
             return float(hm.top[i, j]), (i, j)
         return math.nan, None
 
+    def hides(c: Optional[Cell]) -> bool:
+        return over is not None and c is not None and bool(over[c] > h)
+
     last = unseen = lower = s = 0.0
     while s < reach:
         s += hm.res
         p = p0 + d * s
-        seen = [(t, c) for t, c in (top(p - o * k) for k in (0.0, 0.15, 0.15 + hm.res))
-                if math.isfinite(t)]
-        # A wing in front stops it, seen there or not. 前面有一翼就停下，不论这里看没看到。
-        out, _ = top(p + o * 1.0)
-        if math.isfinite(out) and out > h - 0.5:
+        if within is not None and not within(p - o * 0.5):
             break
+        here = [top(p - o * k) for k in (0.0, 0.15, 0.15 + hm.res)]
+        seen = [(t, c) for t, c in here if math.isfinite(t)]
+        # A wing in front stops it, seen there or not. 前面有一翼就停下，不论这里看没看到。
+        out, c_out = top(p + o * 1.0)
+        if math.isfinite(out) and out > h - 0.5 and not hides(c_out):
+            break
+        if any(hides(c) for _, c in here):
+            # Under something not of the building, higher than the eave, the eave
+            # is hidden: the gutter may run on there.
+            unseen, lower, last = 0.0, 0.0, s
+            continue
         if not seen:
             unseen += hm.res
             if unseen > gap:

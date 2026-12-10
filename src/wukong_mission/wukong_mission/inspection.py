@@ -141,7 +141,8 @@ RUN_ON_MIN = 1.0
 
 def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarray'] = None,
                min_length: float = RUN_ON_MIN, height_tol: float = 0.4, reach: float = 1.5,
-               offset: float = 0.7) -> List[Eave]:
+               offset: float = 0.7, over: Optional['np.ndarray'] = None,
+               within: Optional[Callable[['np.ndarray'], bool]] = None) -> List[Eave]:
     """
     Return the eaves carried on past their measured ends as far as the roof runs on.
 
@@ -153,8 +154,12 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
     of the eaves at about the same height (height_tol): where that one's line
     crosses it, within reach of that eave (a corner, the eave round it measured
     up to it), or at that one's near end if it runs along the same line, within
-    offset of it (another piece of the same eave). apart: cells of other
-    buildings (runs_on).
+    offset of it (another piece of the same eave). Where that line crosses it up
+    to reach behind the end, the eave has reached its corner, and runs on no
+    further: offline, tree_corner's west eave, measured to its corner, ran on
+    2.4 m past it under the spruce. apart: cells of other buildings; over: the
+    heights of what is not of the building, under which the gutter may run on
+    hidden, within `within` (runs_on).
     """
     from wukong_perception.heightmap import runs_on
     out = []
@@ -164,7 +169,7 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
             continue
         runs = []
         for at_end in (False, True):
-            run = runs_on(hm, e, at_end, apart=apart)
+            run = runs_on(hm, e, at_end, apart=apart, over=over, within=within)
             if run < min_length:
                 runs.append(0.0)
                 continue
@@ -186,8 +191,9 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
                         continue
                     t = (fn * qe - fe * qn) / den
                     u = (dn * qe - de * qn) / den
-                    if -reach <= u <= f.length + reach and 0 < t < run:
-                        run = t
+                    # At or just behind this end: the eave has reached its corner.
+                    if -reach <= u <= f.length + reach and -reach < t < run:
+                        run = max(t, 0.0)
                 elif turn <= 20:
                     mid = f.point(0.5)
                     if abs((mid[0] - a[0]) * e.outward[0]
