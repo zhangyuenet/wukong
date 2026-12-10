@@ -876,6 +876,7 @@ def eave_lines(hm: HeightMap, cells: List[EdgeCell], min_length: float = 2.0,
                           (round(float(start[0]), 3), round(float(start[1]), 3)),
                           (round(float(end[0]), 3), round(float(end[1]), 3)),
                           round(float(np.median(hs)) + hm.ground_level, 3), round(bearing, 1)))
+    lines = _square_up(lines)
     lines = _merge_collinear(lines)
     lines = [_extend(hm, e) for e in lines]
     lines = _merge_collinear(lines)       # extended pieces may now overlap
@@ -891,6 +892,51 @@ def eave_lines(hm: HeightMap, cells: List[EdgeCell], min_length: float = 2.0,
     lines.sort(key=lambda e: (-e.height, e.side_bearing_deg))
     _name_levels(lines, hm.ground_level)
     return lines
+
+
+def _square_up(lines: List[Eave], long: float = 5.0, turn_deg: float = 25.0) -> List[Eave]:
+    """
+    Turn a piece shorter than `long` square to the house, about its middle.
+
+    The house's square comes from its eaves at least `long`, if they are square to
+    each other (within a few degrees); a shorter piece within `turn_deg` of it is
+    turned to it. A short piece's direction rests on a few cells, and where the
+    roof by the eave is not seen, the cells step inwards along it. In Gazebo
+    (driveway, 2026-12-09) 0.8 m of the main block's east eave by its corner,
+    the roof beside it seen through scans 5 deg apart in heading, ran 18 deg off;
+    extended along that and joined to the eave's other piece, it turned the whole
+    10 m eave 7 deg, 0.6 m off at its ends. With the rays of the photo flight
+    added, 4.4 m of it, the garage's roof seen under its overhang, ran 15 deg off
+    and stayed apart, an eave inside the eave. 短于 long 的一段，绕中点转到与房屋
+    方正。房屋的方正由至少 long 长、彼此成直角（差几度以内）的屋檐给出；与之相差
+    turn_deg 以内就转过去。短段的方向只靠几个格子；屋檐旁的屋面没看到时，格子还会沿着
+    屋檐一步步向内错。Gazebo 中主屋东檐靠墙角的 0.8 米偏了 18 度，沿它延长、再与另一段
+    合并后，整条 10 米的屋檐转了 7 度，两端偏 0.6 米；加上拍照时的射线后，其中 4.4 米
+    （屋檐外伸部分下方看到的是车库屋面）偏了 15 度，没有合并，成了屋檐里面的又一条屋檐。
+    """
+    longs = [e for e in lines if e.length >= long]
+    total = sum(e.length for e in longs)
+    z = sum(e.length * np.exp(4j * math.radians(e.side_bearing_deg)) for e in longs)
+    if not longs or abs(z) < total * math.cos(math.radians(4 * 3.0)):
+        return lines
+    square = math.degrees(np.angle(z)) / 4
+    out = []
+    for e in lines:
+        turn = (square - e.side_bearing_deg + 45) % 90 - 45
+        if e.length >= long or abs(turn) > turn_deg or abs(turn) < 1e-6:
+            out.append(e)
+            continue
+        bearing = (e.side_bearing_deg + turn) % 360
+        rad = math.radians(bearing)
+        along = np.array([-math.sin(rad), math.cos(rad)])
+        if along @ (np.array(e.end) - np.array(e.start)) < 0:
+            along = -along
+        mid = (np.array(e.start) + np.array(e.end)) / 2
+        start, end = mid - along * e.length / 2, mid + along * e.length / 2
+        out.append(Eave(e.name, (round(float(start[0]), 3), round(float(start[1]), 3)),
+                        (round(float(end[0]), 3), round(float(end[1]), 3)), e.height,
+                        round(bearing, 1)))
+    return out
 
 
 def _roof_rises(hm: HeightMap, e: Eave, inward: float = 1.0, min_rise: float = 0.15) -> bool:

@@ -934,6 +934,19 @@ decisions are the owner's):
   two. In one driveway run the east eave came out in two pieces again, the second bent
   0.9 m inwards at its end and so not joined; its gutter was photographed whole all the
   same. Next: that bend, and the owner's long sides.
+- **A short piece of an eave squared up** (2026-12-09, step 6): that bend was 0.8 m of the
+  east eave by its corner, fitted 18 deg off the house from a few edge cells and
+  extended along that. Before pieces are merged and joined, a piece shorter than 5 m
+  within 25 deg of the house's square, given by its eaves at least 5 m long when they are
+  square to each other, is now turned to it about its middle (`heightmap._square_up`).
+  The Gazebo run, replayed to the end of its survey, gives one east eave, 10.4 m square
+  to the house, instead of 3.7 m and 2.9 m; the other run's is unchanged. Offline 15 of
+  16 scenes fly exactly as before; tree_corner's east eave, two pieces on main, one 11
+  deg off, is one and photographed whole (the scene still fails on its west gutter).
+  In Gazebo (`log/eval_m2/20261209-183909`) driveway passes, 26 of 26, and tree_corner's
+  east eave is whole, 10.4 m; tree_corner fails, 23 of 25, on its west gutter by the tree
+  and the south gutter's west end, as in every run since 12-06. Next: the owner's long
+  sides.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
