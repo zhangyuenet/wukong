@@ -8,17 +8,12 @@ judgement never touches the flight. It only changes the report.
 在工作线程里运行，飞机照常飞行。判断变慢或失败只影响报告，不影响飞行。
 """
 
-import base64
 from dataclasses import dataclass, field
-import io
-from typing import Literal, Optional, Protocol, Tuple, TYPE_CHECKING
+from typing import Literal, Optional, Protocol, Tuple
 
 from pydantic import BaseModel, Field
 
 from . import llm
-
-if TYPE_CHECKING:
-    import anthropic
 
 
 class PhotoVerdict(BaseModel):
@@ -85,21 +80,9 @@ asked about clearly enough, say unclear rather than guessing. The photo may \
 show parts of the drone itself (propellers at the top edge); ignore them.
 """
 
-MAX_SIDE = 1568   # px; larger images are downscaled by the API anyway
-
-
-def _jpeg_b64(path: str) -> str:
-    from PIL import Image
-    with Image.open(path) as img:
-        img = img.convert('RGB')
-        img.thumbnail((MAX_SIDE, MAX_SIDE))
-        buf = io.BytesIO()
-        img.save(buf, format='JPEG', quality=88)
-    return base64.standard_b64encode(buf.getvalue()).decode('ascii')
-
 
 class Judge(Protocol):
-    """What a photo judge answers: ClaudeJudge in flight, FakeJudge offline."""
+    """What a photo judge answers: ModelJudge in flight, FakeJudge offline."""
 
     def judge(self, instruction: str, label: str, question: str, path: str) -> 'Verdict':
         """Answer the question about one cropped photo."""
@@ -108,26 +91,20 @@ class Judge(Protocol):
         """Return where one home ends in a crop of the wall (0..1 across), or None, and why."""
 
 
-class ClaudeJudge:
+class ModelJudge:
+    """Judges photos with the AI engine (llm.make_engine() if none is given)."""
 
-    def __init__(self, model: str = llm.DEFAULT_MODEL, effort: str = 'medium',
-                 client: Optional['anthropic.Anthropic'] = None) -> None:
-        self.model = model
+    def __init__(self, engine: Optional[llm.Engine] = None, effort: str = 'medium') -> None:
+        self.engine = engine if engine is not None else llm.make_engine()
         self.effort = effort
-        self.client = client if client is not None else llm.make_client()
 
     def judge(self, instruction: str, label: str, question: str, path: str) -> Verdict:
         text = (f'The homeowner asked: "{instruction}"\n'
                 f'This photo shows: {label}.\n'
                 f'Question: {question or "Does this need attention?"}')
-        content = [
-            {'type': 'image',
-             'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': _jpeg_b64(path)}},
-            {'type': 'text', 'text': text},
-        ]
         try:
-            v: PhotoVerdict = llm.parse(self.client, self.model, SYSTEM_PROMPT, content,
-                                        PhotoVerdict, effort=self.effort, max_tokens=4000)
+            v: PhotoVerdict = self.engine.ask(SYSTEM_PROMPT, [llm.image(path), llm.Text(text)],
+                                              PhotoVerdict, effort=self.effort, max_tokens=4000)
         except llm.LlmError as e:
             return Verdict(label, path, 'error', 'low', f'no judgement: {e}')
         return Verdict(label, path, v.needs_attention, v.confidence, v.findings, v.where)
@@ -139,14 +116,10 @@ class ClaudeJudge:
         None when no boundary is visible, the answer is unsure, or the call failed.
         找出照片里两户的分界（占画面宽度的比例）；看不到、不确定或调用失败时为 None。
         """
-        content = [
-            {'type': 'image',
-             'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': _jpeg_b64(path)}},
-            {'type': 'text', 'text': BOUNDARY_QUESTION.format(home=home_hint(home_position))},
-        ]
+        question = llm.Text(BOUNDARY_QUESTION.format(home=home_hint(home_position)))
         try:
-            b: HomeBoundary = llm.parse(self.client, self.model, SYSTEM_PROMPT, content,
-                                        HomeBoundary, effort=self.effort, max_tokens=4000)
+            b: HomeBoundary = self.engine.ask(SYSTEM_PROMPT, [llm.image(path), question],
+                                              HomeBoundary, effort=self.effort, max_tokens=4000)
         except llm.LlmError as e:
             return None, f'no answer: {e}'
         if not b.found or b.at is None or b.confidence == 'low':

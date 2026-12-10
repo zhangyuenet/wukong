@@ -20,7 +20,7 @@ zones, paths) never depends on it. 判断结果只决定检查哪一部分，不
 
 from dataclasses import dataclass
 import math
-from typing import Literal, Optional, Sequence, Tuple, TYPE_CHECKING
+from typing import List, Literal, Optional, Sequence, Tuple, TYPE_CHECKING
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -29,7 +29,6 @@ from wukong_perception.geometry import project, RGB_X500_DEPTH
 from . import llm
 
 if TYPE_CHECKING:
-    import anthropic
     from wukong_perception.heightmap import Rectangle
 
 Point = Tuple[float, float]
@@ -165,26 +164,22 @@ class _ClassifyHouse:
         return from_answer(self.classify(marked, aim), front)
 
 
-class ClaudeClassifier(_ClassifyHouse):
+class ModelClassifier(_ClassifyHouse):
+    """Judges the house with the AI engine (llm.make_engine() if none is given)."""
 
-    def __init__(self, model: str = llm.DEFAULT_MODEL, effort: str = 'medium',
-                 client: Optional['anthropic.Anthropic'] = None) -> None:
-        self.model, self.effort = model, effort
-        self.client = client if client is not None else llm.make_client()
+    def __init__(self, engine: Optional[llm.Engine] = None, effort: str = 'medium') -> None:
+        self.engine = engine if engine is not None else llm.make_engine()
+        self.effort = effort
 
     def classify(self, annotated: Sequence[str], aim: int = 0) -> HouseKind:
-        from .judge import _jpeg_b64
-        content: list = []
+        parts: List[llm.Part] = []
         for k, path in enumerate(annotated):
             how = ('straight at the house' if k == aim
                    else 'turned left' if k < aim else 'turned right')
-            content += [{'type': 'text', 'text': f'Photo {k + 1} of {len(annotated)}: {how}.'},
-                        {'type': 'image', 'source': {'type': 'base64',
-                                                     'media_type': 'image/jpeg',
-                                                     'data': _jpeg_b64(path)}}]
-        content.append({'type': 'text', 'text': 'What kind of house is the drone looking at?'})
-        return llm.parse(self.client, self.model, SYSTEM_PROMPT, content, HouseKind,
-                         effort=self.effort, max_tokens=4000)
+            parts += [llm.Text(f'Photo {k + 1} of {len(annotated)}: {how}.'), llm.image(path)]
+        parts.append(llm.Text('What kind of house is the drone looking at?'))
+        return self.engine.ask(SYSTEM_PROMPT, parts, HouseKind, effort=self.effort,
+                               max_tokens=4000)
 
 
 class RecordedClassifier(_ClassifyHouse):
@@ -243,8 +238,8 @@ class TruthClassifier:
     """
     Sim only: answers what a perfect look at the photo would, from the scenario's truth.
 
-    Stands in for Claude offline, as FakeJudge does for the photo judgements.
-    仅用于仿真：离线时用场景真值代替 Claude 判断房屋类型，与 FakeJudge 的作用相同。
+    Stands in for the model offline, as FakeJudge does for the photo judgements.
+    仅用于仿真：离线时用场景真值代替模型判断房屋类型，与 FakeJudge 的作用相同。
     """
 
     def __init__(self, truth: dict) -> None:

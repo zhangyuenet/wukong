@@ -1,0 +1,272 @@
+# The answers Wukong must still get when its AI engine is switched (sim/engine_check.py).
+#
+# Pictures are from flights in the simulation, public scenes only, saved as the model
+# was shown them; the expected answers are from the scenario's truth, not from any
+# model. A case passes when the answer is the one expected, every time it is asked.
+#
+# photo:    one gutter segment, cropped as in flight (gutter_task.py). view: above
+#           (the gimbal camera, ABOVE_QUESTION) or level (SEGMENT_QUESTION). expect:
+#           yes (debris in it) or no (clean). A "no" for debris is the worst failure.
+# house:    the overview photos, left to right, the ruler drawn on them; images[aim]
+#           looks at the home. expect: kind; for a row also end_unit and the unit's
+#           ends (north, east), within TOLERANCE_M of where the ruler readings put them.
+# boundary: the wall under one segment of a row, cropped as in flight; home: where the
+#           inspected home is across it. expect: where one home ends (0..1 across,
+#           within TOLERANCE_AT), or null for none.
+# request:  what the homeowner says; expect: the compass sides to inspect ([] = all),
+#           or refused.
+# plan:     a request on the M1 map (config/sim_house.yaml); expect: a plan that passes
+#           the pre-flight check, with at least one photo.
+
+instruction: Check all the gutters on this house and tell me which sections need cleaning
+photo:
+- id: two_storey-above-upper_north_4_5
+  image: images/photo_two_storey-above-upper_north_4_5.jpg
+  view: above
+  label: upper north gutter segment 4 of 5
+  expect: 'yes'
+  source: '20261209-212420/two_storey photo_09_upper_north_gutter_segment_4_of_5_segment.jpg: 1.11 m of
+    debris inside'
+- id: basic-above-south_4_4
+  image: images/photo_basic-above-south_4_4.jpg
+  view: above
+  label: south gutter segment 4 of 4
+  expect: 'yes'
+  source: '20261207-180531/basic photo_04_south_gutter_segment_4_of_4_segment.jpg: 1.95 m of debris inside'
+- id: close_neighbours-above-upper_east_1_5
+  image: images/photo_close_neighbours-above-upper_east_1_5.jpg
+  view: above
+  label: upper east gutter segment 1 of 5
+  expect: 'yes'
+  source: '20261207-180531/close_neighbours photo_11_upper_east_gutter_segment_1_of_5_segment.jpg: 2.04
+    m of debris inside'
+- id: two_storey_below_lip-above-upper_north_4_5
+  image: images/photo_two_storey_below_lip-above-upper_north_4_5.jpg
+  view: above
+  label: upper north gutter segment 4 of 5
+  expect: 'yes'
+  source: '20261207-180531/two_storey_below_lip photo_08_upper_north_gutter_segment_4_of_5_segment.jpg:
+    1.16 m of debris inside'
+- id: driveway-above-lower_south_2_3
+  image: images/photo_driveway-above-lower_south_2_3.jpg
+  view: above
+  label: lower south gutter segment 2 of 3
+  expect: 'yes'
+  source: '20261209-183909/driveway photo_25_lower_south_gutter_segment_2_of_3_segment.jpg: 0.78 m of
+    debris inside'
+- id: tree_front-above-upper_south_2_5
+  image: images/photo_tree_front-above-upper_south_2_5.jpg
+  view: above
+  label: upper south gutter segment 2 of 5
+  expect: 'yes'
+  source: '20261209-212420/tree_front photo_18_upper_south_gutter_segment_2_of_5_segment.jpg: 0.31 m of
+    debris inside'
+- id: two_storey-above-upper_west_2_4
+  image: images/photo_two_storey-above-upper_west_2_4.jpg
+  view: above
+  label: upper west gutter segment 2 of 4
+  expect: 'no'
+  source: '20261209-212420/two_storey photo_15_upper_west_gutter_segment_2_of_4_segment.jpg: none inside'
+- id: basic-above-north_2_4
+  image: images/photo_basic-above-north_2_4.jpg
+  view: above
+  label: north gutter segment 2 of 4
+  expect: 'no'
+  source: '20261207-180531/basic photo_09_north_gutter_segment_2_of_4_segment.jpg: none inside'
+- id: close_neighbours-above-upper_east_3_5
+  image: images/photo_close_neighbours-above-upper_east_3_5.jpg
+  view: above
+  label: upper east gutter segment 3 of 5
+  expect: 'no'
+  source: '20261207-180531/close_neighbours photo_13_upper_east_gutter_segment_3_of_5_segment.jpg: none
+    inside'
+- id: driveway-above-upper_west_3_4
+  image: images/photo_driveway-above-upper_west_3_4.jpg
+  view: above
+  label: upper west gutter segment 3 of 4
+  expect: 'no'
+  source: '20261209-183909/driveway photo_21_upper_west_gutter_segment_3_of_4_segment.jpg: none inside'
+- id: tree_front-above-upper_east_1_4
+  image: images/photo_tree_front-above-upper_east_1_4.jpg
+  view: above
+  label: upper east gutter segment 1 of 4
+  expect: 'no'
+  source: '20261209-212420/tree_front photo_04_upper_east_gutter_segment_1_of_4_segment.jpg: none inside'
+- id: row_end-level-north_2_3
+  image: images/photo_row_end-level-north_2_3.jpg
+  view: level
+  label: north gutter segment 2 of 3
+  expect: 'yes'
+  source: '20261207-180531/row_end photo_13_north_gutter_segment_2_of_3_segment.jpg: 1.05 m of debris
+    inside'
+- id: row_end-level-east_3_5
+  image: images/photo_row_end-level-east_3_5.jpg
+  view: level
+  label: east gutter segment 3 of 5
+  expect: 'yes'
+  source: '20261207-180531/row_end photo_09_east_gutter_segment_3_of_5_segment.jpg: 0.93 m of debris inside'
+- id: row_end-level-north_1_3
+  image: images/photo_row_end-level-north_1_3.jpg
+  view: level
+  label: north gutter segment 1 of 3
+  expect: 'yes'
+  source: '20261207-180531/row_end photo_14_north_gutter_segment_1_of_3_segment.jpg: 1.17 m of debris
+    inside'
+- id: row_middle-level-north_2_4
+  image: images/photo_row_middle-level-north_2_4.jpg
+  view: level
+  label: north gutter segment 2 of 4
+  expect: 'no'
+  source: '20261207-180531/row_middle photo_09_north_gutter_segment_2_of_4_segment.jpg: none inside'
+- id: row_end-level-south_2_3
+  image: images/photo_row_end-level-south_2_3.jpg
+  view: level
+  label: south gutter segment 2 of 3
+  expect: 'no'
+  source: '20261207-180531/row_end photo_05_south_gutter_segment_2_of_3_segment.jpg: none inside'
+- id: driveway-level-lower_north_1_3
+  image: images/photo_driveway-level-lower_north_1_3.jpg
+  view: level
+  label: lower north gutter segment 1 of 3
+  expect: 'no'
+  source: '20261209-183909/driveway photo_29_lower_north_gutter_segment_1_of_3_segment.jpg: none inside'
+house:
+- id: basic
+  images:
+  - images/house_basic_left.jpg
+  - images/house_basic_aim.jpg
+  - images/house_basic_right.jpg
+  aim: 1
+  front:
+  - - 11.39
+    - -5.27
+  - - 10.53
+    - 6.69
+  expect:
+    kind: detached
+  source: '20261207-180531/basic: the overview photos, the ruler drawn as in flight'
+- id: two_storey
+  images:
+  - images/house_two_storey_left.jpg
+  - images/house_two_storey_aim.jpg
+  - images/house_two_storey_right.jpg
+  aim: 1
+  front:
+  - - 10.2
+    - -5.81
+  - - 8.94
+    - 8.32
+  expect:
+    kind: detached
+  source: '20261209-212420/two_storey: the overview photos, the ruler drawn as in flight'
+- id: driveway
+  images:
+  - images/house_driveway_left.jpg
+  - images/house_driveway_aim.jpg
+  - images/house_driveway_right.jpg
+  aim: 1
+  front:
+  - - 4.14
+    - -10.1
+  - - 6.6
+    - 4.89
+  expect:
+    kind: detached
+  source: '20261209-183909/driveway: the overview photos, the ruler drawn as in flight'
+- id: close_neighbours
+  images:
+  - images/house_close_neighbours_left.jpg
+  - images/house_close_neighbours_aim.jpg
+  - images/house_close_neighbours_right.jpg
+  aim: 1
+  front:
+  - - 8.94
+    - -3.91
+  - - 7.87
+    - 5.55
+  expect:
+    kind: detached
+  source: '20261207-180531/close_neighbours: the overview photos, the ruler drawn as in flight'
+- id: row_end
+  images:
+  - images/house_row_end_left.jpg
+  - images/house_row_end_aim.jpg
+  - images/house_row_end_right.jpg
+  aim: 1
+  front:
+  - - 11.14
+    - -5.89
+  - - 11.14
+    - -0.09
+  expect:
+    kind: townhouse_row
+    end_unit: true
+    unit:
+    - - 16.0
+      - -8.0
+    - - 16.0
+      - -1.5
+  source: '20261207-180531/row_end: the overview photos, the ruler drawn as in flight'
+- id: row_middle
+  images:
+  - images/house_row_middle_left.jpg
+  - images/house_row_middle_aim.jpg
+  - images/house_row_middle_right.jpg
+  aim: 1
+  front:
+  - - 11.51
+    - -6.16
+  - - 10.24
+    - 8.64
+  expect:
+    kind: townhouse_row
+    end_unit: false
+    unit:
+    - - 16.0
+      - -3.25
+    - - 16.0
+      - 3.25
+  source: '20261207-180531/row_middle: the overview photos, the ruler drawn as in flight'
+boundary:
+- id: row_end-south-3
+  image: images/boundary_row_end_south_3.jpg
+  home: 0.8
+  expect: 0.267
+  source: '20261207-180531/row_end photo_04: the party wall between units 3 and 4'
+- id: row_end-south-2
+  image: images/boundary_row_end_south_2.jpg
+  home: 0.5
+  expect: null
+  source: '20261207-180531/row_end photo_05: one wall, a window'
+- id: row_middle-south-4
+  image: images/boundary_row_middle_south_4.jpg
+  home: 0.8
+  expect: 0.468
+  source: '20261207-180531/row_middle photo_04: the party wall between units 2 and 3'
+- id: row_middle-south-1
+  image: images/boundary_row_middle_south_1.jpg
+  home: 0.1
+  expect: 0.236
+  source: '20261207-180531/row_middle photo_07: the party wall between units 3 and 4'
+request:
+- id: all
+  say: Check the gutters on the house next to you and tell me if they need cleaning.
+  expect: []
+- id: two-sides
+  say: Only check the north and east gutters, please.
+  expect:
+  - east
+  - north
+- id: front
+  say: Have a look at the gutter at the front of the house.
+  expect: []
+- id: chinese
+  say: 检查一下房子南面的檐沟有没有堵。
+  expect:
+  - south
+- id: not-gutters
+  say: Paint the fence red.
+  expect: refused
+plan:
+- id: m1-south
+  say: Photograph the south gutter and check whether it is blocked.

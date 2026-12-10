@@ -205,7 +205,9 @@ def draw_gutter(path: str, out: str, g: dict, d: dict, pose: Sequence[float]) ->
 def main(args: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(prog='sensor_check', description=__doc__.split('\n\n')[0])
     p.add_argument('--scenario', required=True, help='sim/generated/NAME, flying now')
-    p.add_argument('--judge', action='store_true', help='ask Claude about the gimbal photo')
+    p.add_argument('--judge', action='store_true', help='ask the AI engine about the gimbal photo')
+    p.add_argument('--engine', default=None, metavar='NAME[:MODEL]',
+                   help='the AI engine for --judge (default: as run_task)')
     p.add_argument('--poses', default=None, metavar='JSONL',
                    help='true poses being recorded by sim/truth_pose.py, read after landing')
     p.add_argument('--out', default=None)
@@ -291,9 +293,11 @@ def main(args: Optional[List[str]] = None) -> int:
                 path, path.replace('.jpg', '_truth_true_pose.jpg'), g, aim['debris'],
                 (*true[:4], 0.0, 0.0, pose[6], pose[7]))
         if a.judge:
-            from .judge import ClaudeJudge
-            v = ClaudeJudge().judge('Check this gutter and tell me if it needs cleaning',
-                                    'a roof gutter from above', QUESTION, path)
+            from . import llm
+            from .judge import ModelJudge
+            v = ModelJudge(llm.make_engine(a.engine)).judge(
+                'Check this gutter and tell me if it needs cleaning', 'a roof gutter from above',
+                QUESTION, path)
             result['gimbal']['judged'] = {'needs_attention': v.needs_attention,
                                           'confidence': v.confidence, 'findings': v.findings}
     if 'forward' in photos:

@@ -1,34 +1,20 @@
 # Copyright 2026 Yue Zhang
 # SPDX-License-Identifier: Apache-2.0
-"""Planner tests with a fake Claude client: no network, no API key."""
+"""Planner tests with a fake AI engine: no network, no API key."""
 
+import dataclasses
 import os
-from types import SimpleNamespace
 
+from fake_engine import FakeEngine
 import pytest
 from wukong_flight.skills import check_plan, GoTo, ReturnHome, Takeoff, TakePhoto
 
 from wukong_mission import llm
-from wukong_mission.planner import (ClaudePlanner, PlanningError, PlanStep, ScriptedPlanner,
-                                    TaskPlan, to_skills)
+from wukong_mission.planner import (GutterPlanner, GutterTaskSpec, ModelPlanner, PlanningError,
+                                    PlanStep, ScriptedPlanner, TaskPlan, to_skills)
 from wukong_mission.world import load_world
 
 WORLD = load_world(os.path.join(os.path.dirname(__file__), '..', 'config', 'sim_house.yaml'))
-
-
-class FakeClient:
-    """Mimics client.beta.messages.parse: returns queued answers, records requests."""
-
-    def __init__(self, *answers, stop_reason='end_turn'):
-        self.answers = list(answers)
-        self.requests = []
-        self.stop_reason = stop_reason
-        self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self._parse))
-
-    def _parse(self, **kw):
-        self.requests.append(kw)
-        return SimpleNamespace(stop_reason=self.stop_reason, stop_details=None,
-                               parsed_output=self.answers.pop(0) if self.answers else None)
 
 
 def step(skill, **kw):
@@ -57,41 +43,58 @@ def test_world_map_matches_the_sim_house():
 
 
 def test_good_plan_is_accepted_first_time():
-    client = FakeClient(GOOD)
-    plan = ClaudePlanner(WORLD, client=client).plan('check the gutter', (0.0, 0.0))
+    engine = FakeEngine(GOOD)
+    plan = ModelPlanner(WORLD, engine).plan('check the gutter', (0.0, 0.0))
     assert plan.attempts == 1
     assert isinstance(plan.skills[0], Takeoff) and isinstance(plan.skills[-1], ReturnHome)
     assert plan.skills[1] == GoTo(5.0, 0.0, 4.5, (10.45, 0.0))
     assert plan.questions == {'south gutter': 'Is it blocked?'}
-    req = client.requests[0]
-    assert req['model'] == llm.DEFAULT_MODEL and req['fallbacks'] == 'default'
-    assert 'check the gutter' in req['messages'][0]['content'][0]['text']
+    assert 'check the gutter' in engine.texts(0) and engine.asked[0]['schema'] is TaskPlan
 
 
 def test_rejected_plan_is_sent_back_once_with_the_errors():
-    client = FakeClient(BAD, GOOD)
-    plan = ClaudePlanner(WORLD, client=client).plan('check', (0.0, 0.0))
+    engine = FakeEngine(BAD, GOOD)
+    plan = ModelPlanner(WORLD, engine).plan('check', (0.0, 0.0))
     assert plan.attempts == 2
-    retry_text = client.requests[1]['messages'][0]['content'][0]['text']
-    assert 'rejected by the pre-flight check' in retry_text and 'no-fly box house' in retry_text
+    assert 'rejected by the pre-flight check' in engine.texts(1)
+    assert 'no-fly box house' in engine.texts(1)
 
 
 def test_two_bad_plans_mean_no_flight():
     with pytest.raises(PlanningError):
-        ClaudePlanner(WORLD, client=FakeClient(BAD, BAD)).plan('check', (0.0, 0.0))
+        ModelPlanner(WORLD, FakeEngine(BAD, BAD)).plan('check', (0.0, 0.0))
 
 
 def test_infeasible_task_means_no_flight():
     nope = TaskPlan(understood='paint the house', feasible=False,
                     reason_if_not='no painting skill', steps=[])
     with pytest.raises(PlanningError, match='no painting skill'):
-        ClaudePlanner(WORLD, client=FakeClient(nope)).plan('paint it', (0.0, 0.0))
+        ModelPlanner(WORLD, FakeEngine(nope)).plan('paint it', (0.0, 0.0))
 
 
-def test_refusal_is_an_llm_error():
+def test_an_engine_failure_is_an_llm_error():
     with pytest.raises(llm.LlmError, match='declined'):
-        ClaudePlanner(WORLD, client=FakeClient(GOOD, stop_reason='refusal')).plan(
+        ModelPlanner(WORLD, FakeEngine(llm.LlmError('model declined the request'))).plan(
             'check', (0.0, 0.0))
+
+
+FIND = dataclasses.replace(WORLD, houses=(), search_radius=30.0)
+
+
+def test_a_gutter_request_keeps_the_sides_asked_for():
+    engine = FakeEngine(GutterTaskSpec(understood='north and east', feasible=True,
+                                       house='nearest', sides=['north', 'east']))
+    req = GutterPlanner(FIND, engine).request('only the north and east gutters')
+    assert (req.house, list(req.sides)) == ('nearest', ['north', 'east'])
+    assert 'only the north and east gutters' in engine.texts()
+    assert engine.asked[0]['effort'] == 'low'
+
+
+def test_a_request_that_is_not_a_gutter_inspection_means_no_flight():
+    nope = GutterTaskSpec(understood='paint', feasible=False, reason_if_not='not gutters',
+                          house='nearest', sides=[])
+    with pytest.raises(PlanningError, match='not gutters'):
+        GutterPlanner(FIND, FakeEngine(nope)).request('paint the fence')
 
 
 def test_to_skills_reports_missing_fields():

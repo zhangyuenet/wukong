@@ -65,7 +65,7 @@ cd ~/wip/wukong
 # 4. Import px4_msgs / px4_ros_com, build the workspace, and add env.sh to ~/.bashrc
 ./scripts/setup/04_workspace.sh
 
-# 5. Python packages for the task layer (Claude API SDK, lidar tiles), installed in ~/.local
+# 5. Python packages for the task layer (the AI engines' SDKs, lidar tiles), installed in ~/.local
 ./scripts/setup/05_python_deps.sh
 
 # Self-check after opening a new terminal
@@ -170,7 +170,7 @@ This section records the M1 fixed-house demo. For a first flight, use the
 `run_task` in the `wukong_mission` package hands a sentence to Claude to plan as a
 sequence of skills, and after the flight it collects the photo verdicts into a summary.
 First put the Claude API key in `.env` at the repository root (see `.env.example`; `.env`
-is not committed):
+is not committed; another AI engine: section 11):
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-...
@@ -677,3 +677,91 @@ is no terminal, it automatically uses `px4 -d` (daemon mode) instead.
 In M0 the drone is controlled by ROS 2 nodes, so QGroundControl is not needed for now. When
 it is needed, it is best installed on the Mac host and connected over UDP to the PX4 SITL
 in the virtual machine.
+
+## 11. Switching the AI engine
+
+Wukong asks a model four things: what kind of house it is looking at, whether a gutter
+photo shows something that needs cleaning, where one home of a row ends, and what the
+homeowner asked for. Every question goes through one engine
+([llm.py](../src/wukong_mission/wukong_mission/llm.py)); only the modules in
+`wukong_mission/engines/` talk to a provider's SDK. The engines are `claude` (the
+default, `claude-opus-5-5`) and `gemini` (`gemini-3.8-flash`).
+
+```bash
+# In .env (or the environment): run_task, eval_m2.sh and sensor_check all use it
+WUKONG_ENGINE=gemini          # or gemini:<model>, claude:<model>
+GEMINI_API_KEY=...
+
+# Or for one run
+ros2 run wukong_mission run_task --engine gemini "Check the gutters on this house"
+```
+
+`run_task` logs `[run_task] AI engine: gemini:gemini-3.8-flash`, and `report.md` and
+`report.json` say which engine judged the photos.
+
+Before flying with another engine, or another model of the same one, check it in three
+steps, in order:
+
+1. **The contract, offline** (seconds, no key): every engine, through a fake of its
+   provider's client. The question goes out whole, the answer comes back as the schema,
+   every failure (no key, no network, rate limit, refusal, an answer cut off or
+   malformed) is an error the mission handles, and no module outside `engines/` imports
+   an SDK.
+
+   ```bash
+   cd src/wukong_mission && python3 -m pytest test/test_engines.py
+   ```
+
+2. **The cases, live** (one to three minutes, about 33 requests a round): the questions
+   Wukong asks in flight, through the same code, with pictures from flights in the
+   simulation and answers from the scenario's truth
+   ([cases.yaml](../sim/engine_cases/cases.yaml)): 17 gutter photos (from above and level,
+   with debris and clean), 6 houses (detached or a row; for a row also the end unit and
+   where the unit begins and ends on the ruler), 4 walls of a row (where one home ends),
+   5 requests (sides asked for, one in Chinese, one not about gutters) and one M1 plan.
+   It exits 0 only if every answer is right, and in time where the flight waits for it:
+   the drone hovers while it asks what kind of house it is, and goes on without the
+   answer after `MissionConfig.decide_timeout` (30 s), so a house answered later is
+   `TOO SLOW`. `MISSED DEBRIS` marks a dirty gutter answered clean, the worst failure.
+   Answers and their times vary from one ask to the next: use `--repeat 3`. Results go to
+   `log/engine_check/`.
+
+   ```bash
+   python3 sim/engine_check.py --engine gemini --repeat 3
+   ```
+
+3. **A few scenes in Gazebo**, end to end, scored as any run:
+
+   ```bash
+   WUKONG_ENGINE=gemini ./scripts/eval_m2.sh driveway row_end
+   ```
+
+Measured on 2026-12-10, three rounds of the cases:
+
+| Engine | Right and in time | The house (the drone waits 30 s) | Other failures |
+|---|---|---|---|
+| `claude-opus-5-5` | 99 of 99: passes | 6 s median, 16 s slowest | none |
+| `gemini-3.8-flash` | 93 of 99: fails | 16 s median, 38 s slowest; 5 right but too late | a clean gutter "unclear" once |
+| `gemini-robotics-er-2-preview` | 90 of 99: fails | 6 s median, 13 s slowest; 3 wrong | a clean gutter "unclear" 6 times |
+
+`gemini-3.8-flash` answered every house right, but at its MEDIUM thinking level a row
+of houses took it 35 to 43 s, some 3800 tokens of thinking; at LOW it was fast enough,
+but took close_neighbours (detached houses close together) for a row. So did Claude at
+low effort, which is why the house is asked at medium. In Gazebo the same happened: on
+driveway Gemini's answer took more than 30 s, the decision timed out and the drone came
+home with no photos; row_end, answered in 14.5 s, scored 11 of 11 segments right.
+
+`gemini-robotics-er-2-preview` (Gemini's model for robots, built on Gemini 3.5 Flash) is
+fast enough, but once took driveway (a two-storey house with a one-storey wing) for a
+row of two, and twice read row_end's end 1.7 m short on the ruler. At HIGH thinking it
+did no better (88 of 99). Its strength, pointing at things and boxing them in a picture,
+is not asked yet: M5 asks for targets in the photos.
+
+Neither Gemini model misses debris. To fly with one, its failures must be gone (a
+faster or better model, or a longer wait while hovering) and the check run again.
+Preview models are served only on the API's v1beta, which the engine asks.
+
+To add an engine: a module in `wukong_mission/engines/` (a class with `name`,
+`DEFAULT_MODEL`, `KEYS` and `ask()`, as `llm.Engine` describes), one line in
+`llm.ENGINES`, a fake of its client in `test_engines.FAKES`, and its SDK pinned in
+`scripts/versions.env` and installed by `scripts/setup/05_python_deps.sh`.

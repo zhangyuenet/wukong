@@ -93,8 +93,12 @@ def summary_line(verdicts: List[Verdict]) -> str:
 
 
 def write_report(out_dir: str, instruction: str, plan: Optional[Plan], flight_ok: bool,
-                 flight_note: str, verdicts: List[Verdict]) -> str:
-    """Write report.md and report.json into out_dir; return the Markdown path."""
+                 flight_note: str, verdicts: List[Verdict], engine: str = '') -> str:
+    """
+    Write report.md and report.json into out_dir; return the Markdown path.
+
+    engine: the AI engine that planned and judged ("name:model"), if one did.
+    """
     os.makedirs(out_dir, exist_ok=True)
     lines = ['# Wukong mission report', '',
              f'**Request:** {instruction}', '']
@@ -102,8 +106,10 @@ def write_report(out_dir: str, instruction: str, plan: Optional[Plan], flight_ok
         lines += [f'**Understood as:** {plan.understood}', '',
                   f'**Flight:** {"completed, landed" if flight_ok else "did not complete"}'
                   + (f' ({flight_note})' if flight_note else ''), '',
-                  f'**Result:** {summary_line(verdicts)}', '',
-                  '## Photos', '']
+                  f'**Result:** {summary_line(verdicts)}', '']
+        if engine:
+            lines += [f'**Judged by:** {engine}', '']
+        lines += ['## Photos', '']
     segs = [v for v in verdicts if 'gutter' in v.extra]
     if segs:
         lines += ['| Gutter | Segment | Result | Confidence | Findings |',
@@ -134,5 +140,6 @@ def write_report(out_dir: str, instruction: str, plan: Optional[Plan], flight_ok
                    'plan': [describe(s) for s in plan.skills] if plan else [],
                    'flight_ok': flight_ok, 'flight_note': flight_note,
                    'summary': summary_line(verdicts),
+                   'engine': engine,
                    'photos': [asdict(v) for v in verdicts]}, f, ensure_ascii=False, indent=2)
     return md

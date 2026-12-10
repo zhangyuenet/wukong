@@ -140,7 +140,7 @@ def test_clip_to_window_keeps_only_the_middle_of_a_row():
 
 
 class _Classifier:
-    """Answers like ClaudeClassifier would, or fails like it can."""
+    """Answers like ModelClassifier would, or fails like it can."""
 
     def __init__(self, answer=None, error=None):
         self.answer, self.error = answer, error

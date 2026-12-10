@@ -41,11 +41,24 @@ echo "Mission layer / 任务层"
 check "anthropic SDK ${ANTHROPIC_SDK_VERSION}" bash -c "python3 -c 'import anthropic; print(anthropic.__version__)' | grep -qx '${ANTHROPIC_SDK_VERSION}' && echo ok"
 check "Brotli ${BROTLI_VERSION} (for the SDK)" bash -c "python3 -c 'import brotli; print(brotli.__version__)' | grep -qx '${BROTLI_VERSION}' && echo ok"
 check "laspy ${LASPY_VERSION} with LAZ (for the site prior)" bash -c "python3 -c 'import laspy; assert laspy.LazBackend.detect_available(); print(laspy.__version__)' | grep -qx '${LASPY_VERSION}' && echo ok"
+check "google-genai ${GOOGLE_GENAI_SDK_VERSION} (the Gemini engine)" bash -c "python3 -c 'import google.genai; print(google.genai.__version__)' | grep -qx '${GOOGLE_GENAI_SDK_VERSION}' && echo ok"
 check "Pillow"            bash -c "python3 -c 'import PIL; print(PIL.__version__)'"
-if [ -n "${ANTHROPIC_API_KEY:-}" ] || grep -qE '^ANTHROPIC_API_KEY=.+' "$ROOT/.env" 2>/dev/null; then
+# set_in VAR...: whether any of the variables is set, in the environment or in .env.
+set_in() { local v; for v in "$@"; do
+    if [ -n "${!v:-}" ] || grep -qE "^$v=.+" "$ROOT/.env" 2>/dev/null; then return 0; fi
+done; return 1; }
+engine=${WUKONG_ENGINE:-$(sed -nE 's/^WUKONG_ENGINE=//p' "$ROOT/.env" 2>/dev/null | tail -1)}
+engine=${engine:-claude}
+echo "  [--]   AI engine: $engine (WUKONG_ENGINE; run_task --engine overrides it)"
+if set_in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; then
     ok "Claude API key (environment or .env)"
 else
-    echo "  [--]   Claude API key not set: run_task needs it, run_task --offline does not"
+    echo "  [--]   Claude API key not set: the claude engine needs it, run_task --offline does not"
+fi
+if set_in GEMINI_API_KEY GOOGLE_API_KEY; then
+    ok "Gemini API key (environment or .env)"
+else
+    echo "  [--]   Gemini API key not set: only the gemini engine needs it"
 fi
 
 echo

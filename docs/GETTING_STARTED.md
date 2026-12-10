@@ -63,7 +63,9 @@ landing before stopping the simulator.
 The setup installs the Python dependencies for both modes. Create `.env` in
 the repository root using `.env.example` as a template, and set
 `ANTHROPIC_API_KEY`. Keep the key local. The cloud mode sends task text and
-simulation images to Claude. With the `basic` simulator running, use:
+simulation images to Claude, or to Gemini with `WUKONG_ENGINE=gemini` and
+`GEMINI_API_KEY` (see [DEV_SETUP.md](DEV_SETUP.md) section 11). With the `basic`
+simulator running, use:
 
 ```bash
 source scripts/env.sh

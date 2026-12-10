@@ -52,8 +52,9 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
 - Public functions have type annotations: module-level functions and methods of public
   classes, parameters and return value (`__init__` may omit the return). Missing ones are
   found by `scripts/check_annotations.py`. Heavy dependencies needed only for annotations
-  (ROS nodes, the anthropic client) are imported under `if TYPE_CHECKING:`, so logic
-  modules still do not depend on them at run time.
+  (ROS nodes) are imported under `if TYPE_CHECKING:`, so logic modules still do not
+  depend on them at run time; a provider's SDK is imported only inside its engine, when
+  that engine is made.
 - Every source file (Python and shell) starts with the copyright and license; in shell
   scripts, after the shebang. Empty `__init__.py` files are the exception:
 
@@ -98,6 +99,9 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
 - The LLM only proposes plans. Every plan, whatever its source, must pass the geometric
   checks of `check_plan()` before takeoff. LLM calls never enter the flight control loop:
   planning finishes before takeoff, and photo judging runs in a background thread.
+- Every model call goes through an engine (`wukong_mission/llm.py`); only the modules in
+  `wukong_mission/engines/` import a provider's SDK, so the AI engine can be switched.
+  An engine flies only after it passes `sim/engine_check.py` (DEV_SETUP.md section 11).
 - Simulation-only settings (such as `NAV_DLL_ACT=0`) must be explained in a code comment
   and appear only in simulation scripts.
 
