@@ -5,10 +5,11 @@ From one sentence to a landed drone and a report.
 
     ros2 run wukong_mission run_task "Check the gutters on the house in front of you"
     ros2 run wukong_mission run_task --offline "anything"     # no network, no API key
+    ros2 run wukong_mission run_task --engine gemini "..."   # another AI engine (llm.py)
 
 1. Read where the drone is.
-2. Plan: Claude turns the sentence into skills; the plan must pass the pre-flight
-   check (else: no takeoff).
+2. Plan: the AI engine turns the sentence into skills; the plan must pass the
+   pre-flight check (else: no takeoff).
 3. Fly the plan. Each photo is judged in a worker thread while the drone flies on.
 4. After landing, wait for the judgements and write report.md.
 从一句话到降落和报告：读取位置 → 规划（不通过检查就不起飞）→ 飞行（照片在后台判断）
@@ -37,10 +38,10 @@ from wukong_flight.px4_link import Px4Link
 from wukong_flight.skills import describe
 
 from . import llm
-from .classify import Classification, ClaudeClassifier, RecordedClassifier, TruthClassifier
+from .classify import Classification, ModelClassifier, RecordedClassifier, TruthClassifier
 from .house_task import HouseTask
-from .judge import ClaudeJudge, FakeJudge, Verdict
-from .planner import (ClaudePlanner, GutterPlanner, OfflineGutterPlanner, Plan, PlanningError,
+from .judge import FakeJudge, ModelJudge, Verdict
+from .planner import (GutterPlanner, ModelPlanner, OfflineGutterPlanner, Plan, PlanningError,
                       ScriptedPlanner)
 from .replay import Recorder
 from .report import skipped_extra, summary_line, write_report
@@ -113,8 +114,12 @@ def _parse_args(argv):
     p.add_argument('--world', default=None, help='map file (default: the sim house)')
     p.add_argument('--scenario', default=None,
                    help='use the rough map of sim scenario NAME (sim/generated/NAME/map.yaml)')
-    p.add_argument('--model', default=llm.DEFAULT_MODEL)
-    p.add_argument('--effort', default='medium', choices=['low', 'medium', 'high'])
+    p.add_argument('--engine', default=None, metavar='NAME[:MODEL]',
+                   help=f'the AI engine: {", ".join(llm.ENGINES)} (default: '
+                        f'{llm.ENGINE_VARIABLE} from the environment or .env, else '
+                        f'{llm.DEFAULT_ENGINE})')
+    p.add_argument('--model', default=None, help="the engine's model (default: its own)")
+    p.add_argument('--effort', default='medium', choices=list(llm.EFFORTS))
     p.add_argument('--out', default=None, help='output directory for photos and report')
     p.add_argument('--judge-timeout', type=float, default=120.0,
                    help='seconds to wait for photo judgements after landing')
@@ -165,11 +170,14 @@ def _collect(futures: List[Tuple[str, str, Future]], timeout: float) -> List[Ver
 def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     """Find and survey the house in flight, then photograph and judge every gutter segment."""
     try:
+        engine = None
         if args.offline:
             planner, judge = OfflineGutterPlanner(world), FakeJudge()
         else:
-            planner = GutterPlanner(world, args.model)
-            judge = ClaudeJudge(args.model, args.effort)
+            engine = llm.make_engine(args.engine, args.model)
+            say(f'[run_task] AI engine: {llm.describe(engine)}')
+            planner = GutterPlanner(world, engine)
+            judge = ModelJudge(engine, args.effort)
         say(f'[run_task] understanding: "{args.instruction}"')
         request = planner.request(args.instruction)
         # One flow for every map: the house is found in flight, near its rough
@@ -184,9 +192,9 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
         if args.house_answer:      # sim only: a recorded answer 仅用于仿真：录下的回答
             task.classifier = RecordedClassifier(args.house_answer)
             say(f'[run_task] house type from the recorded answer {args.house_answer}')
-        elif not args.offline:     # judge the kind of house from a photo 根据照片判断房屋类型
-            task.classifier = ClaudeClassifier(args.model)
-        else:                      # sim only: the scenario's truth stands in for Claude
+        elif engine is not None:   # judge the kind of house from a photo 根据照片判断房屋类型
+            task.classifier = ModelClassifier(engine)
+        else:                      # sim only: the scenario's truth stands in for the model
             task.classifier = TruthClassifier.beside(args.map_path)
             if task.classifier:
                 say('[run_task] offline: house type from the simulation truth')
@@ -259,7 +267,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
                                            'segments': t.segments, 'from': list(t.start),
                                            'to': list(t.end), 'height': t.height}))
     plan = Plan(understood_with_house(request.understood, task), list(mission.plan))
-    md = write_report(out_dir, args.instruction, plan, flight_ok, note, verdicts)
+    md = write_report(out_dir, args.instruction, plan, flight_ok, note, verdicts,
+                      llm.describe(engine) if engine else '')
     say(f'[run_task] {summary_line(verdicts)}')
     say(f'[run_task] report: {md}')
     return 0 if flight_ok and mission.decisions and mission.decisions[-1][1] else 1
@@ -331,12 +340,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _run_gutters(args, world, start, facing, out_dir, say)
 
         # 2. Plan, on the ground. 在地面上完成规划。
+        engine = None
         try:
             if args.offline:
                 planner, judge = ScriptedPlanner(world), FakeJudge()
             else:
-                planner = ClaudePlanner(world, args.model, args.effort)
-                judge = ClaudeJudge(args.model, args.effort)
+                engine = llm.make_engine(args.engine, args.model)
+                say(f'[run_task] AI engine: {llm.describe(engine)}')
+                planner = ModelPlanner(world, engine, args.effort)
+                judge = ModelJudge(engine, args.effort)
             say(f'[run_task] planning: "{args.instruction}"')
             t0 = time.monotonic()
             plan: Plan = planner.plan(args.instruction, start)
@@ -379,7 +391,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         except KeyboardInterrupt:
             verdicts = _collect(futures, 0.0)
         pool.shutdown(wait=False, cancel_futures=True)
-        md = write_report(out_dir, args.instruction, plan, flight_ok, note, verdicts)
+        md = write_report(out_dir, args.instruction, plan, flight_ok, note, verdicts,
+                          llm.describe(engine) if engine else '')
         say(f'[run_task] {summary_line(verdicts)}')
         for v in verdicts:
             say(f'           - {v.label}: {v.needs_attention} ({v.confidence}) {v.findings}')

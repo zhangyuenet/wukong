@@ -1,30 +1,18 @@
 # Copyright 2026 Yue Zhang
 # SPDX-License-Identifier: Apache-2.0
-"""Judge and report tests with a fake client."""
+"""Judge and report tests with a fake AI engine."""
 
-import base64
 import io
 import json
-from types import SimpleNamespace
 
+from fake_engine import FakeEngine
 from PIL import Image
 import pytest
 
-from wukong_mission.judge import ClaudeJudge, PhotoVerdict, Verdict
+from wukong_mission import llm
+from wukong_mission.judge import HomeBoundary, ModelJudge, PhotoVerdict, Verdict
 from wukong_mission.planner import Plan
 from wukong_mission.report import summary_line, write_report
-
-
-class FakeClient:
-    def __init__(self, answer=None, stop_reason='end_turn'):
-        self.requests = []
-        self.answer, self.stop_reason = answer, stop_reason
-        self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self._parse))
-
-    def _parse(self, **kw):
-        self.requests.append(kw)
-        return SimpleNamespace(stop_reason=self.stop_reason, stop_details=None,
-                               parsed_output=self.answer)
 
 
 def photo(tmp_path, size=(2000, 1500)):
@@ -34,21 +22,32 @@ def photo(tmp_path, size=(2000, 1500)):
 
 
 def test_judge_sends_a_downscaled_jpeg_and_the_question(tmp_path):
-    client = FakeClient(PhotoVerdict(needs_attention='yes', confidence='high',
+    engine = FakeEngine(PhotoVerdict(needs_attention='yes', confidence='high',
                                      findings='Leaves in the gutter.', where='left'))
-    v = ClaudeJudge(client=client).judge('check gutters', 'south gutter', 'Blocked?',
-                                         photo(tmp_path))
+    v = ModelJudge(engine).judge('check gutters', 'south gutter', 'Blocked?', photo(tmp_path))
     assert (v.needs_attention, v.confidence, v.where) == ('yes', 'high', 'left')
-    image, text = client.requests[0]['messages'][0]['content']
-    data = base64.b64decode(image['source']['data'])
-    assert max(Image.open(io.BytesIO(data)).size) <= 1568
-    assert 'south gutter' in text['text'] and 'Blocked?' in text['text']
+    (image,) = engine.images()
+    assert max(Image.open(io.BytesIO(image)).size) <= llm.MAX_SIDE
+    assert 'south gutter' in engine.texts() and 'Blocked?' in engine.texts()
+    assert engine.asked[0]['schema'] is PhotoVerdict
 
 
 def test_judge_failure_becomes_a_verdict_not_an_exception(tmp_path):
-    v = ClaudeJudge(client=FakeClient(stop_reason='refusal')).judge(
+    v = ModelJudge(FakeEngine(llm.LlmError('model declined the request (cyber)'))).judge(
         'x', 'south gutter', '', photo(tmp_path))
     assert v.needs_attention == 'error' and 'no judgement' in v.findings
+
+
+@pytest.mark.parametrize('answer, at', [
+    (HomeBoundary(found=True, at=0.3, confidence='high', notes='a divider'), 0.3),
+    (HomeBoundary(found=True, at=1.4, confidence='medium', notes='past the edge'), 1.0),
+    (HomeBoundary(found=True, at=0.3, confidence='low', notes='unsure'), None),
+    (HomeBoundary(found=False, at=None, confidence='high', notes='one wall'), None),
+    (llm.LlmError('cannot reach the API'), None),
+])
+def test_a_boundary_is_given_only_when_found_with_some_confidence(tmp_path, answer, at):
+    found, why = ModelJudge(FakeEngine(answer)).find_boundary(photo(tmp_path), 0.8)
+    assert found == at and why
 
 
 def test_report(tmp_path):

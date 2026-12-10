@@ -1290,7 +1290,11 @@ parallel.
 - [x] ROS 2 version: Jazzy, with Gazebo Harmonic and PX4 v1.17, see [DEV_SETUP.md](DEV_SETUP.md)
 - [x] Division between the main development languages: Python first, C++ kept for
   performance-sensitive perception parts, see [CONVENTIONS.md](CONVENTIONS.md)
-- [x] Cloud large model: Claude (`claude-opus-5-5`), called through the Anthropic Python SDK
+- [x] Cloud large model: Claude (`claude-opus-5-5`) by default, behind a switchable AI
+  engine (2026-12-10): `--engine` or `WUKONG_ENGINE` picks Claude or Gemini; an engine
+  flies only after it passes `sim/engine_check.py`, see [DEV_SETUP.md](DEV_SETUP.md)
+  section 11. `gemini-3.8-flash` does not pass yet: it says what kind of house it sees
+  too late for the drone hovering for the answer
 - [x] Open-source license: Apache-2.0
 - [x] Real drone sensors: class A+D, a forward and a down-looking stereo depth camera and a
   photo camera on a tilt gimbal; no lidar for now (2026-12-04)

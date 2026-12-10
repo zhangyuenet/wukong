@@ -24,8 +24,6 @@ from . import llm
 from .world import WorldMap
 
 if TYPE_CHECKING:
-    import anthropic
-
     from .gutter_task import GutterRequest
 
 
@@ -143,15 +141,14 @@ false, explain why in reason_if_not, and give an empty step list.
 """
 
 
-class ClaudePlanner:
-    """Plans with Claude (structured output), retrying once with the check's errors."""
+class ModelPlanner:
+    """Plans with the AI engine (structured output), retrying once with the check's errors."""
 
-    def __init__(self, world: WorldMap, model: str = llm.DEFAULT_MODEL,
-                 effort: str = 'medium', client: Optional['anthropic.Anthropic'] = None) -> None:
+    def __init__(self, world: WorldMap, engine: Optional[llm.Engine] = None,
+                 effort: str = 'medium') -> None:
         self.world = world
-        self.model = model
+        self.engine = engine if engine is not None else llm.make_engine()
         self.effort = effort
-        self.client = client if client is not None else llm.make_client()
 
     def plan(self, instruction: str, start: Tuple[float, float]) -> Plan:
         context = (f'{self.world.describe()}\n\nThe drone is on the ground at '
@@ -160,9 +157,8 @@ class ClaudePlanner:
         feedback = ''
         for attempt in (1, 2):
             text = context + feedback
-            answer: TaskPlan = llm.parse(self.client, self.model, SYSTEM_PROMPT,
-                                         [{'type': 'text', 'text': text}], TaskPlan,
-                                         effort=self.effort)
+            answer: TaskPlan = self.engine.ask(SYSTEM_PROMPT, [llm.Text(text)], TaskPlan,
+                                               effort=self.effort)
             if not answer.feasible:
                 raise PlanningError(f'the model says this cannot be done: '
                                     f'{answer.reason_if_not or "no reason given"}')
@@ -263,20 +259,20 @@ feasible to false and explain why in reason_if_not.
 
 
 class GutterPlanner:
-    """Claude reads the request; geometry is done in flight by code."""
+    """The AI engine reads the request; geometry is done in flight by code."""
 
-    def __init__(self, world: WorldMap, model: str = llm.DEFAULT_MODEL,
-                 effort: str = 'low', client: Optional['anthropic.Anthropic'] = None) -> None:
+    def __init__(self, world: WorldMap, engine: Optional[llm.Engine] = None,
+                 effort: str = 'low') -> None:
         self.world = world
-        self.model, self.effort = model, effort
-        self.client = client if client is not None else llm.make_client()
+        self.engine = engine if engine is not None else llm.make_engine()
+        self.effort = effort
 
     def request(self, instruction: str) -> 'GutterRequest':
         from .gutter_task import GutterRequest
         text = f'{self.world.describe()}\n\nUser request: {instruction}'
-        spec: GutterTaskSpec = llm.parse(self.client, self.model, GUTTER_SYSTEM_PROMPT,
-                                         [{'type': 'text', 'text': text}], GutterTaskSpec,
-                                         effort=self.effort, max_tokens=4000)
+        spec: GutterTaskSpec = self.engine.ask(GUTTER_SYSTEM_PROMPT, [llm.Text(text)],
+                                               GutterTaskSpec, effort=self.effort,
+                                               max_tokens=4000)
         if not spec.feasible:
             raise PlanningError(f'the model says this cannot be done: '
                                 f'{spec.reason_if_not or "no reason given"}')
