@@ -10,7 +10,8 @@ Simulation only, and not autonomy: the route is computed from the scene's truth
 (docs/PLAN.md M4, step 3, the gimbal and the down-looking camera). It picks the
 target gutter's piece of debris below the lip, preferring the side facing the
 takeoff point, climbs above everything, flies over to a point OUT metres out from
-it, comes straight down to ABOVE metres over the lip, and there:
+it (--view-out), comes straight down to ABOVE metres over the lip (--view-above), and
+there:
 
   - takes a frame with the down-looking depth camera and measures how far its
     points lie from the true surfaces (the ground and the world's meshes);
@@ -82,19 +83,20 @@ def choose_target(truth: dict) -> Tuple[dict, dict]:
     return best
 
 
-def viewpoint(g: dict, d: dict) -> Tuple[Tuple[float, float], Tuple[float, float, float], float]:
+def viewpoint(g: dict, d: dict, out: float = OUT, above: float = ABOVE
+              ) -> Tuple[Tuple[float, float], Tuple[float, float, float], float]:
     """Return the debris' middle, where to look from (north, east, altitude), the pitch."""
     b = math.radians(g['side_bearing_deg'])
     mid = ((d['from'][0] + d['to'][0]) / 2, (d['from'][1] + d['to'][1]) / 2)
-    view = (mid[0] + OUT * math.cos(b), mid[1] + OUT * math.sin(b), g['height'] + LIP + ABOVE)
-    return mid, view, -round(math.degrees(math.atan2(ABOVE, OUT)))
+    view = (mid[0] + out * math.cos(b), mid[1] + out * math.sin(b), g['height'] + LIP + above)
+    return mid, view, -round(math.degrees(math.atan2(above, out)))
 
 
-def plan_for(truth: dict) -> Tuple[list, dict]:
+def plan_for(truth: dict, out: float = OUT, above: float = ABOVE) -> Tuple[list, dict]:
     """Return the skills and what they aim at."""
     g, d = choose_target(truth)
-    mid, (vn, ve, alt), pitch = viewpoint(g, d)
-    high = max(x['height'] for x in truth['gutters']) + CLEARANCE
+    mid, (vn, ve, alt), pitch = viewpoint(g, d, out, above)
+    high = max(max(x['height'] for x in truth['gutters']) + CLEARANCE, alt)
     skills = [Takeoff(high), GoTo(vn, ve, high, look_at=mid), GoTo(vn, ve, alt, look_at=mid),
               Scan('down'), TakePhoto('gimbal', gimbal_pitch=float(pitch)),
               TakePhoto('forward'), GoTo(vn, ve, high, look_at=mid), ReturnHome()]
@@ -207,6 +209,10 @@ def main(args: Optional[List[str]] = None) -> int:
     p.add_argument('--poses', default=None, metavar='JSONL',
                    help='true poses being recorded by sim/truth_pose.py, read after landing')
     p.add_argument('--out', default=None)
+    p.add_argument('--view-out', type=float, default=OUT,
+                   help=f'm out from the gutter to look from (default {OUT:g})')
+    p.add_argument('--view-above', type=float, default=ABOVE,
+                   help=f'm above the lip to look from (default {ABOVE:g})')
     a = p.parse_args(remove_ros_args(args if args is not None else sys.argv)[1:])
     root = os.environ.get('WUKONG_ROOT', '.')
     gen = os.path.join(root, 'sim', 'generated', a.scenario)
@@ -216,7 +222,7 @@ def main(args: Optional[List[str]] = None) -> int:
     out_dir = a.out or os.path.join(root, 'log', 'sensor_check', time.strftime('%Y%m%d-%H%M%S'))
     os.makedirs(out_dir, exist_ok=True)
     try:
-        skills, aim = plan_for(truth)
+        skills, aim = plan_for(truth, a.view_out, a.view_above)
     except ValueError as e:
         print(f'[sensor_check] {e}', file=sys.stderr)
         return 2

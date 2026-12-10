@@ -51,9 +51,18 @@ if [ -n "$SCENARIO" ]; then
     # Generate world, ground truth and rough map: sim/generated/<scenario>/.
     # 生成仿真世界、真值和粗略地图。
     SCENARIO_FILE="$WUKONG_ROOT/sim/scenarios/$SCENARIO.yaml"
-    [ -f "$SCENARIO_FILE" ] || { echo "[sim] no scenario $SCENARIO_FILE" >&2; exit 1; }
     WORLD="wukong_$SCENARIO"
-    python3 "$WUKONG_ROOT/sim/scenario.py" "$SCENARIO_FILE" >/dev/null
+    if [ -f "$SCENARIO_FILE" ]; then
+        python3 "$WUKONG_ROOT/sim/scenario.py" "$SCENARIO_FILE" >/dev/null
+    elif [ -f "$WUKONG_ROOT/sim/generated/$SCENARIO/$WORLD.sdf" ]; then
+        # A scene generated elsewhere, flown as it is: the owner's, from its private
+        # files, with the site prior from the town's lidar beside its map, which
+        # sim/scenario.py would remove. 别处生成的场景按原样使用：业主的私有场景，
+        # 地图旁有来自城镇激光雷达的场地先验，sim/scenario.py 会把它删掉。
+        echo "[sim] scenario $SCENARIO: generated elsewhere, flown as it is"
+    else
+        echo "[sim] no scenario $SCENARIO_FILE" >&2; exit 1
+    fi
     ln -sf "$WUKONG_ROOT/sim/generated/$SCENARIO/$WORLD.sdf" "$PX4_WORLDS/$WORLD.sdf"
     # Set the drone down facing the way the scenario says (towards the house).
     # 按场景的设定放置飞机（机头朝向房屋）。

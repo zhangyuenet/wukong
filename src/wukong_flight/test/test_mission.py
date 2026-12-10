@@ -885,6 +885,55 @@ def test_a_photo_is_pending_only_while_the_mission_waits_for_it():
     assert m.photos == [('late', False), ('next', True)]
 
 
+def test_a_scan_is_pending_only_while_the_mission_waits_for_it():
+    # Gazebo, the owner's scene (2026-12-09): a scan that timed out ended as the
+    # decision after it waited, and its answer was taken for the decision's.
+    # 超时的扫描在下一个决策等待时才结束，它的回答被当成了决策的回答。
+    m = Mission([Takeoff(5), Scan('way check'), Decide('next'), Land()],
+                MissionConfig(photo_timeout=0.5, decide_timeout=5.0))
+    v = FakeVehicle()
+    seen = []
+    for _ in range(3000):
+        out = m.step(v.s)
+        if out.scan is not None:
+            seen.append((m.scan_pending(out.scan), m.scan_pending('other')))
+        if out.decide is not None:
+            assert not m.scan_pending('way check')
+            m.decide_done(None, why='nothing')
+        v.apply(out)
+        if m.finished:
+            break
+    assert seen == [(True, False)]
+    assert m.scans == [('way check', False)]
+    assert m.decisions[0][:2] == ('next', False)
+
+
+def test_the_node_answers_a_scan_only_while_the_mission_waits_for_it():
+    from types import SimpleNamespace
+    from wukong_flight.mission_node import MissionNode
+
+    class Mission:
+        def __init__(self):
+            self.waiting, self.answers = True, []
+
+        def scan_pending(self, label):
+            return self.waiting and label == 'way check'
+
+        def scan_done(self, ok=True):
+            self.answers.append(ok)
+
+    warned, calls = [], []
+    node = SimpleNamespace(mission=Mission(), _pose=lambda state: (0.0, 0.0, 5.0, 0.0),
+                           on_scan=lambda label, pose, done: calls.append(done),
+                           get_logger=lambda: SimpleNamespace(warn=warned.append))
+    MissionNode._scan(node, 'way check', None)
+    calls[0](True)
+    node.mission.waiting = False                 # timed out: the mission went on
+    MissionNode._scan(node, 'way check', None)
+    calls[1](True)
+    assert node.mission.answers == [True] and len(warned) == 1
+
+
 def test_the_camera_is_warned_of_a_photo_before_it_is_asked_for():
     m = Mission([Takeoff(5), GoTo(5, 0, 5, look_at=(15, 0)),
                  TakePhoto('from above', gimbal_pitch=-80.0), ReturnHome()])

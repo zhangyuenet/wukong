@@ -247,8 +247,10 @@ where the high ring cannot stand (the roof ring) and, after the low ring, where 
 the roof's edge was seen yet (the edge ring, since 2026-12-09). With
 `SIM_MODEL=gz_x500_depth` it flies
 as class A. `sensor_check` flies a route computed from the scene's truth to a
-piece of debris below the lip and checks both cameras; start it in a freshly started
-simulation, since the truth is relative to the spawn point:
+piece of debris below the lip and checks both cameras, from 1 m out and 3 m above the
+lip unless told otherwise (`--view-out`, `--view-above`); start it in a freshly started
+simulation, since the truth is relative to the spawn point. A scene generated elsewhere,
+such as the owner's private one, is flown as it is when no public scenario has its name:
 
 ```bash
 SIM_MODEL=gz_x500_wukong SCENARIO=basic_below_lip ./scripts/sim.sh            # Terminal 1

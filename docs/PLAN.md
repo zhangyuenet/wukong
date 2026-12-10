@@ -947,6 +947,33 @@ decisions are the owner's):
   east eave is whole, 10.4 m; tree_corner fails, 23 of 25, on its west gutter by the tree
   and the south gutter's west end, as in every run since 12-06. Next: the owner's long
   sides.
+- **A long side on a narrow lot** (2026-12-09, step 6): offline the owner's scene skipped
+  8 segments for want of a safe viewpoint, among them the middle of one long gutter and
+  the whole of the other as measured. Replayed, every view from above was closed: on one
+  side the lot's line lies 0.55 m past the gutter as measured, so every viewpoint 0.7 m
+  out was off the lot; on the other the neighbour's gable end and a chimney on it kept
+  the site prior's margins, the chimney the trees' (Ontario's lidar leaves chimneys
+  unclassified, with trees), grown by the prior's error of 1.6 m. Where nothing 0.7 to
+  2 m out and 2.7 to 4.7 m up is free, a view from above is now also looked for 0.2 and
+  0.45 m out and up to 7.7 m above the lip, lowest first (`pathplan.above_viewpoint`).
+  Offline the owner's scene photographs 10 segments and skips 1; one long gutter is
+  photographed whole, and of the other 3.1 m is missed instead of 10.5, the part whose
+  roof was never seen (the survey's next problem: the front of that wing, by the
+  spruce). Six public scenes take 2 to 4 more photos from above, of low gutters beside
+  the taller block that were photographed from the side; the verdicts are main's. In
+  Gazebo (`log/eval_m2/20261209-212420`) two_storey and tree_front pass, 26 of 26 each,
+  a low gutter seen from 0.2 m out and 5.2 m up with its whole bottom in view.
+  `scripts/sim.sh` now flies a scene generated elsewhere as it is, so the owner's scene
+  was flown in Gazebo for the first time. Once the virtual machine paused whole (7.4 s)
+  and PX4 left offboard mode; once a scan that had timed out ended as the decision after
+  it waited, and its answer was taken for the decision's: the node failed. A scan's late
+  answer is now dropped, as a photo's has been (`Mission.scan_pending`). Flown again
+  (`log/eval_m2/20261209-220132`), the survey's way home from the back corner was refused
+  within 4.5 m of what was taken for a bare crown, and it landed with no photo. A photo
+  from 7.7 m up, 0.2 m out, of basic_below_lip's debris below the lip
+  (`sensor_check --view-out 0.2 --view-above 7.7`) showed it plainly and was judged to
+  need cleaning. Next: the owner's scene in Gazebo, that way home first, then the front
+  of the north-west wing, whose roof the survey never saw.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
