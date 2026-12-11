@@ -249,6 +249,10 @@ class Mission:
         self.scans: List[Tuple[str, bool]] = []
         # (label, accepted, errors): what happened at each Decide skill
         self.decisions: List[Tuple[str, bool, List[str]]] = []
+        # The points flown through, in plan coordinates: each takeoff and go-to reached.
+        # A decision's plan is checked with them (check_plan, flown). 飞过的点（计划坐标）：
+        # 每次到达的起飞高度和目标点。检查飞行中决定的计划时用到（check_plan 的 flown）。
+        self.flown: List[Tuple[float, float, float]] = []
         self._phase_start: Optional[float] = None
         self._skill_start = 0.0
         self._leg_limit = math.inf
@@ -690,7 +694,7 @@ class Mission:
         else:
             rest = list(skills) + self.plan[self.index + 1:]
         new_limits = limits if limits is not None else self.limits
-        check = check_plan(rest, new_limits, self.start, initial=here)
+        check = check_plan(rest, new_limits, self.start, initial=here, flown=self.flown)
         if not check.ok:
             self.decisions.append((label, False, check.errors))
             why = '; '.join(check.errors[:3])
@@ -701,7 +705,8 @@ class Mission:
             # 有新约束时，剩下的旧计划也要按新约束通过，否则同样不能飞。
             old = self.plan[self.index + 1:]
             if limits is not None and old:
-                again = check_plan(old, new_limits, self.start, initial=here)
+                again = check_plan(old, new_limits, self.start, initial=here,
+                                   flown=self.flown)
                 if not again.ok:
                     self._hold(s, out, f'decide "{label}": rejected by the check, and the rest '
                                        f'of the plan fails it on the latest map too: '
@@ -722,6 +727,9 @@ class Mission:
         cfg = self.config
         if isinstance(skill, (Takeoff, GoTo)):
             if self._arrived(s):
+                self.flown.append((skill.north, skill.east, skill.altitude)
+                                  if isinstance(skill, GoTo)
+                                  else (self.start[0], self.start[1], skill.altitude))
                 self._next_skill(s, out)
         elif isinstance(skill, ReturnHome):
             if self._arrived(s):

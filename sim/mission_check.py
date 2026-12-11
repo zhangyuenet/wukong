@@ -240,6 +240,7 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
     业主的地块：离开它的航段是问题。
     """
     pos = (start[0], start[1], 0.0)
+    trail = []                      # the points flown through, as Mission keeps them (.flown)
     heading = task.facing
     out = Flight()
     photos, problems = out.photos, out.problems
@@ -248,6 +249,7 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
         s = plan[i]
         if isinstance(s, Takeoff):
             pos = (start[0], start[1], s.altitude)
+            trail.append(pos)
         elif isinstance(s, GoTo):
             new = (s.north, s.east, s.altitude)
             hit = _too_close(pos, new, tris)
@@ -277,6 +279,7 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
             task.depth.in_flight(pos, new, heading)
             out.flown += math.dist(pos, new)
             pos = new
+            trail.append(pos)
         elif isinstance(s, Scan):
             task.depth.capture(s.label, (*pos, heading), lambda ok: None)
             out.scans += 1
@@ -304,7 +307,7 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                 # Same rule as Mission: skills that end the mission replace the rest.
                 terminal = isinstance(skills[-1], (ReturnHome,))
                 rest = list(skills) if terminal else list(skills) + plan[i + 1:]
-                check = check_plan(rest, lim, start, initial=pos)
+                check = check_plan(rest, lim, start, initial=pos, flown=trail)
                 if check.ok:
                     plan = plan[:i + 1] + rest
                     limits = lim
@@ -315,7 +318,7 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                     # pilot and lands. 与 Mission 相同：旧计划剩下的部分也要按新约束通过。
                     old = plan[i + 1:]
                     if new_limits is not None and old:
-                        if not check_plan(old, lim, start, initial=pos).ok:
+                        if not check_plan(old, lim, start, initial=pos, flown=trail).ok:
                             problems.append(f'decide {s.label}: the rest of the plan fails on '
                                             'the latest map too: holding for the pilot')
                             break

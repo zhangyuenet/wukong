@@ -34,7 +34,7 @@ import math
 import os
 import sys
 import time
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from wukong_flight.mission import MissionConfig
 from wukong_mission import llm
@@ -163,7 +163,7 @@ class Watched:
     def __init__(self, engine: llm.Engine) -> None:
         self.engine, self.error = engine, None
 
-    def ask(self, *args, **kwargs):
+    def ask(self, *args: Any, **kwargs: Any) -> Any:
         """Ask the engine, keeping any LlmError."""
         try:
             return self.engine.ask(*args, **kwargs)

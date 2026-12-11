@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import importlib
 import io
 import os
-from typing import Optional, Protocol, Sequence, Tuple, Type, TypeVar, Union
+from typing import Any, Optional, Protocol, Sequence, Tuple, Type, TypeVar, Union
 
 T = TypeVar('T')
 
@@ -138,7 +138,7 @@ def engine_choice(spec: Optional[str] = None) -> Tuple[str, Optional[str]]:
 
 
 def make_engine(spec: Optional[str] = None, model: Optional[str] = None,
-                **kwargs) -> Engine:
+                **kwargs: Any) -> Engine:
     """
     Return the engine spec names, asking model (else the one spec names, else its default).
 

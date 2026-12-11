@@ -968,3 +968,29 @@ def test_a_photo_with_no_frame_is_asked_for_once_more_before_giving_up():
         if m.finished:
             break
     assert asked == ['slow', 'slow'] and m.photos == [('slow', True)]
+
+
+def test_mission_keeps_the_points_flown_and_checks_decisions_with_them():
+    """
+    A way home back along a leg flown passes a margin of the site prior that came over it.
+
+    Placed again, the owner's site prior closed the way home along a leg flown 4.3 m
+    from a neighbour's chimney (Gazebo, 2026-12-10). A way not flown still fails.
+    """
+    from wukong_flight.skills import HeightField, Limits
+
+    def prior(on=True):
+        chimney = HeightField((5.0, 3.0), 0.5, {(0, 0): 8.9}, 'trees and the rest',
+                              margin=4.75, prior=on)
+        return Limits(no_fly=(chimney,))
+
+    plan = [Takeoff(5), GoTo(10, 0, 5), Decide('d'), ReturnHome()]
+    m, _ = _run_with_decision(plan, lambda m: ([GoTo(0, 0, 5), ReturnHome()], prior()))
+    assert m.flown[:2] == [(0.0, 0.0, 5), (10, 0, 5)]
+    assert m.decisions[0] == ('d', True, []) and m.phase == Phase.DONE
+    # The same zone measured, or a way back 1 m off the leg flown: refused.
+    m, _ = _run_with_decision(plan, lambda m: ([GoTo(0, 0, 5), ReturnHome()], prior(False)))
+    assert not m.decisions[0][1]
+    m, _ = _run_with_decision(plan, lambda m: ([GoTo(10, 1, 5), GoTo(0, 1, 5), ReturnHome()],
+                                               prior()))
+    assert not m.decisions[0][1]

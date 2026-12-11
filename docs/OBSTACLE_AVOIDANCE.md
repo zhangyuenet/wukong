@@ -419,6 +419,20 @@ tree crown or under a porch roof are not.
     The rest of the prior, its trees above all, stays wherever it is, seen or not: of a
     bare tree the depth cameras see some branches and, between them, the ground. A tree
     taken down since stays an obstacle, which costs a viewpoint, never a margin.
+  - What the drone has flown through is free of what the prior shows, wherever the
+    prior is placed since (2026-12-11): a leg along the path flown, all of it within
+    0.1 m, is not held to the prior's zones, only to those of what was seen
+    (`check_plan`'s `flown`; `Mission` keeps the points, each takeoff and go-to reached,
+    and `HouseTask.trail` holds the same). Placed afresh at every decision, the prior
+    moves, and its stated error, the spread of the shifts that fit nearly as well, can
+    grow as more of the site is measured where heights fit worse. In the owner's scene
+    in Gazebo it went from 1.37 m to 1.75 m and moved 0.5 m west over the survey; a
+    neighbour's chimney, classed with the rest by the lidar and so keeping a tree's
+    margin, came within 4.3 m of a leg flown, inside its 4.75 m, and that leg was the
+    only way home seen free: the survey ended with no photo. Each placement holds as it
+    claims, so a leg clear of the prior where it lay then is clear of it wherever both
+    say it may lie; and the drone has been there. What was seen since still counts on
+    every leg, flown or not (row_end, 2026-11-30).
 - The observation result is stored in a local site map (`config/local/`, not committed).
   The next time the same site is flown, it is read as a prior, like the open data fetched
   before takeoff, and rechecked after takeoff (trees grow, new things may have been put
@@ -753,6 +767,8 @@ blown in by the wind, unrecorded obstacles, things that appeared after the obser
 
 - **Classes A and A+D: back the way it came**. Fly the flown path in reverse, nose
   forward, with L3 working as usual; it may take shortcuts through places it has seen.
+  A leg flown again is checked against what was seen since, not against the site
+  prior's zones, which a placement may move (L0, the site prior).
   Class A+D climbs back up the columns it came down (section 3). Finally descend
   straight down above the takeoff point (flown on takeoff). If braking stops it: hover,
   add the new points to the grid, and go around within the space seen; if it cannot go

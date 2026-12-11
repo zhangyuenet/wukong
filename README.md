@@ -63,20 +63,21 @@ on both long sides, the steep roof sloping towards them, woods behind, a pavilio
 back yard. The drone now flies it through: in its two latest flights that went through,
 10 of 12 and 13 of 17 reported sections were right, both long gutters right in every
 section. Finding the house from the driveway, where the drone first sees only one corner
-of it, no longer turns the overview photo away from the house. What is still hard:
+of it, no longer turns the overview photo away from the house. The site prior, placed
+again as more of the site is measured, moves its margins, and they no longer close the
+way home along legs the drone has already flown. What is still hard:
 
-- **Margins that move.** The site prior is placed again as more of the site is measured,
-  and its margins move with it. In one of the last two flights a neighbour's chimney,
-  which the lidar does not class as a building and which so keeps a tree's margin, came
-  within that margin of the way already flown home, and the drone gave up the survey.
+- **Gutters in tight corners.** Short gutters in the valley between two wings, on the
+  pavilion and over a canopy, and the far end of the north-west gutter, have no safe
+  viewpoint, and the report leaves them out instead of saying they could not be
+  inspected. All 13 problems of the latest flight that went through are of this kind.
   This is the next item.
 - **Telling a roof from a tree.** Hand-written rules for this were frozen on 2026-12-04:
   they fit the simulation's box trees, not a real depth camera's noise. Until a model
   takes this over, a neighbour's gable seen in pieces is still taken for a bare crown,
-  and a gable end for an eave, which costs a survey station or a wrong section.
-- **Gutters in tight corners.** Short gutters in the valley between two wings, on the
-  pavilion and over a canopy have no safe viewpoint, and the report leaves them out
-  instead of saying they could not be inspected.
+  and a gable end for an eave, which costs a survey station or a wrong section. Once
+  the west end of the house's own roof was taken for a crown, and the north-west gutter
+  was not found at all.
 - **The cost of evidence.** A Gazebo flight takes about 10 minutes and the virtual
   machine sometimes stalls, so every finding takes several flights.
 
@@ -194,16 +195,16 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
 还有一个凉亭。无人机现在能飞完全程：最近两次飞完的飞行中，报告的 12 段中 10 段、17 段
 中 13 段正确，两条长水槽每段都对。从车道起飞时一开始只看得到房子的一个角，概览照片现在
-不会再背对房子。仍然困难的地方：
+不会再背对房子。随着测到的场地越来越多，场地先验会重新对齐，余量也跟着移动；现在它不会
+再封住沿已经飞过的路线回家的路。仍然困难的地方：
 
-- **会移动的余量。** 随着测到的场地越来越多，场地先验会重新对齐，它的余量也跟着移动。
-  最近两次飞行中有一次，邻居家的烟囱（激光雷达不把它归为建筑，所以按树的余量算）移进了
-  已经飞过的回家路线的余量里，无人机放弃了测绘。这是下一项工作。
+- **角落里的水槽。** 两翼之间天沟里、凉亭上和雨篷上的短水槽，以及西北水槽的远端，都
+  没有安全视点，报告直接漏掉它们，而不是说明无法检查。最近一次飞完的飞行中，13 个问题
+  全是这一类。这是下一项工作。
 - **分辨屋顶和树。** 这类手写规则从 2026-12-04 起冻结：它们适合仿真里的方块树，不适合
   真实深度相机的噪声。在交给模型之前，零碎看到的邻居山墙仍会被当成光枝树冠，山墙端会
-  被当成屋檐，代价是少一个测绘站点或错一段。
-- **角落里的短水槽。** 两翼之间天沟里、凉亭上和雨篷上的短水槽没有安全视点，报告直接
-  漏掉它们，而不是说明无法检查。
+  被当成屋檐，代价是少一个测绘站点或错一段。有一次房子自己屋顶的西端被当成了树冠，
+  西北水槽完全没找到。
 - **验证成本。** Gazebo 每次飞行约 10 分钟，虚拟机偶尔卡顿，每个发现都要飞好几次。
 
 之后 M4 还有：在真实数据上测量深度噪声以及带噪声的回家路线、安全降落点、低电量、风、

@@ -21,7 +21,9 @@ never a margin. What it does:
     are no-fly zones with the margins of their kind, grown by how far off the prior may
     still be (place()). Being known before they are seen, they steer stations and ways
     away from woods and neighbours from the start, and they cover what the depth cameras
-    miss (a bare tree's twigs).
+    miss (a bare tree's twigs). They do not close a leg back along the path flown
+    (HeightField.prior, check_plan's flown): placed again, the prior moves, and where it
+    lay before the leg was clear of it; the drone has been there.
 The house to inspect is left out of the zones: the drone measures it closely, and its
 photos from above need margins as tight as measured geometry allows.
 """
@@ -489,7 +491,9 @@ def zones(prior: SitePrior, placement: Placement, target: Optional[np.ndarray],
     tree_margin, as what the drone sees does. One margin, grown once: growing the
     grid by the error first, and then by the margin, would count a cell's width twice
     (HeightField.inflated reaches a cell's diagonal past its margin). A building placed
-    by itself (each, by its labels: place_each) lies and grows as that says.
+    by itself (each, by its labels: place_each) lies and grows as that says. Every zone
+    is marked as the prior's (HeightField.prior): a leg along the path flown is not held
+    to it.
 
     seen, the building cells measured as the prior gives them (measured_as_given), are
     left to the zones of what was seen, whose margins are measured: there the prior and
@@ -521,7 +525,7 @@ def zones(prior: SitePrior, placement: Placement, target: Optional[np.ndarray],
                 del cells[c]
             if not cells:
                 return
-        out.append(HeightField(origin, prior.res, cells, name, keep + at.error))
+        out.append(HeightField(origin, prior.res, cells, name, keep + at.error, prior=True))
 
     built = np.array(prior.buildings, dtype=float)
     for drop in (target, seen):
