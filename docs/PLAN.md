@@ -1067,6 +1067,40 @@ decisions are the owner's):
   round the front, as in `log/eval_m2/20261210-132326`: the overview faced away from the
   house, which was not judged, and it landed with no photo. Next: discovery's rectangle
   round the front.
+- **Discovery seen round a corner** (2026-12-10, step 6): discovery's rectangle round the
+  front, replayed from the flights where it went wrong (`log/eval_m2/20261210-132326`,
+  `-190608`). From the driveway the first look sees the owner's house round its nearest
+  corner only, about 45 m^2 of it: two walls and the edge of the view, nearly a right
+  triangle. Its smallest bounding rectangle lies along the walls or along the view's
+  edge at nearly the same area (108.9 and 108.6 m^2; a right triangle's two are equal),
+  and noise chose. Twice in the last ten flights the rectangle lay 38 to 44 deg off the
+  walls, the takeoff point inside it and its "front" a side 0.5 m away: the overview
+  photos faced away from the house, which was not judged; once more it went through,
+  judged with low confidence. Where the area leaves the angle open (the smallest area at
+  least 20 deg from the smallest is at most 5 per cent larger), the outline beside ground
+  seen, where the walls are, now chooses between the two (`geometry._best_angle`,
+  `heightmap._beside_ground`); the rest of the outline may only be where the view ended.
+  It only chooses: seen from the takeoff point the walls lay 5 to 6 deg off their true
+  line, and left to set the angle they turned the rectangle that much off later in the
+  flight too, where the area alone keeps it within 2 deg. Replayed, all four recorded
+  discoveries of the owner's scene lie along the walls (39 to 63 deg, the walls at 45.5)
+  and aim the overview at the front 2 m from the takeoff point; in the flight that had it
+  right none of its 17 fits changes. Offline 16 of 17 scenes decide exactly as on
+  main. In tree_corner one fit during the survey, 55 deg off the walls on main, lies along
+  them: two high ring stations are no longer skipped, and then the south gutter's stretch
+  by the columnar tree has no safe way to its viewpoint, as in every Gazebo flight of that
+  scene since 12-06; it fails on both. In Gazebo the owner's scene was flown twice, and
+  discovery faced the house both times. Once (`log/eval_m2/20261210-234640`) the area
+  alone gave 84 deg, as in `-132326`, and the walls 42: the house was judged and surveyed.
+  At the back corner the prior was placed again, 0.5 m further west and within 1.75 m,
+  and a neighbour's chimney, which the lidar does not class as a building and which so
+  keeps a tree's margin, 4.75 m, came within 4.3 m of the trail home already flown; with
+  no other way seen free the survey ended and it landed with no photo. The other went
+  through (`log/eval_m2/20261210-233744`): 13 of 17 reported segments right, both long
+  gutters right in every segment; wrong were the pavilion's gable end, as before, and a
+  short eave measured 2.2 m long at 7.2 m over the south-east gutter, carried on 3 m and
+  judged unclear (that flight replays the same on main). Next: the way home closed when
+  the prior is placed again and a margin moves over the trail already flown.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

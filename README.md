@@ -17,7 +17,7 @@ vehicle can go.
 
 ### Where the project stands
 
-As of **2026-12-10**, Wukong runs in simulation only. The milestones of the
+As of **2026-12-11**, Wukong runs in simulation only. The milestones of the
 [roadmap](docs/PLAN.md):
 
 | Milestone | State |
@@ -60,13 +60,16 @@ What works in simulation today:
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
 on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
-back yard. The drone now flies it through: in the latest flight 10 of 12 reported
-sections were right, both long gutters right in every section. What is still hard:
+back yard. The drone now flies it through: in its two latest flights that went through,
+10 of 12 and 13 of 17 reported sections were right, both long gutters right in every
+section. Finding the house from the driveway, where the drone first sees only one corner
+of it, no longer turns the overview photo away from the house. What is still hard:
 
-- **Finding the house from the driveway.** At first the drone sees only part of the
-  front. In 2 of the last 10 flights it fitted the house's outline wrongly, the overview
-  photo faced away from the house, and it came home without inspecting. This is the next
-  item.
+- **Margins that move.** The site prior is placed again as more of the site is measured,
+  and its margins move with it. In one of the last two flights a neighbour's chimney,
+  which the lidar does not class as a building and which so keeps a tree's margin, came
+  within that margin of the way already flown home, and the drone gave up the survey.
+  This is the next item.
 - **Telling a roof from a tree.** Hand-written rules for this were frozen on 2026-12-04:
   they fit the simulation's box trees, not a real depth camera's noise. Until a model
   takes this over, a neighbour's gable seen in pieces is still taken for a bare crown,
@@ -153,7 +156,7 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 ### 当前进度
 
-截至 **2026-12-10**，Wukong 只在仿真中运行。[路线图](docs/PLAN.md)中的里程碑：
+截至 **2026-12-11**，Wukong 只在仿真中运行。[路线图](docs/PLAN.md)中的里程碑：
 
 | 里程碑 | 状态 |
 |---|---|
@@ -189,11 +192,13 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
-还有一个凉亭。无人机现在能飞完全程：最近一次报告的 12 段中 10 段正确，两条长水槽每段
-都对。仍然困难的地方：
+还有一个凉亭。无人机现在能飞完全程：最近两次飞完的飞行中，报告的 12 段中 10 段、17 段
+中 13 段正确，两条长水槽每段都对。从车道起飞时一开始只看得到房子的一个角，概览照片现在
+不会再背对房子。仍然困难的地方：
 
-- **从车道上找房子。** 起飞时只看得到房子正面的一部分。最近 10 次飞行中有 2 次把房子
-  轮廓拟合错了，概览照片背对房子，没有检查就返航了。这是下一项工作。
+- **会移动的余量。** 随着测到的场地越来越多，场地先验会重新对齐，它的余量也跟着移动。
+  最近两次飞行中有一次，邻居家的烟囱（激光雷达不把它归为建筑，所以按树的余量算）移进了
+  已经飞过的回家路线的余量里，无人机放弃了测绘。这是下一项工作。
 - **分辨屋顶和树。** 这类手写规则从 2026-12-04 起冻结：它们适合仿真里的方块树，不适合
   真实深度相机的噪声。在交给模型之前，零碎看到的邻居山墙仍会被当成光枝树冠，山墙端会
   被当成屋檐，代价是少一个测绘站点或错一段。

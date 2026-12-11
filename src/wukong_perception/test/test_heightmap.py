@@ -8,11 +8,11 @@ import numpy as np
 import pytest
 
 from test_geometry import synthetic_house  # noqa: I100 - sibling test module
-from wukong_perception.geometry import Eave
+from wukong_perception.geometry import _best_angle, Eave
 from wukong_perception.heightmap import (_extend, _join_hidden, _merge_collinear, _square_up,
-                                         building_rectangle, buildings, eave_lines, edge_cells,
-                                         ground_height, HeightMap, roof_cells, runs_on,
-                                         unseen_edges, unseen_stretches)
+                                         Building, building_rectangle, buildings, eave_lines,
+                                         edge_cells, ground_height, HeightMap, roof_cells,
+                                         runs_on, unseen_edges, unseen_stretches)
 
 
 def _eaves(points, takeoff=(0.0, 0.0)):
@@ -326,6 +326,45 @@ def test_bare_branches_near_a_house_are_no_part_of_it():
     r = building_rectangle(hm, found[0])
     assert sorted((r.length, r.width)) == pytest.approx([10.0, 13.0], abs=0.5)
     assert found[0].top < 8.6
+
+
+def _seen_round_a_corner(cut: float):
+    """
+    Return a house's roof seen round its corner only, and the house.
+
+    Its walls run north and east from (6, 6), the ground is seen south and west of
+    them, and nothing past the view's edge 10 m on.
+    """
+    res, n = 0.2, 120
+    i, j = np.meshgrid(np.arange(n), np.arange(n), indexing='ij')
+    x, y = (i + 0.5) * res - 6.0, (j + 0.5) * res - 6.0
+    roof = (x >= 0) & (y >= 0) & (x + y <= 10.0) & (x + y >= cut)
+    top = np.where((x < 0) | (y < 0), 0.0, np.nan)
+    top[roof] = 6.0
+    return HeightMap((0.0, 0.0), res, top), Building(roof, 6.0 * math.sqrt(2), 6.0)
+
+
+def test_a_house_seen_round_one_corner_lies_along_its_walls():
+    # Gazebo, the owner's scene from the driveway (2026-12-10): seen round its nearest
+    # corner, the house was fitted 40 deg off its walls, along the view's edge, at
+    # nearly the same area; the takeoff point fell inside it and the overview photo
+    # faced away from the house. Here the corner cut 0.2 m, as noise would, makes the
+    # view's edge the smaller by 2 per cent.
+    hm, house = _seen_round_a_corner(cut=0.2)
+    idx = np.argwhere(house.cells)
+    xy = (idx + 0.5) * hm.res
+    assert abs(math.degrees(_best_angle(xy - xy.mean(0))) - 45.0) < 2.0   # the trap
+    r = building_rectangle(hm, house)
+    assert min(r.bearing_deg % 90.0, 90.0 - r.bearing_deg % 90.0) < 2.0
+    assert sorted((r.length, r.width)) == pytest.approx([10.0, 10.0], abs=0.5)
+
+
+def test_walls_do_not_turn_a_rectangle_the_area_tells():
+    # Cut 2 m, the view's edge is plainly the smaller (by 18 per cent): the area
+    # decides, whatever the walls say.
+    hm, house = _seen_round_a_corner(cut=2.0)
+    r = building_rectangle(hm, house)
+    assert abs(r.bearing_deg % 90.0 - 45.0) < 2.0
 
 
 def test_two_houses_with_the_gap_between_them_hidden_stay_apart():

@@ -1384,14 +1384,21 @@ class Rectangle:
                 self.center[1] + u * math.sin(b) + v * math.cos(b))
 
 
-def building_rectangle(hm: HeightMap, b: Building) -> Rectangle:
-    """Minimum-area rectangle around a building's cells (outline incl. overhangs)."""
+def building_rectangle(hm: HeightMap, b: Building, min_wall: float = 2.0) -> Rectangle:
+    """
+    Minimum-area rectangle around a building's cells (outline incl. overhangs).
+
+    Where its angle is left open by the area, the rectangle follows the walls: the
+    outline cells beside ground seen (_beside_ground). The rest of the outline may only
+    be where the view ended. Fewer than min_wall metres of them say nothing.
+    """
     from .geometry import _best_angle
     idx = np.argwhere(b.cells)
     pts = np.column_stack([hm.origin[0] + (idx[:, 0] + 0.5) * hm.res,
                            hm.origin[1] + (idx[:, 1] + 0.5) * hm.res])
     c = pts.mean(0)
-    a = _best_angle(pts - c)
+    walls = _beside_ground(hm, b.cells)
+    a = _best_angle(pts - c, walls - c if len(walls) * hm.res >= min_wall else None)
     u = (pts - c) @ np.array([math.cos(a), math.sin(a)])
     v = (pts - c) @ np.array([-math.sin(a), math.cos(a)])
     half = hm.res / 2
@@ -1401,6 +1408,24 @@ def building_rectangle(hm: HeightMap, b: Building) -> Rectangle:
     center = (float(c[0] + cu * math.cos(a) - cv * math.sin(a)),
               float(c[1] + cu * math.sin(a) + cv * math.cos(a)))
     return Rectangle(center, float(rect.length), float(rect.width), float(rect.bearing_deg))
+
+
+def _beside_ground(hm: HeightMap, cells: np.ndarray, low: float = 1.0) -> np.ndarray:
+    """
+    Return the centres (north, east) of the cells of a mask beside ground seen.
+
+    Beside ground seen means a side neighbour, not in the mask, seen lower than low m
+    above the ground: there the outline is a wall, or the eave over it.
+    """
+    ground = np.isfinite(hm.top) & (np.nan_to_num(hm.top, nan=np.inf) < low) & ~cells
+    beside = np.zeros_like(cells)
+    beside[1:, :] |= ground[:-1, :]
+    beside[:-1, :] |= ground[1:, :]
+    beside[:, 1:] |= ground[:, :-1]
+    beside[:, :-1] |= ground[:, 1:]
+    idx = np.argwhere(cells & beside)
+    return np.column_stack([hm.origin[0] + (idx[:, 0] + 0.5) * hm.res,
+                            hm.origin[1] + (idx[:, 1] + 0.5) * hm.res])
 
 
 class FreeSpace:
