@@ -170,6 +170,28 @@ def test_report_lists_a_segment_set_aside_as_not_inspected_and_of_its_eave(tmp_p
         'No segment could be judged. Not inspected: lower south gutter segment 1.')
 
 
+def test_report_counts_the_pieces_of_eave_not_measured_and_says_where_each_lies(tmp_path):
+    # The owner's scene (2026-12-11): pieces of the roof's lower edge too short or
+    # broken to measure as eaves, reported not inspected.
+    from wukong_mission.inspection import EAVE_PIECES, Skipped
+    from wukong_mission.report import skipped_extra
+    pieces = [Skipped(f'eave piece {k} of 2', EAVE_PIECES, k, (1.0, 2.0), (1.0, 3.0),
+                      f"1.0 m of the roof's lower edge, 6.1 m up, on the {side} side of the house",
+                      2, 6.4, points=[(1.0, 2.0), (1.0, 2.2)])
+              for k, side in ((1, 'north'), (2, 'east'))]
+    v = [Verdict(sk.label, '', 'skipped', 'low', f'not inspected: {sk.reason}',
+                 extra=skipped_extra(sk, ground=0.3)) for sk in pieces]
+    assert v[0].extra['edge'] == [[1.0, 2.0], [1.0, 2.2]]
+    v.append(Verdict('south gutter segment 1 of 1', 'x.jpg', 'yes', 'high', 'Leaves.',
+                     extra={'gutter': 'south gutter', 'segment': 1, 'segments': 1}))
+    assert summary_line(v) == ('Needs cleaning: south gutter segment 1. Not inspected: '
+                               '2 pieces of eave too short or broken to measure.')
+    text = open(write_report(str(tmp_path), 'check gutters', Plan('check', []), True, '', v),
+                encoding='utf-8').read()
+    assert "| eave pieces | 2 of 2 | not inspected | low | not inspected: 1.0 m of the roof's " \
+        'lower edge, 6.1 m up, on the east side of the house |' in text
+
+
 def test_a_crop_from_above_holds_both_ends_of_a_gutter_seen_askew():
     # Facing the middle from 0.8 m along the eave, 1 m out: the gutter runs across
     # the picture at a slant, and both of its ends must be inside the rows.

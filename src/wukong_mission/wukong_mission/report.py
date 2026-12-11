@@ -9,6 +9,7 @@ from typing import List, Optional, TYPE_CHECKING
 
 from wukong_flight.skills import describe
 
+from .inspection import EAVE_PIECES
 from .judge import Verdict
 from .planner import Plan
 
@@ -32,6 +33,10 @@ def skipped_extra(sk: 'Skipped', ground: float = 0.0) -> dict:
          'from': list(sk.start), 'to': list(sk.end)}
     if sk.height is not None:
         x['height'] = sk.height - ground
+    if sk.points:
+        # A stretch of the roof's lower edge not measured as an eave: where it is,
+        # cell by cell.
+        x['edge'] = [list(p) for p in sk.points]
     return x
 
 
@@ -56,8 +61,11 @@ def _segment_summary(verdicts: List[Verdict]) -> str:
             unknown.setdefault(g, []).append(i)
 
     def fmt(d):
-        return '; '.join(f'{g} segment{"s" if len(ix) > 1 else ""} '
-                         + ', '.join(map(str, sorted(ix))) for g, ix in sorted(d.items()))
+        return '; '.join(
+            f'{len(ix)} piece{"s" if len(ix) > 1 else ""} of eave too short or broken to measure'
+            if g == EAVE_PIECES else
+            f'{g} segment{"s" if len(ix) > 1 else ""} ' + ', '.join(map(str, sorted(ix)))
+            for g, ix in sorted(d.items()))
     # Set aside as a neighbour's: neither judged nor a failure to judge.
     # 判定为邻居家的段：既不是检查结果，也不算没看清。
     left_out = f" Left out as the neighbour's: {fmt(theirs)}." if theirs else ''

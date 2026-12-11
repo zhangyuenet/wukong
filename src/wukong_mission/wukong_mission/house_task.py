@@ -42,15 +42,16 @@ from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, in_colu
                                   TakePhoto)
 from wukong_perception.geometry import compass, DEPTH_RANGE, Eave, merge
 from wukong_perception.heightmap import (bare_crowns, building_rectangle, buildings, crowns,
-                                         eave_lines, edge_cells, FreeSpace, ground_height,
-                                         HeightMap, Rectangle, unseen_edges, unseen_stretches)
+                                         eave_lines, eave_pieces, edge_cells, EdgePiece,
+                                         FreeSpace, ground_height, HeightMap, Rectangle,
+                                         short_eaves, unseen_edges, unseen_stretches)
 from wukong_perception.register import align_scans, Alignment
 from wukong_perception.voxels import Column, FREE, VoxelConfig, VoxelMap
 
 from .explore import (back_along, ExploreConfig, FRAME_SIDE_DEG, FRAME_VIEW_DEG,
                       legs_facing_ahead, reach, sloped, Stop, stops_of, too_steep)
 from .gutter_task import GutterRequest, GutterTask, matching_gutters
-from .inspection import (InspectionConfig, lengthened, plan_inspection, Skipped,
+from .inspection import (EAVE_PIECES, InspectionConfig, lengthened, plan_inspection, Skipped,
                          surfaces_from_heightmap)
 from .judge import Judge
 from .pathplan import CAMERA_ABOVE_BODY, Planner, PointSight, route_home
@@ -3046,8 +3047,8 @@ class HouseTask(GutterTask):
         # 曾因此把 row_end 的一段屋檐拉歪 1 米），没看到的屋顶下面，最高的空体素就是它们。
         # Gazebo 10 米时，每条屋檐外侧从屋面以上到屋檐以下都确认为空（2026-11-29）。
         voxels = self._update_voxels()
-        eaves = eave_lines(hm, edge_cells(hm, target.cells, clear_below=voxels.open_down_from),
-                           building=target.cells)
+        edges = edge_cells(hm, target.cells, clear_below=voxels.open_down_from)
+        eaves = eave_lines(hm, edges, building=target.cells)
         if self.is_row:
             # Outside the survey window the row was only glimpsed past the target
             # unit: fragments seen from there are not reliable eaves.
@@ -3122,6 +3123,30 @@ class HouseTask(GutterTask):
                     self.log(f'[house] {e.name}: the roof runs on ' + ' and '.join(ends)
                              + ', beyond where the eave was measured; photographed as far')
             chosen = [longer[e.name] for e in chosen]
+        # The rest of the roof's lower edge, where a gutter may hang that was not
+        # measured as an eave (heightmap.eave_pieces): its straight pieces are short
+        # eaves, photographed as the others or set aside; what is left goes in the
+        # report as not inspected. Not for a unit of a row (past its party walls it
+        # is the neighbours'), nor when only some sides were asked for. Only where
+        # the air over the edge was seen free: under an overhang, the wall's top.
+        rest: list = []
+        if names is None and not self.is_row:
+            measured = list(self.eaves) + chosen
+            short = short_eaves(hm, edges, eave_pieces(hm, edges, measured, target.cells,
+                                                       clear_below=voxels.open_down_from),
+                                measured, target.cells)
+            rest = eave_pieces(hm, edges, measured + short, target.cells,
+                               clear_below=voxels.open_down_from)
+            if short:
+                self.log(f"[house] {len(short)} short eave(s) in what is left of the roof's "
+                         'lower edge: ' + ', '.join(
+                             f'{e.name} ({e.length:.1f} m at {e.height - hm.ground_level:.1f} m)'
+                             for e in short))
+                self.eaves = list(self.eaves) + short
+                with open(os.path.join(self.out_dir, 'eaves.json'), 'w', encoding='utf-8') as f:
+                    json.dump({'ground_level': hm.ground_level,
+                               'eaves': [asdict(e) for e in self.eaves]}, f, indent=2)
+                chosen = chosen + short
         # What has not been seen is still an obstacle while photographing: a
         # townhouse row's far ends were only glimpsed from afar, and a way round
         # them through unseen space ran along their walls.
@@ -3172,15 +3197,47 @@ class HouseTask(GutterTask):
             skills = [GoTo(*p) for p in self._back_out(cur, planner)] + skills
         if unit_rect is not None:
             self._mark_home(targets, walls)
-        self.targets, self.skipped = targets, skipped
+        pieces = self._eave_pieces(hm, rest, target.cells)
+        self.targets, self.skipped = targets, skipped + pieces
         for sk in skipped:
             self.log(f'[house] skipping {sk.label}: {sk.reason}')
+        for sk in pieces:
+            self.log(f'[house] not inspected, {sk.label}: {sk.reason}')
         self.decide_note = (f'{len(targets)} gutter segment(s) to photograph'
-                            + (f', {len(skipped)} skipped' if skipped else ''))
+                            + (f', {len(skipped)} skipped' if skipped else '')
+                            + (f'; {len(pieces)} piece(s) of eave not measured, not inspected'
+                               if pieces else ''))
         if self.survey.seen_free_only:
             self._queue, self._queue_kind = stops_of(skills), 'inspect'
             return self._run_queue(pose, limits, self.decide_note)
         return skills, limits, self.decide_note
+
+    def _eave_pieces(self, hm: HeightMap, pieces: Sequence[EdgePiece],
+                     building: np.ndarray) -> List[Skipped]:
+        """
+        Return pieces of the roof's lower edge that no eave covers, as not inspected.
+
+        heightmap.eave_pieces, less the short eaves found in them: what is too
+        short or broken to plan a photo of (a corner's back, 1.8 m wide, its cells
+        turning with it). The report says where they are, so that nobody takes the
+        rest of the house for inspected. Each is placed by the side of the house it
+        lies on (from the middle of the building's roof) and its height above the
+        ground.
+        """
+        if not pieces:
+            return []
+        mid = np.mean([hm.center((int(i), int(j))) for i, j in np.argwhere(building)], axis=0)
+        out = []
+        for k, p in enumerate(pieces, 1):
+            at = np.mean(p.points, axis=0)
+            side = compass(math.degrees(math.atan2(at[1] - mid[1], at[0] - mid[0])))
+            up = p.height - hm.ground_level
+            why = (f"{p.length:.1f} m of the roof's lower edge, {up:.1f} m up, on the {side} "
+                   'side of the house: too short or broken to measure as an eave and plan a '
+                   'photo of; a gutter may hang there')
+            out.append(Skipped(f'eave piece {k} of {len(pieces)}', EAVE_PIECES, k, p.start,
+                               p.end, why, len(pieces), p.height, points=p.points))
+        return out
 
     @staticmethod
     def _against(edge: np.ndarray, zones: Sequence, house: HeightField,

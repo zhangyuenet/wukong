@@ -790,12 +790,14 @@ def edge_cells(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: f
 
 def eave_lines(hm: HeightMap, cells: List[EdgeCell], min_length: float = 2.0,
                height_tol: float = 0.35, angle_tol_deg: float = 20.0,
-               building: Optional[np.ndarray] = None) -> List[Eave]:
+               building: Optional[np.ndarray] = None, rise_below: float = 3.0) -> List[Eave]:
     """
     Group eave cells into straight eaves: same outward direction, height, and adjacency.
 
     building, the mask the cells were found in: given, an eave that stops where
     something else stands in front of it runs on to its corner (_snap_corners).
+    A line shorter than `rise_below` is kept only where the roof rises behind it
+    (_roof_rises).
     """
     eaves = [c for c in cells if c.kind == 'eave']
     used = [False] * len(eaves)
@@ -886,7 +888,7 @@ def eave_lines(hm: HeightMap, cells: List[EdgeCell], min_length: float = 2.0,
     # false ones are (a gable apex is about 2 m); long eaves are kept as they are.
     # 屋面上升的检查只用于短线（假屋檐都短，山墙顶尖约 2 米），长屋檐不检查。
     lines = [e for e in lines if e.length >= min_length
-             and (e.length >= 3.0 or _roof_rises(hm, e, min_rise=0.08))]
+             and (e.length >= rise_below or _roof_rises(hm, e, min_rise=0.08))]
     if cells:
         lines = _back_to_back(lines, np.mean([hm.center(c.cell) for c in cells], axis=0))
     lines.sort(key=lambda e: (-e.height, e.side_bearing_deg))
@@ -994,6 +996,184 @@ def _back_to_back(lines: List[Eave], centre: Sequence[float], gap: float = 1.0,
             if inward[0] != inward[1]:
                 drop.add(a if inward[0] else b)
     return [e for k, e in enumerate(lines) if k not in drop]
+
+
+@dataclass
+class EdgePiece:
+    """A stretch of a roof's lower edge that no eave covers: a gutter may hang there."""
+
+    points: List[Tuple[float, float]]    # (north, east) of its cells' centres
+    height: float                        # m, altitude, as Eave.height
+    start: Tuple[float, float]           # its ends along the way it runs most
+    end: Tuple[float, float]
+
+    @property
+    def length(self) -> float:
+        return math.dist(self.start, self.end)
+
+
+def eave_pieces(hm: HeightMap, cells: List[EdgeCell], eaves: Sequence[Eave],
+                building: np.ndarray, near: float = 0.6, min_length: float = 0.5,
+                height_tol: float = 0.35, behind: float = 1.0, fall: float = 0.25,
+                max_fall: float = 1.0,
+                clear_below: Optional[Callable[[float, float, float], float]] = None,
+                over: float = 2.0, open_to: float = 0.6) -> List[EdgePiece]:
+    """
+    Return the stretches of the roof's lower edge that none of `eaves` covers.
+
+    eave_lines keeps straight eaves 2 m long or more (3 m where the roof is not
+    seen to rise behind them). What it leaves are not eaves to plan a photo of,
+    but a gutter may hang there: in the corner where two wings meet, 1.8 m wide;
+    on a small roof sloping too gently to tell its eaves from its gable ends. On
+    the owner's scene in Gazebo (2026-12-11), past the three eaves measured, 6 of
+    the 7 such stretches at least 0.5 m long lay along gutters, which the report
+    left out; the 7th was a cross gable's apex standing over a lower roof.
+
+    The cells are edge_cells' eaves, more than `near` from every eave in plan (or
+    more than 0.6 m off its height), touching within 0.5 m at heights within
+    `height_tol`, and not by the way they face: the three sides of a corner are
+    one piece. A piece is kept if at least `min_length` long along the way it runs
+    most, and at the roof's lower edge, as a gutter is: water runs down to it. At
+    a top (a gable's apex, a ridge's end) the roof falls away behind the edge
+    within `behind` m, lower by `fall` to `max_fall` m (a roof's slope, not a drop
+    to another part of the house); kept where less than half its cells have that.
+    This tells where the roof's edge is low, not what the thing is (the rules for
+    that are frozen: docs/PLAN.md M4, 2026-12-04).
+
+    A roof's edge has open air over it. clear_below(north, east, height), if
+    given, says how far down from height the column is seen free
+    (VoxelMap.open_down_from); a piece is kept where at least half its cells
+    are seen free from `over` m above their top down to within `open_to` m of
+    it. Under an overhang they are not: in another flight of the owner's scene
+    the down camera at a roof ring station saw under the eave between the wings
+    to the wall below, 4.3 m up, while the roof over it, 6.3 m up, was never
+    seen; that wall's top made 1.3 m of edge where no gutter hangs, and the roof
+    over it was 2 m up. On both flights every other piece's cells were open.
+    """
+    g = hm.ground_level
+    near_eave = []
+    for e in eaves:
+        a, b = np.array(e.start, float), np.array(e.end, float)
+        near_eave.append((a, b, e.height - g))
+    left = []
+    for c in cells:
+        if c.kind != 'eave':
+            continue
+        p = np.array(hm.center(c.cell))
+        if any(abs(h - c.height) < 0.6 and _from_segment(p, a, b) < near
+               for a, b, h in near_eave):
+            continue
+        left.append(c)
+    index = {c.cell: k for k, c in enumerate(left)}
+    reach = max(2, int(round(0.5 / hm.res)))
+    used = [False] * len(left)
+    out = []
+    for k0 in range(len(left)):
+        if used[k0]:
+            continue
+        used[k0] = True
+        group, todo = [k0], deque([k0])
+        while todo:
+            c = left[todo.popleft()]
+            i, j = c.cell
+            for di in range(-reach, reach + 1):
+                for dj in range(-reach, reach + 1):
+                    k = index.get((i + di, j + dj))
+                    if k is not None and not used[k] and \
+                            abs(left[k].height - c.height) <= height_tol:
+                        used[k] = True
+                        group.append(k)
+                        todo.append(k)
+        pts = np.array([hm.center(left[k].cell) for k in group])
+        if len(group) < 2:
+            continue
+        mid = pts.mean(0)
+        _, _, vt = np.linalg.svd(pts - mid, full_matrices=False)
+        s = (pts - mid) @ vt[0]
+        if s.max() - s.min() < min_length:
+            continue
+        tops = sum(_falls_behind(hm, building, left[k], behind, fall, max_fall) for k in group)
+        if tops >= 0.5 * len(group):
+            continue
+        if clear_below is not None and sum(
+                _open_above(hm, left[k], clear_below, over, open_to) for k in group
+        ) < 0.5 * len(group):
+            continue
+        out.append(EdgePiece([(round(float(n), 3), round(float(e), 3)) for n, e in pts],
+                             round(float(np.median([left[k].height for k in group])) + g, 3),
+                             tuple(round(float(v), 3) for v in mid + vt[0] * s.min()),
+                             tuple(round(float(v), 3) for v in mid + vt[0] * s.max())))
+    return out
+
+
+def short_eaves(hm: HeightMap, cells: List[EdgeCell], pieces: Sequence[EdgePiece],
+                eaves: Sequence[Eave], building: np.ndarray, min_length: float = 0.5
+                ) -> List[Eave]:
+    """
+    Return the straight eaves in `pieces` of the roof's lower edge, named apart from `eaves`.
+
+    eave_lines on the pieces' own cells, kept from `min_length` and without its
+    test that the roof rises behind (a piece is at the roof's low edge already:
+    eave_pieces), then turned square to the house as `eaves` give it (_square_up).
+    In the owner's scene in Gazebo (2026-12-11) the pieces held six, 1.1 to 2.8 m,
+    each along a gutter: the two sides of the corner between the wings at both of
+    its ends, and the pavilion's two eaves (its roof too gentle for the rise test).
+    The three sides of a corner come out as lines where their cells face one way;
+    what is left of a piece stays a piece. Each is named "short <name>", with a
+    number where that is taken.
+    """
+    own = {p for piece in pieces for p in piece.points}
+    mine = [c for c in cells if c.kind == 'eave'
+            and tuple(round(float(v), 3) for v in hm.center(c.cell)) in own]
+    if not mine:
+        return []
+    lines = eave_lines(hm, mine, min_length=min_length, building=building, rise_below=0.0)
+    lines = _square_up(list(eaves) + lines)[len(eaves):]
+    taken = {e.name for e in eaves}
+    out = []
+    for e in lines:
+        name = f'short {e.name}'
+        k = 2
+        while name in taken:
+            name, k = f'short {e.name} {k}', k + 1
+        taken.add(name)
+        out.append(Eave(name, e.start, e.end, e.height, e.side_bearing_deg))
+    return out
+
+
+def _from_segment(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:
+    """Distance from p to the segment a -> b."""
+    d = b - a
+    dd = float(d @ d)
+    t = 0.0 if dd < 1e-12 else min(1.0, max(0.0, float((p - a) @ d) / dd))
+    return float(np.linalg.norm(p - (a + t * d)))
+
+
+def _falls_behind(hm: HeightMap, building: np.ndarray, c: EdgeCell, behind: float,
+                  fall: float, max_fall: float) -> bool:
+    """Whether the building's roof is fall..max_fall lower than c within `behind` m inside it."""
+    i, j = c.cell
+    r = int(round(behind / hm.res))
+    rows, cols = hm.top.shape
+    for di in range(-r, r + 1):
+        for dj in range(-r, r + 1):
+            out = (di * c.out_dir[0] + dj * c.out_dir[1]) * hm.res     # < 0: behind the edge
+            if di * di + dj * dj > r * r or out > -0.15:
+                continue
+            a, b = i + di, j + dj
+            if 0 <= a < rows and 0 <= b < cols and building[a, b]:
+                v = hm.top[a, b]
+                if np.isfinite(v) and c.height - max_fall < v < c.height - fall:
+                    return True
+    return False
+
+
+def _open_above(hm: HeightMap, c: EdgeCell, clear_below: Callable[[float, float, float], float],
+                over: float, open_to: float) -> bool:
+    """Whether the column over c is seen free from `over` m above its top to within `open_to`."""
+    n, e = hm.center(c.cell)
+    g = hm.ground_level
+    return clear_below(n, e, c.height + g + over) - g <= c.height + open_to
 
 
 def _level(s: np.ndarray, h: np.ndarray, max_slope: float = 0.2, max_rise: float = 0.9) -> bool:

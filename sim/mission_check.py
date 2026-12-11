@@ -425,9 +425,11 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
         print(f'   recorded for replay in {where}: {recorder.save(where)}')
     eaves_json = os.path.join(out, 'eaves.json')
     task._ground = json.load(open(eaves_json))['ground_level'] if os.path.exists(eaves_json) else 0
+    pieces = sum(1 for sk in task.skipped if sk.points)       # eave pieces, not segments
     print(f'   {flight.scans} scans ({task.way_checks} way checks), {len(photos)} photos '
-          f'planned ({flight.above} from above), {len(task.skipped)} skipped, '
-          f'{flight.flown:.0f} m flown, '
+          f'planned ({flight.above} from above), {len(task.skipped) - pieces} skipped, '
+          + (f'{pieces} piece(s) of eave not inspected, ' if pieces else '')
+          + f'{flight.flown:.0f} m flown, '
           f'{len(flight.steep)} leg(s) steeper than {task.explore.max_slope_deg:.1f} deg '
           f'where not allowed, '
           f'{time.time() - t0:.0f}s')

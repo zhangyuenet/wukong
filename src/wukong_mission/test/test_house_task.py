@@ -1510,3 +1510,24 @@ def test_the_unseen_part_of_the_house_is_on_the_owner_s_lot():
     t.world = dataclasses.replace(t.world, limits=dataclasses.replace(
         t.world.limits, lot=((-4.0, -5.0), (-4.0, 5.0), (30.0, 5.0), (30.0, -5.0))))
     assert east(t._unknown_cells(hm, 0.5).cells) <= 5.0 + 0.25     # a cell holding the edge
+
+
+def test_a_piece_of_eave_not_measured_is_reported_where_it_is_as_not_inspected():
+    # The owner's scene in Gazebo (2026-12-11): the back of a corner 1.8 m wide where
+    # two wings meet, its cells turning with it, was in no eave and left out of the
+    # report.
+    from wukong_mission.report import skipped_extra
+    from wukong_perception.heightmap import EdgePiece
+    building = np.zeros((100, 100), bool)
+    building[10:70, 10:70] = True                       # the roof: north and east 2 to 14 m
+    hm = HeightMap((0.0, 0.0), 0.2, np.where(building, 7.0, 0.0), ground_level=0.3)
+    back = EdgePiece([(12.1, 7.4 + 0.2 * k) for k in range(7)], 6.4, (12.1, 7.4), (12.1, 8.6))
+    found = HouseTask._eave_pieces(None, hm, [back], building)
+    assert len(found) == 1
+    sk = found[0]
+    assert (sk.label, sk.gutter) == ('eave piece 1 of 1', 'eave pieces')
+    assert (sk.segment, sk.segments, sk.points) == (1, 1, back.points)
+    assert sk.reason.startswith("1.2 m of the roof's lower edge, 6.1 m up, on the north side")
+    x = skipped_extra(sk, ground=0.3)
+    assert x['height'] == pytest.approx(6.1) and x['edge'][0] == [12.1, 7.4]
+    assert HouseTask._eave_pieces(None, hm, [], building) == []

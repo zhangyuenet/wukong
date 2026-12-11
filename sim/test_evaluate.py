@@ -231,6 +231,39 @@ def test_a_gimbal_photo_is_checked_with_the_gimbals_pitch(tmp_path):
     assert not level and above and above[0][2] - above[0][1] > 3.0
 
 
+def _piece(points, height=5.3):
+    """Return a piece of roof edge as the drone reports it, cell by cell, not inspected."""
+    return {'needs_attention': 'skipped', 'findings': 'not inspected: a piece of eave',
+            'extra': {'gutter': 'eave pieces', 'segment': 1, 'from': list(points[0]),
+                      'to': list(points[-1]), 'height': height,
+                      'edge': [list(p) for p in points]}}
+
+
+def test_a_piece_of_roof_edge_given_cell_by_cell_explains_what_it_lies_along():
+    # The owner's scene (2026-12-11): pieces of eave not measured, reported by their
+    # cells, which round a corner do not lie on one line.
+    truth = _with_trees()
+    hook = [(10.5 + 0.2 * k, -0.2) for k in range(4, 0, -1)] + \
+        [(10.6, 0.2 * k) for k in range(0, 15)]                  # in from the side, then along
+    rows, problems, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), _piece(hook)]}, truth)
+    assert problems == [] and [r[4] for r in rows] == [True, True]
+    assert rows[1][2] == 'skip (the scene)'
+    assert evaluate.along_edge(_piece(hook)['extra'], truth['gutters'])[0][1:] == \
+        pytest.approx((2.7, 5.9))                                  # -0.3 .. 2.9 east of -3
+    # Too little of the stretch: still not said.
+    _, problems, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), _piece(hook[:8])]}, truth)
+    assert len(problems) == 1 and problems[0].startswith('UNEXPLAINED')
+    # On no gutter, or a floor down: claimed where nothing is, wrong.
+    away = [(12.0, 0.2 * k) for k in range(0, 15)]
+    rows, _, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), _seg(2, 0.0, 3.0, said='skipped'),
+                                       _piece(away)]}, truth)
+    assert rows[2][4] is False and 'not on any gutter' in rows[2][5]
+    assert evaluate.along_edge(_piece(hook, height=2.5)['extra'], truth['gutters']) == []
+
+
 def test_a_segment_seen_only_from_above_is_excused_for_a_vehicle_without_a_gimbal():
     truth = _with_trees(expect_skip=False)
     truth['gutters'][0]['segments'][1]['expect_from'] = 'above'

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Height-map perception: nearest building, eaves on several levels, any heading."""
 
+import dataclasses
 import math
 
 import numpy as np
@@ -11,8 +12,9 @@ from test_geometry import synthetic_house  # noqa: I100 - sibling test module
 from wukong_perception.geometry import _best_angle, Eave
 from wukong_perception.heightmap import (_extend, _join_hidden, _merge_collinear, _square_up,
                                          Building, building_rectangle, buildings, eave_lines,
-                                         edge_cells, ground_height, HeightMap, roof_cells,
-                                         runs_on, unseen_edges, unseen_stretches)
+                                         eave_pieces, edge_cells, ground_height, HeightMap,
+                                         roof_cells, runs_on, short_eaves, unseen_edges,
+                                         unseen_stretches)
 
 
 def _eaves(points, takeoff=(0.0, 0.0)):
@@ -814,3 +816,82 @@ def test_a_piece_shorter_than_the_house_s_eaves_is_turned_square_to_them():
     assert _square_up([bent, off]) == [bent, off]
     skew = Eave('west gutter', west.start, west.end, 5.6, 250.0)
     assert _square_up([north, skew, bent]) == [north, skew, bent]
+
+
+def _roof(inside, res=0.2):
+    """Return a roof over the cells `inside`, rising 0.5 m a metre from its outline, 6 to 8 m."""
+    n = np.arange(0, 20, res) + res / 2
+    nn, ee = np.meshgrid(n, n, indexing='ij')
+    inside = inside(nn, ee)
+    out = np.column_stack([nn[~inside], ee[~inside]])
+    top = np.zeros_like(nn)
+    for i, j in np.argwhere(inside):
+        d = np.min(np.hypot(out[:, 0] - nn[i, j], out[:, 1] - ee[i, j]))
+        top[i, j] = min(6.0 + 0.5 * (d - res / 2), 8.0)
+    return HeightMap((0.0, 0.0), res, top), nn, ee
+
+
+def test_a_corner_too_short_for_an_eave_is_a_piece_of_eave():
+    # The owner's scene in Gazebo (2026-12-11): where two wings meet, a corner 1.8 m
+    # wide; its gutters are too short for eave_lines, and the report left them out.
+    hm, _, _ = _roof(lambda n, e: (n > 2) & (n < 14) & (e > 2) & (e < 14)
+                     & ~((n > 12.2) & (e > 7.2) & (e < 8.8)))
+    b = buildings(hm, (0.0, 0.0))[0]
+    cells = edge_cells(hm, b.cells)
+    eaves = eave_lines(hm, cells, building=b.cells)
+    assert all(e.length > 11.0 for e in eaves)                 # the corner's are not eaves
+    pieces = eave_pieces(hm, cells, eaves, b.cells)
+    assert len(pieces) == 1
+    p = pieces[0]
+    assert p.height == pytest.approx(6.05, abs=0.1)
+    assert p.length == pytest.approx(1.8, abs=0.3)
+    assert all(11.9 < n < 14.0 and 6.9 < e < 9.1 for n, e in p.points)
+    # Its three sides, each facing one way into it, are short eaves, named apart from
+    # the house's; with them nothing is left.
+    short = short_eaves(hm, cells, pieces, eaves, b.cells)
+    assert sorted((e.name, e.side_bearing_deg) for e in short) == [
+        ('short east gutter', 90.0), ('short north gutter', 0.0), ('short west gutter', 270.0)]
+    assert all(e.length == pytest.approx(1.6, abs=0.3) and e.height == pytest.approx(6.05, abs=0.1)
+               for e in short)
+    assert eave_pieces(hm, cells, eaves + short, b.cells) == []
+    # A name the house's eaves have taken gets a number.
+    taken = [Eave('short north gutter', (0.0, 0.0), (0.0, 5.0), 6.0, 0.0)]
+    renamed = short_eaves(hm, cells, pieces, eaves + taken, b.cells)
+    assert 'short north gutter 2' in {e.name for e in renamed}
+
+
+def test_an_edge_with_no_open_air_seen_over_it_is_no_piece_of_eave():
+    # Another flight of the owner's scene (2026-12-11): under the eave between the
+    # wings the down camera saw the wall up to 4.3 m, the roof over it never; the
+    # wall's top made an edge. Over a roof's edge the air is seen free.
+    hm, _, _ = _roof(lambda n, e: (n > 2) & (n < 14) & (e > 2) & (e < 14)
+                     & ~((n > 12.2) & (e > 7.2) & (e < 8.8)))
+    b = buildings(hm, (0.0, 0.0))[0]
+    cells = edge_cells(hm, b.cells)
+    eaves = eave_lines(hm, cells, building=b.cells)
+    g = hm.ground_level
+
+    def seen_free(n: float, e: float, height: float) -> float:
+        return float(hm.top[hm.cell(n, e)]) + g + 0.2      # free down to its top
+
+    def under_a_roof(n: float, e: float, height: float) -> float:
+        return math.inf                                     # over it nothing seen free
+
+    assert len(eave_pieces(hm, cells, eaves, b.cells, clear_below=seen_free)) == 1
+    assert eave_pieces(hm, cells, eaves, b.cells, clear_below=under_a_roof) == []
+
+
+def test_an_apex_standing_over_a_lower_roof_is_no_piece_of_eave():
+    # The owner's scene in Gazebo (2026-12-11): a cross gable's apex stood 1.7 m wide
+    # over the lower roof, its cells taken for an eave's (flat at the edge). Behind
+    # it the roof falls away both sides: water does not run to it.
+    hm, nn, ee = _roof(lambda n, e: (n > 2) & (n < 14) & (e > 2) & (e < 14))
+    cross = (nn > 2) & (nn < 10) & (ee > 6.5) & (ee < 9.5)
+    hm.top[:] = np.where(cross, np.maximum(hm.top, 8.1 + (1.5 - np.abs(ee - 8.0))), hm.top)
+    b = buildings(hm, (0.0, 0.0))[0]
+    cells = [dataclasses.replace(c, kind='eave') if c.height > 8.5 else c
+             for c in edge_cells(hm, b.cells)]
+    eaves = eave_lines(hm, cells, building=b.cells)
+    assert eave_pieces(hm, cells, eaves, b.cells) == []
+    apexes = eave_pieces(hm, cells, eaves, b.cells, fall=99.0)   # without the test
+    assert sorted(round(p.start[0]) for p in apexes) == [2, 10]   # both gable ends

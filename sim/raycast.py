@@ -119,14 +119,21 @@ def _seg_dist(p, a, b):
 
 
 def mesh_distance(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
-    """Distance from each point (P,3) to the nearest triangle of tris (T,3,3)."""
+    """
+    Distance from each point (P,3) to the nearest triangle of tris (T,3,3).
+
+    A triangle with no area (a box drawn 0 m wide has such faces) is measured by its
+    edges: it has no plane, and every point used to fall "inside" it, at 0 m (the
+    owner's scene, 2026-12-11: every viewpoint 0 m from the buildings).
+    """
     a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
     n = np.cross(b - a, c - a)
-    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    area = np.linalg.norm(n, axis=1, keepdims=True)
+    n /= np.maximum(area, 1e-12)
     rel = points[:, None, :] - a[None]
     h = np.einsum('ptk,tk->pt', rel, n)                       # signed height over the plane
     q = points[:, None, :] - h[..., None] * n[None]          # projection onto the plane
-    inside = np.ones(h.shape, bool)
+    inside = np.broadcast_to(area[:, 0] > 1e-12, h.shape).copy()
     for u, v in ((a, b), (b, c), (c, a)):
         side = np.einsum('ptk,tk->pt', np.cross(v - u, q - u[None]), n)
         inside &= side >= -1e-9
