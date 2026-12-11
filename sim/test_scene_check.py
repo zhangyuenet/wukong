@@ -67,18 +67,23 @@ def test_a_scene_drawn_to_its_site_passes(scene, tmp_path):
     assert max(r.beyond for r in reaches) == 0.0
 
 
-@needs_px4
-def test_what_the_site_has_and_the_scene_does_not_is_listed_nearest_the_target(scene, tmp_path):
-    path = _site(scene, tmp_path)
+def _add(path, boxes):
+    """Put (north from, to, east from, to, height) boxes in the prior's other layer."""
     z = dict(np.load(path))
     origin = z['origin']
-    # A shed 2.5 m high, 3 m by 2 m, 10 m from the house, and a fence 2 m high and
-    # 10 m long, 5 m from it, in the front yards: neither drawn.
-    for (n0, n1, e0, e1, h) in ((-4.0, -1.0, 10.0, 12.0, 2.5), (2.0, 2.5, -12.0, -2.0, 2.0)):
+    for (n0, n1, e0, e1, h) in boxes:
         r = slice(int((n0 - origin[0]) / prior.RES), int((n1 - origin[0]) / prior.RES))
         c = slice(int((e0 - origin[1]) / prior.RES), int((e1 - origin[1]) / prior.RES))
         z['other'][r, c] = h
     np.savez_compressed(path, **z)
+
+
+@needs_px4
+def test_what_the_site_has_and_the_scene_does_not_is_listed_nearest_the_target(scene, tmp_path):
+    path = _site(scene, tmp_path)
+    # A shed 2.5 m high, 3 m by 2 m, 10 m from the house, and a fence 2 m high and
+    # 10 m long, 5 m from it, in the front yards: neither drawn.
+    _add(path, ((-4.0, -1.0, 10.0, 12.0, 2.5), (2.0, 2.5, -12.0, -2.0, 2.0)))
     _, reaches, missing = scene_check.check(str(scene), path, error=0.0)
     assert all(r.site_s for r in reaches)
     assert [(m.layer, m.area, m.height) for m in missing] == [
@@ -97,6 +102,37 @@ def test_the_house_of_an_m2_scene_is_measured(tmp_path_factory, tmp_path):
     _, reaches, _ = scene_check.check(str(basic), _site(basic, tmp_path, missing=['house']),
                                       error=2.5)
     assert not reaches[0].site_s
+
+
+@needs_px4
+@pytest.mark.parametrize('name', ['row_middle', 'basic'])
+def test_the_target_of_a_row_unit_or_an_m2_house_is_found(name, tmp_path_factory, tmp_path):
+    # row_middle's target is unit 3 of the row, in the row's footprint; basic names none,
+    # its one house being it. A shed not drawn, 3 m past the target, is that far from it.
+    import json
+    site = _generate(tmp_path_factory, name)
+    with open(site / 'truth.json', encoding='utf-8') as f:
+        truth = json.load(f)
+    corners = np.array(truth['house']['footprint_with_overhang'] if 'house' in truth
+                       else truth['buildings'][0]['footprints'][0]['corners'])
+    north, east = corners[:, 0].max() + 3.0, corners[:, 1].mean()
+    path = _site(site, tmp_path)
+    _add(path, ((north, north + 2.0, east - 1.0, east + 1.0, 2.5),))
+    _, _, missing = scene_check.check(str(site), path, error=0.0)
+    assert len(missing) == 1 and 1.5 <= missing[0].from_target <= 3.5
+    lines = scene_check.report(name, (0.0, 0.0, 1.0), [], missing)
+    assert 'nearest the target' in lines[-3] and 'm from the target' in lines[-2]
+
+
+def test_the_target_is_named_as_the_scene_s_objects_are():
+    assert scene_check._target({'target': 'row:3'}) == 'row'
+    assert scene_check._target({'target': 'house'}) == 'house'
+    assert scene_check._target({'house': {'footprint_with_overhang': []}}) == 'house'
+    assert scene_check._target({}) == ''
+    shed = scene_check.Missing('other', 6.0, 2.5, 1.0, 2.0, 'tree_1', 3.0, float('inf'))
+    lines = scene_check.report('s', (0.0, 0.0, 1.0), [], [shed])
+    assert 'largest: no target in the scene' in lines[-3]
+    assert 'inf' not in lines[-2] and 'from the target' not in lines[-2]
 
 
 def test_a_scene_with_no_building_is_not_checked(monkeypatch, tmp_path):

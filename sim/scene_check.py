@@ -205,12 +205,23 @@ def place(built_scene: np.ndarray, prior_built, p_origin, res: float, origin,
     return best
 
 
+def _target(truth: dict) -> str:
+    """
+    Return the name of the building inspected, as the scene's objects are named.
+
+    A townhouse unit ('row:3') is in its row's footprint; the M2 scenes name no target,
+    their one house being it.
+    """
+    target = truth.get('target') or ('house' if 'house' in truth else '')
+    return target.split(':')[0]
+
+
 def check(scene_dir: str, prior_path: Optional[str] = None, error: Optional[float] = None
           ) -> Tuple[Tuple[float, float, float], List[Reach], List[Missing]]:
     """Return where the prior was placed (dn, de, agreement), each object's reach, the missing."""
     origin, res, objects, _ = scene_objects(scene_dir)
     with open(os.path.join(scene_dir, 'truth.json'), encoding='utf-8') as f:
-        target = json.load(f).get('target', '')
+        target = _target(json.load(f))
     with open(os.path.join(scene_dir, 'map.yaml'), encoding='utf-8') as f:
         spec = (yaml.safe_load(f) or {}).get('prior') or {}
     prior_path = prior_path or os.path.join(scene_dir, spec.get('heights', scene_prior.FILE))
@@ -288,12 +299,15 @@ def report(name: str, placed: Tuple[float, float, float], reaches: Sequence[Reac
             lines.append(f'  {r.name:<22} {r.kind:<9} {r.beyond:5.1f} of {r.area:5.1f} m^2, '
                          f'{r.past:3.1f} m past at most{flag}')
     if missing:
+        # With no target in the scene, the list is sorted by area alone.
+        aimed = math.isfinite(missing[0].from_target)
         lines.append(f'In the lidar, standing 2 m or more, and no part of the scene within '
-                     f'{REACH:g} m ({len(missing)}; the {min(limit, len(missing))} nearest '
-                     f'the target):')
+                     f'{REACH:g} m ({len(missing)}; the {min(limit, len(missing))} '
+                     f'{"nearest the target" if aimed else "largest: no target in the scene"}):')
         for m in list(missing)[:limit]:
+            to_target = f'{m.from_target:.1f} m from the target, ' if aimed else ''
             lines.append(f'  {m.layer:<9} {m.area:5.1f} m^2, {m.height:4.1f} m high, at N '
-                         f'{m.north:+.1f} E {m.east:+.1f}: {m.from_target:.1f} m from the target, '
+                         f'{m.north:+.1f} E {m.east:+.1f}: {to_target}'
                          f'{m.distance:.1f} m from {m.nearest}')
     bad = [r.name for r in reaches if not r.site_s]
     lines.append(f'FAIL: not the site\'s: {", ".join(bad)}' if bad else
