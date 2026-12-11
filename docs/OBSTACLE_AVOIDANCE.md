@@ -356,7 +356,10 @@ tree crown or under a porch roof are not.
   the fix's by about a metre), and may carry today's weather. The map points at it
   (`prior:`); in simulation it is made from the scene with errors put in
   (`sim/prior.py`), from the owner's town's open lidar by `wukong_mission/lidar_prior.py`
-  (PLAN.md M4, step 6). What it does, never more than add caution:
+  (PLAN.md M4, step 6). A scene drawn after a real site is checked against that site's
+  prior before it is flown (`sim/scene_check.py`, 2026-12-10): a wall or a crown drawn
+  where the lidar sees nothing makes the drone avoid what the site does not have. What the
+  prior does, never more than add caution:
   - Before takeoff: snow lying on the site means no flight (the gutters may be under it);
     something 2.5 m tall or more that it shows in the open column above the takeoff point
     asks for another spot. It shows it where it shows it: the operator looked at the
