@@ -1042,6 +1042,42 @@ def test_class_a_goes_home_round_a_leg_flown_before_and_rejoins_the_way(monkeypa
     assert t._legal(end, way)
 
 
+def test_class_a_goes_home_along_a_leg_flown_that_the_site_prior_placed_again_comes_near(
+        monkeypatch):
+    """
+    A margin of the site prior moved over the trail: back along it all the same, as flown.
+
+    The owner's scene in Gazebo: placed again by more of what was measured, the prior
+    moved a neighbour's chimney and grew its margin over a leg flown 4.3 m from it; with
+    no other way seen free, every plan was refused and the survey ended. A thing seen
+    there still sends the way home round the leg, as before.
+    """
+    from wukong_mission.prior import PRIOR_OTHER
+    t = _class_a(_look_around((0.0, 0.0, 6.0)))
+    monkeypatch.setattr(t, '_planned_home', lambda *args: None)     # level home not seen free
+    monkeypatch.setattr(t, '_seen_free', lambda *args: True)        # any way round is
+    t.trail = [(0.0, 0.0, 6.0), (-4.0, -1.0, 7.0), (-3.5, -9.0, 4.5), (5.0, -14.0, 4.5)]
+    end = (5.0, -14.0, 4.5)
+
+    def chimney(prior):                                  # N -1.75..-1.25, E -5.75..-5.25
+        return HeightField((-1.75, -5.75), 0.5, {(0, 0): 8.5}, PRIOR_OTHER, margin=3.0,
+                           prior=prior)
+
+    limits = dataclasses.replace(world().limits, no_fly=(chimney(True),))
+    planner = Planner(limits, home=(0.0, 0.0))
+    assert not planner.segment_free((-3.5, -9.0, 4.5), (-4.0, -1.0, 7.0))   # the slope flown
+    way = t._way_home(end, planner, [])
+    assert (-3.5, -9.0, 4.5) in way and (-4.0, -1.0, 7.0) in way           # as flown
+    skills = [GoTo(*p) for p in way] + [ReturnHome()]
+    assert check_plan(skills, limits, initial=end, flown=t.trail).ok        # as Mission checks
+    assert not check_plan(skills, limits, initial=end).ok
+    seen = dataclasses.replace(world().limits, no_fly=(chimney(False),))
+    way = t._way_home(end, Planner(seen, home=(0.0, 0.0)), [])
+    assert (-4.0, -1.0, 7.0) not in way and way[-1] == (0.0, 0.0, 6.0)      # round it
+    assert check_plan([GoTo(*p) for p in way] + [ReturnHome()], seen, initial=end,
+                      flown=t.trail).ok
+
+
 def test_what_is_not_a_building_is_put_on_the_survey_maps_grid_as_high_as_it_was_seen():
     """The rest and bare crowns, over the coarser zones' cells; buildings left out (_over)."""
     hm = HeightMap((0.0, 0.0), 0.2, np.full((10, 10), np.nan), ground_level=1.0)

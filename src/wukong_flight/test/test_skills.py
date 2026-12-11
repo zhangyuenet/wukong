@@ -333,3 +333,53 @@ def test_the_way_home_comes_into_the_open_column_no_nearer_than_it_ends():
     # From within the crown's margin beside the column, home, away from it.
     # 从通道旁树冠的余量内回家，远离树冠。
     assert check_plan([ReturnHome()], column, initial=(1.5, 0.0, 6.0)).ok
+
+
+def _chimney(prior=True, margin=4.75):
+    """Return a neighbour's chimney as a site prior gives it: one cell, a tree's margin."""
+    from wukong_flight.skills import HeightField
+    return HeightField((5.0, 3.0), 0.5, {(0, 0): 8.9}, 'trees and the rest (site prior)',
+                       margin=margin, prior=prior)      # north 5..5.5, east 3..3.5
+
+
+def test_a_leg_is_along_the_path_flown_only_if_every_point_of_it_is():
+    from wukong_flight.skills import along_flown
+    flown = [(0.0, 0.0, 6.0), (0.0, 0.0, 12.0), (5.0, 0.04, 12.0), (10.0, 0.0, 12.0),
+             (10.0, 8.0, 12.0)]
+    assert along_flown(flown, (10.0, 8.0, 12.0), (10.0, 0.0, 12.0), 0.25)     # back along
+    assert along_flown(flown, (10.0, 0.0, 12.0), (0.0, 0.0, 12.0), 0.25)      # straightened
+    assert along_flown(flown, (7.0, 0.0, 12.0), (2.0, 0.0, 12.0), 0.25)       # part of it
+    assert not along_flown(flown, (10.0, 8.0, 12.0), (0.0, 0.0, 12.0), 0.25)  # cut across
+    assert not along_flown(flown, (10.0, 0.0, 12.0), (10.0, -3.0, 12.0), 0.25)   # on past it
+    assert not along_flown(flown, (10.0, 0.0, 12.5), (0.0, 0.0, 12.5), 0.25)  # half a metre up
+    assert not along_flown([], (0.0, 0.0, 6.0), (0.0, 0.0, 12.0), 0.25)
+
+
+def test_a_prior_placed_again_does_not_close_a_leg_flown():
+    """
+    A margin known before the flight holds against new legs, not against legs flown.
+
+    The owner's site prior, placed again by more of what was measured, moved a
+    neighbour's chimney and grew its margin over a leg flown 4.3 m from it, and closed
+    the only way home (Gazebo, 2026-12-10).
+    """
+    way = [GoTo(0.0, 0.0, 12.0), ReturnHome()]
+    here = (10.0, 0.0, 12.0)
+    flown = [(0.0, 0.0, 12.0), here]                 # out north at 12 m, 3 m from the cell
+    lim = Limits(no_fly=(_chimney(),))
+    errors = check_plan(way, lim, initial=here).errors
+    assert any('comes within 4.75 m of no-fly box trees and the rest' in e for e in errors)
+    assert check_plan(way, lim, initial=here, flown=flown).ok
+    # Not a way that was not flown: 1 m east of it, or cutting a corner.
+    # 没飞过的路线不行：偏东 1 米，或者抄近路。
+    assert not check_plan([GoTo(0.0, 1.0, 12.0), ReturnHome()], lim, initial=(10.0, 1.0, 12.0),
+                          flown=flown).ok
+    corner = [(0.0, 0.0, 12.0), (10.0, 0.0, 12.0), (10.0, 6.0, 12.0)]
+    assert not check_plan([GoTo(0.0, 0.0, 12.0), ReturnHome()], lim,
+                          initial=(10.0, 6.0, 12.0), flown=corner).ok
+    assert check_plan([GoTo(10.0, 0.0, 12.0), GoTo(0.0, 0.0, 12.0), ReturnHome()], lim,
+                      initial=(10.0, 6.0, 12.0), flown=corner).ok
+    # What was measured holds against every leg, flown or not (2026-11-30, row_end).
+    # 测到的东西对每一段都算，飞过的也一样。
+    seen = Limits(no_fly=(_chimney(prior=False),))
+    assert not check_plan(way, seen, initial=here, flown=flown).ok

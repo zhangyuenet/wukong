@@ -1101,6 +1101,38 @@ decisions are the owner's):
   short eave measured 2.2 m long at 7.2 m over the south-east gutter, carried on 3 m and
   judged unclear (that flight replays the same on main). Next: the way home closed when
   the prior is placed again and a margin moves over the trail already flown.
+- **Margins that move over the trail** (2026-12-11, step 6): the way home closed in
+  `log/eval_m2/20261210-234640`. The site prior is placed afresh at every decision, and
+  its stated error, the spread of the shifts that fit nearly as well, grew as more of the
+  site was measured where heights fit worse (1.37 m by 68 m^2 of buildings, 1.75 m by
+  249 m^2, heights 0.7 m apart on average) while it moved 0.5 m west. A neighbour's
+  chimney, which the lidar classes with the rest and which so keeps a tree's margin, 3 m
+  and the error, came 4.3 m from a leg flown, inside its 4.75 m. Replayed, the decision at
+  the eighth roof ring station had no planned way home class A may fly (its climb not
+  seen free) and went back along the trail round the house; that leg failed, and the
+  ways round it crossed the margin of a bare crown by the takeoff point or of the same
+  chimney. Now a leg along the path flown, all of it within 0.1 m, is not held to the
+  prior's zones, only to those of what was seen (`check_plan(..., flown=)`,
+  `HeightField.prior`; `Mission.flown` keeps every takeoff and go-to reached, and
+  `HouseTask.trail` holds the same points). Each placement holds as it claims, so a leg
+  clear of the prior where it lay then is clear of it wherever both say it may lie; and
+  the drone has been there. What was seen since still counts on every leg (row_end,
+  2026-11-30). Replayed, that decision's plan passes the check with the trail and fails
+  without it, as it did. Offline the six scenes with a prior decide exactly as on main,
+  and the other eleven have no zone the rule touches. In Gazebo the owner's scene was
+  flown twice. `log/eval_m2/20261211-104054` went through, 10 of 12 reported segments
+  right (wrong: the pavilion's gable end, as before), and twice its way home went back
+  along the same leg past the chimney, inside the prior's margin (4.93 m, later 4.60 m):
+  main's check refuses those plans, and Mission took them by the points it had flown. In `-102922` no plan needed the rule (main's code replays it the same): the west
+  end of the house's own roof was taken for a bare crown by the frozen rules (decision
+  18), filled to 7.8 m, its 4.5 m margin left the edge ring's west stations no place to
+  stand, and the ring went first to a station 109 deg round, where its one turn ended:
+  only the south-east eave was found. Also fixed: three public functions without full
+  type annotations (from PRs 34 and 35), which made `scripts/check.sh` fail on main.
+  Next: all 13 problems of the flight that went through are stretches of gutter no
+  viewpoint can photograph (in the valley between the wings, on the pavilion and the
+  canopy, the north-west gutter's far end), which the report leaves out instead of
+  saying they could not be inspected.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

@@ -19,7 +19,7 @@ Altitude is always metres above the takeoff point, up positive.
 
 from dataclasses import dataclass, field
 import math
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 
 @dataclass(frozen=True)
@@ -219,12 +219,16 @@ class HeightField:
 
     def __init__(self, origin: Tuple[float, float], res: float,
                  cells: Dict[Tuple[int, int], float], name: str = 'surroundings',
-                 margin: Optional[float] = None) -> None:
+                 margin: Optional[float] = None, prior: bool = False) -> None:
         self.origin = (float(origin[0]), float(origin[1]))
         self.res = float(res)
         self.cells = dict(cells)
         self.name = name
         self.margin = margin            # m, its own margin; None: Limits.margin
+        # Known before the flight (a site prior), not measured in it: a leg along what
+        # the vehicle has flown is not held to it (check_plan, flown).
+        # 飞行前就知道的（场地先验），不是飞行中测到的：沿已飞过路线的一段不按它检查。
+        self.prior = prior
         self._inflated: Dict[float, 'HeightField'] = {}
         self._within: Dict[float, 'Within'] = {}
         self._parts: Dict[tuple, Optional['HeightField']] = {}
@@ -284,7 +288,7 @@ class HeightField:
                 c = (i + di, j + dj)
                 if out.get(c, -math.inf) < t:
                     out[c] = t
-        hf = HeightField(self.origin, self.res, out, self.name)
+        hf = HeightField(self.origin, self.res, out, self.name, prior=self.prior)
         self._inflated[key] = hf
         return hf
 
@@ -304,7 +308,8 @@ class HeightField:
                      if math.hypot(max(n0 + i * r - centre[0], 0.0, centre[0] - n0 - (i + 1) * r),
                                    max(e0 + j * r - centre[1], 0.0, centre[1] - e0 - (j + 1) * r))
                      <= radius}
-            self._parts[key] = (HeightField(self.origin, r, cells, self.name, self.margin)
+            self._parts[key] = (HeightField(self.origin, r, cells, self.name, self.margin,
+                                            self.prior)
                                 if cells else None)
         return self._parts[key]
 
@@ -514,6 +519,44 @@ MARGIN_BANDS = 8
 # 多出至多一个格子）只能退出：任何一段上的任何一点都不比计划起点更深（误差不超过这么多，
 # 位置取整到厘米）；比余量还深则不接受任何计划。
 DEPTH_TOLERANCE = 0.02
+# How near the path flown a leg keeps, all along it, to count as flown again (check_plan,
+# flown). A way back along a trail is made of the trail's own points; legs straightened
+# over points within 5 cm of their line keep within this.
+# 一段航线处处离已飞过的路线不超过这么远，才算重飞（check_plan 的 flown）。沿航迹返回的
+# 路线就由航迹本身的点组成；把离直线 5 厘米以内的点拉直后，仍在这个范围以内。
+FLOWN_TOLERANCE = 0.1
+
+
+def along_flown(flown: Sequence[Sequence[float]], a: Sequence[float], b: Sequence[float],
+                step: float, tol: float = FLOWN_TOLERANCE) -> bool:
+    """
+    Return whether every point of the straight leg a -> b is within tol of the path flown.
+
+    flown: the points the vehicle has flown through, in order, straight between them (each
+    (north, east, alt)). Sampled every step metres, both ends included.
+    flown 是飞机按顺序飞过的点，点与点之间是直线。每隔 step 米取样，含两端。
+    """
+    lo = [min(a[k], b[k]) - tol for k in range(3)]
+    hi = [max(a[k], b[k]) + tol for k in range(3)]
+    legs = [(p, q) for p, q in zip(flown, flown[1:])
+            if all(min(p[k], q[k]) <= hi[k] and max(p[k], q[k]) >= lo[k] for k in range(3))]
+    if not legs:
+        return False
+    n = max(1, int(math.ceil(math.dist(a[:3], b[:3]) / step)))
+    for i in range(n + 1):
+        x = tuple(a[k] + (b[k] - a[k]) * i / n for k in range(3))
+        if not any(_from_segment(x, p, q) <= tol for p, q in legs):
+            return False
+    return True
+
+
+def _from_segment(x: Sequence[float], p: Sequence[float], q: Sequence[float]) -> float:
+    """Return the distance from x to the straight segment p -> q (each north, east, alt)."""
+    d = [q[k] - p[k] for k in range(3)]
+    dd = sum(v * v for v in d)
+    along = sum((x[k] - p[k]) * d[k] for k in range(3))
+    t = 0.0 if dd < 1e-12 else min(1.0, max(0.0, along / dd))
+    return math.dist(x[:3], tuple(p[k] + t * d[k] for k in range(3)))
 
 
 def _segment_hits(a, b, box: Box, step: float) -> bool:
@@ -532,7 +575,8 @@ def _segment_deeper(a, b, zone: NoFly, depth: float, limit: float, step: float) 
 
 def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                start: Tuple[float, float] = (0.0, 0.0),
-               initial: Optional[Tuple[float, float, float]] = None) -> PlanCheck:
+               initial: Optional[Tuple[float, float, float]] = None,
+               flown: Sequence[Sequence[float]] = ()) -> PlanCheck:
     """
     Check a plan before flight. An empty error list means it may fly.
 
@@ -541,6 +585,21 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
     initial: check the rest of a plan in flight, starting from the vehicle's
     current (north, east, altitude); takeoff is then not allowed.
     start 是起飞点在计划坐标系中的位置。initial 用于飞行中检查剩余计划。
+
+    flown: the points the vehicle has flown through so far, in order (Mission keeps
+    them). A leg along them all the way (along_flown) is not held to the zones known
+    before the flight (HeightField.prior), only to the rest: what the drone has flown
+    through is free of what a prior shows, wherever the prior is placed since. Placed
+    again by more of what was measured, the owner's site prior moved a neighbour's
+    chimney half a metre and grew its margin by 0.4 m, over a leg flown 4.3 m from it,
+    and with it closed the only way home (2026-12-10). What was seen since still counts:
+    a corner of a house seen only later is there (2026-11-30, row_end).
+    flown：飞机到目前为止按顺序飞过的点（由 Mission 记录）。整段都沿着它们的一段航线
+    （along_flown）不按飞行前就知道的禁飞区（HeightField.prior）检查，只按其余的检查：
+    飞机飞过的地方没有先验里的东西，不论先验后来放到哪里。业主场地的先验按更多测量重新
+    放置后，邻居的烟囱移动了半米，余量增加了 0.4 米，盖住了离它 4.3 米飞过的一段，回家的
+    唯一路线因此被封（2026-12-10）。之后看到的东西照样算：后来才看到的房屋一角确实在那里
+    （2026-11-30，row_end）。
     """
     result = PlanCheck()
     err = result.errors.append
@@ -587,18 +646,24 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
     def inside(p) -> bool:
         return in_column(limits, home, p)
 
-    def check_leg(where: str, path: str, p, q, inner: bool, into: bool) -> None:
+    def check_leg(where: str, path: str, p, q, inner: bool, into: bool,
+                  again: Callable[[], bool]) -> None:
         """
         Check the leg p -> q against the zones (inner: their parts in the column).
 
         It may not go nearer a zone than it starts; into the column, than the nearer of
         its ends, as the way home comes down the column. 不能比起点更靠近禁飞区；进通道
-        的一段不能比两端中较近的一端更近（回家时沿通道下降）。
+        的一段不能比两端中较近的一端更近（回家时沿通道下降）。again: whether the whole
+        leg is along the path flown, asked only of a zone known before the flight that it
+        fails (flown). again：整段是否沿着已飞过的路线；只在这一段不通过飞行前就知道的
+        禁飞区时才问。
         """
         for z, box in enumerate(boxes[inner]):
             if box is None:
                 continue
             name, m = box.name or '?', margins[z]
+            found: List[str] = []
+            add = found.append
 
             def level(x) -> int:
                 """Return the band of the margin x is in: 0 in the zone, past them outside."""
@@ -609,13 +674,13 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                 k = min(start, level(q))
             if k > MARGIN_BANDS:
                 if _segment_hits(p, q, box, limits.sample_step):
-                    err(f'{path} comes within {m} m of no-fly box {name}')
+                    add(f'{path} comes within {m} m of no-fly box {name}')
             elif k > 0:
                 if _segment_hits(p, q, bands[z, inner][k - 1], limits.sample_step):
-                    err(f'{path} goes nearer no-fly box {name} than it '
+                    add(f'{path} goes nearer no-fly box {name} than it '
                         f'{"starts" if k == start else "ends"}, within its margin')
             elif start > 0:
-                err(f'{path} ends in no-fly box {name}')
+                add(f'{path} ends in no-fly box {name}')
             else:
                 # In the zone itself: only out. Only a plan's start can be in it
                 # (from outside, no leg may enter it). 在本体内只能退出；只有计划的
@@ -625,10 +690,12 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                     d = body.depth(*p, m)
                     deepest[z, inner] = d + DEPTH_TOLERANCE
                     if d >= m:
-                        err(f'{where}: starts {m} m or more inside no-fly box '
+                        add(f'{where}: starts {m} m or more inside no-fly box '
                             f'{name}: no way out of it can be checked')
                 if _segment_deeper(p, q, body, deepest[z, inner], m, limits.sample_step):
-                    err(f'{path} goes deeper into no-fly box {name} than the plan starts')
+                    add(f'{path} goes deeper into no-fly box {name} than the plan starts')
+            if found and not (getattr(limits.no_fly[z], 'prior', False) and again()):
+                result.errors.extend(found)
 
     pos = (home[0], home[1], 0.0) if initial is None else tuple(map(float, initial))
     # Started off the lot (drifted past its edge): no further off, and once back over it,
@@ -687,13 +754,15 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
             # 与路径规划逐点检查一致（Codex，PR 27）：通道内只算通道内的东西；出通道从边界
             # 算起，可以从余量以内开始，不能比边界处更近；进通道不能比两端中较近的一端更近。
             path = f'{where}: path from {_fmt(pos)} to {_fmt(nxt)}'
+            again = _Once(lambda a=pos, b=nxt: bool(flown) and along_flown(
+                flown, a, b, limits.sample_step))
             if inside(pos) == inside(nxt):
-                check_leg(where, path, pos, nxt, inside(pos), False)
+                check_leg(where, path, pos, nxt, inside(pos), False, again)
             else:
                 edge = column_crossing(limits, home, pos, nxt)
                 into = inside(nxt)
-                check_leg(where, path, pos, edge, not into, into)
-                check_leg(where, path, edge, nxt, into, into)
+                check_leg(where, path, pos, edge, not into, into, again)
+                check_leg(where, path, edge, nxt, into, into, again)
         pos = nxt
     # The final descent (land or return_home) goes straight down.
     for box in boxes[inside(pos)]:
@@ -701,6 +770,19 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                                              limits.sample_step):
             err(f'landing at {_fmt(pos)} descends into no-fly box {box.name or "?"}')
     return result
+
+
+class _Once:
+    """A question asked at most once: its answer kept."""
+
+    def __init__(self, ask: Callable[[], bool]) -> None:
+        self._ask: Optional[Callable[[], bool]] = ask
+        self._answer = False
+
+    def __call__(self) -> bool:
+        if self._ask is not None:
+            self._answer, self._ask = self._ask(), None
+        return self._answer
 
 
 def _fmt(p) -> str:

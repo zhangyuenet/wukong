@@ -180,8 +180,8 @@ def _sample(grid: np.ndarray, g_origin: Sequence[float], res: float,
     return out
 
 
-def place(built_scene: np.ndarray, prior_built, p_origin, res: float, origin,
-          error: float) -> Tuple[float, float, float]:
+def place(built_scene: np.ndarray, prior_built: np.ndarray, p_origin: Sequence[float],
+          res: float, origin: Sequence[float], error: float) -> Tuple[float, float, float]:
     """
     Return (dn, de, agreement): where the prior's buildings agree best with the scene's.
 

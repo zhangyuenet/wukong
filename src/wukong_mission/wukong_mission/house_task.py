@@ -291,16 +291,18 @@ def _length(start: Sequence[float], route: Sequence[Sequence[float]]) -> float:
 
 
 def _leg_errors(limits: Limits, home: Tuple[float, float], a: Sequence[float],
-                b: Sequence[float]) -> List[str]:
+                b: Sequence[float], flown: Sequence[Sequence[float]] = ()) -> List[str]:
     """
     Return why the leg a -> b fails the plan check on its own, as Mission checks it.
 
     Looser than Planner.segment_free: from within a margin a leg may go out,
     not deeper (check_plan). Only the leg's own errors, not those of the
-    landing the check needs at the end. 与飞行检查一致：在余量内只能往外飞；只看这一段
-    本身的错误，不看检查要求的结尾降落。
+    landing the check needs at the end. flown: the points flown through, as
+    Mission keeps them (HouseTask.trail). 与飞行检查一致：在余量内只能往外飞；只看这一段
+    本身的错误，不看检查要求的结尾降落。flown：飞过的点，与 Mission 记录的一样。
     """
-    errors = check_plan([GoTo(*b[:3]), Land()], limits, home, initial=tuple(a[:3])).errors
+    errors = check_plan([GoTo(*b[:3]), Land()], limits, home, initial=tuple(a[:3]),
+                        flown=flown).errors
     return [e for e in errors if e.startswith('skill 1 ')]
 
 
@@ -1253,7 +1255,7 @@ class HouseTask(GutterTask):
         if not way:
             return []
         errors = check_plan([GoTo(*p) for p in way] + [Land()], self._flight_limits(limits),
-                            self.start, initial=tuple(cur[:3])).errors
+                            self.start, initial=tuple(cur[:3]), flown=self.trail).errors
         return [e for e in errors
                 if e.startswith('skill ') and int(e.split()[1]) <= len(way)]
 
@@ -1285,7 +1287,7 @@ class HouseTask(GutterTask):
                      round(float(cur[2]), 2))
                 if (planner.free(p)
                         and v.first_blocked(cur, p, x.radius, x.half_height) is None
-                        and not _leg_errors(flight, self.start, cur, p)):
+                        and not _leg_errors(flight, self.start, cur, p, self.trail)):
                     return p
         return None
 
@@ -1710,11 +1712,13 @@ class HouseTask(GutterTask):
 
         From each point, first level to above the takeoff point, if it may: the
         open column is the way down. A leg of the trail itself is flown again
-        only if it passes on the latest map; if not, the planned way home from
-        there, if class A may fly it. On row_end at 10 m the trail went back up
-        a slope flown from the high ring, now within the margin of a corner seen
-        since; the plan check rejected the step and the survey ended, though the
-        way level to the column was seen free and clear.
+        only if it passes on the latest map, as Mission checks it: by what was
+        seen, not by the site prior's zones, which a placement moves (check_plan,
+        flown); if not, the planned way home from there, if class A may fly it.
+        On row_end at 10 m the trail went back up a slope flown from the high
+        ring, now within the margin of a corner seen since; the plan check
+        rejected the step and the survey ended, though the way level to the
+        column was seen free and clear.
         拉直回家路线：直飞的一段像其他航段一样要确认为空、不比 A 级更陡、在规划器的地图上
         空闲。测绘时每隔几米看一眼地往前挪，飞过的路线会很长，回家的技能也会超出一次计划的
         上限（10 米量程下的 row_end）。从每个点出发直飞到能飞到的最远点，先加倍步长再折半。
@@ -1751,7 +1755,7 @@ class HouseTask(GutterTask):
                     good = mid
                 else:
                     bad = mid
-            errors = (_leg_errors(flight, self.start, pts[i], pts[i + 1])
+            errors = (_leg_errors(flight, self.start, pts[i], pts[i + 1], self.trail)
                       if good == i + 1 else [])
             if errors:
                 # Flown before, within the margin of something seen since.
@@ -1807,7 +1811,7 @@ class HouseTask(GutterTask):
                         or not self._legal(pts[i], route)):
                     continue
                 route = [tuple(p) for p in route]
-                if not any(_leg_errors(flight, self.start, a, b)
+                if not any(_leg_errors(flight, self.start, a, b, self.trail)
                            for a, b in zip([pts[i]] + route[:-1], route)):
                     return j, route
         return None
