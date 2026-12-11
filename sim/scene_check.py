@@ -137,7 +137,8 @@ def scene_objects(scene_dir: str
 
     objects are (name, kind, cells): each building block's roof (its footprint grown by
     its overhang) and each tree's crown, on the grid of sim/prior.py; heights the
-    highest surface over each cell.
+    highest surface over each cell. The M2 scenes keep their one house apart from the
+    buildings, as 'house' with its overhang drawn in (as sim/prior.py reads them).
     """
     name = os.path.basename(os.path.normpath(scene_dir))
     with open(os.path.join(scene_dir, 'truth.json'), encoding='utf-8') as f:
@@ -148,12 +149,15 @@ def scene_objects(scene_dir: str
     cn, ce = np.meshgrid(origin[0] + (np.arange(rows) + 0.5) * res,
                          origin[1] + (np.arange(cols) + 0.5) * res, indexing='ij')
     roofs = np.isfinite(built) & (built >= STANDING)
+    blocks = [(fp.get('block') or b['name'], fp['corners'])
+              for b in truth.get('buildings', []) for fp in b.get('footprints', [])]
+    if 'footprint_with_overhang' in truth.get('house', {}):
+        blocks.append(('house', truth['house']['footprint_with_overhang']))
     objects = []
-    for b in truth.get('buildings', []):
-        for fp in b.get('footprints', []):
-            inside = scene_prior._in_polygon(cn, ce, fp['corners'])
-            # A roof stands past its walls by its overhang: a metre covers every scene's.
-            objects.append((fp.get('block') or b['name'], 'building', _dilate(inside, 2) & roofs))
+    for block, corners in blocks:
+        inside = scene_prior._in_polygon(cn, ce, corners)
+        # A roof stands past its walls by its overhang: a metre covers every scene's.
+        objects.append((block, 'building', _dilate(inside, 2) & roofs))
     for o in truth.get('obstacles', []):
         dsm = scene_prior.surface_heights(raycast.box_triangles(raycast.boxes_from(o['boxes'])),
                                           origin, built.shape)
@@ -178,12 +182,19 @@ def _sample(grid: np.ndarray, g_origin: Sequence[float], res: float,
 
 def place(built_scene: np.ndarray, prior_built, p_origin, res: float, origin,
           error: float) -> Tuple[float, float, float]:
-    """Return (dn, de, agreement): where the prior's buildings agree best with the scene's."""
+    """
+    Return (dn, de, agreement): where the prior's buildings agree best with the scene's.
+
+    Only shifts within error of where the prior was given are tried, as in flight
+    (wukong_mission/prior.py): no further each way, nor diagonally.
+    """
     best = (0.0, 0.0, -1.0)
     steps = int(math.floor(error / res))
     for i in range(-steps, steps + 1):
         for j in range(-steps, steps + 1):
             dn, de = i * res, j * res
+            if math.hypot(dn, de) > error + 1e-9:
+                continue
             p = _sample(prior_built, p_origin, res, origin, built_scene.shape, dn, de)
             lidar = np.nan_to_num(p, nan=0.0) >= STANDING
             union = (lidar | built_scene).sum()
@@ -208,9 +219,11 @@ def check(scene_dir: str, prior_path: Optional[str] = None, error: Optional[floa
     if abs(float(z['res']) - res) > 1e-6:
         raise ValueError(f'the prior\'s cells are {float(z["res"])} m, the check\'s {res} m')
     p_origin = (float(z['origin'][0]), float(z['origin'][1]))
-    shape = objects[0][2].shape if objects else (0, 0)
-    buildings_scene = np.any([c for _, k, c in objects if k == 'building'], axis=0) \
-        if any(k == 'building' for _, k, _ in objects) else np.zeros(shape, dtype=bool)
+    built = [c for _, k, c in objects if k == 'building' and c.any()]
+    if not built:
+        raise ValueError(f'{scene_dir} has no building to place the prior by: nothing checked')
+    shape = built[0].shape
+    buildings_scene = np.any(built, axis=0)
     dn, de, agree = place(buildings_scene, z['buildings'], p_origin, res, origin, error)
     lb = _sample(z['buildings'], p_origin, res, origin, shape, dn, de)
     lo = _sample(z['other'], p_origin, res, origin, shape, dn, de)
@@ -231,7 +244,7 @@ def check(scene_dir: str, prior_path: Optional[str] = None, error: Optional[floa
         reaches.append(Reach(name, kind, area, float((d > REACH).sum() * res * res),
                              float(d.max())))
     reaches.sort(key=lambda r: (r.outside, -r.beyond, -r.past))
-    any_scene = np.any([c for _, _, c in objects], axis=0) if objects else np.zeros(shape, bool)
+    any_scene = np.any([c for _, _, c in objects], axis=0)
     reach_cells = int(math.ceil(REACH / res))
     missing = []
     for layer, grid in (('building', lb), ('other', lo)):
@@ -295,7 +308,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('--error', type=float, default=None,
                     help="metres to search for the prior's place (default: its position error)")
     a = ap.parse_args(argv)
-    placed, reaches, missing = check(a.scene, a.prior, a.error)
+    try:
+        placed, reaches, missing = check(a.scene, a.prior, a.error)
+    except ValueError as e:
+        print(f'ERROR: {e}')
+        return 2
     lines = report(os.path.basename(os.path.normpath(a.scene)), placed, reaches, missing)
     print('\n'.join(lines))
     return 0 if lines[-1].startswith('PASS') else 1

@@ -263,7 +263,8 @@ Before a scene drawn after a real site is flown, check it against the site's pri
 lidar from above): every building block and tree of the scene must stand where the lidar
 sees something standing, and what the lidar sees standing that the scene leaves out is
 listed, nearest the target first, for the modeller to judge (cars and bushes need not be
-drawn). It exits 1 when something of the scene is not the site's:
+drawn). It exits 1 when something of the scene is not the site's, and 2 when it cannot
+check (a scene with no building to place the prior by):
 
 ```bash
 python3 sim/scene_check.py sim/generated/NAME                     # the prior beside its map

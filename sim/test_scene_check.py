@@ -23,12 +23,15 @@ PX4_WORLD = os.path.join(os.environ.get('PX4_DIR', os.path.expanduser(
 needs_px4 = pytest.mark.skipif(not os.path.exists(PX4_WORLD), reason='needs PX4 default world')
 
 
+def _generate(tmp_path_factory, name):
+    out = tmp_path_factory.mktemp('scenes')
+    assert scenario.main([os.path.join(HERE, 'scenarios', f'{name}.yaml'), '--out', str(out)]) == 0
+    return out / name
+
+
 @pytest.fixture(scope='module')
 def scene(tmp_path_factory):
-    out = tmp_path_factory.mktemp('scenes')
-    assert scenario.main([os.path.join(HERE, 'scenarios', 'close_neighbours.yaml'),
-                          '--out', str(out)]) == 0
-    return out / 'close_neighbours'
+    return _generate(tmp_path_factory, 'close_neighbours')
 
 
 def _site(scene, tmp_path, **errors):
@@ -36,8 +39,7 @@ def _site(scene, tmp_path, **errors):
     import json
     with open(scene / 'truth.json', encoding='utf-8') as f:
         truth = json.load(f)
-    origin, res, built, other = prior.make(str(scene / 'wukong_close_neighbours.sdf'), truth,
-                                           errors)
+    origin, res, built, other = prior.make(str(scene / f'wukong_{scene.name}.sdf'), truth, errors)
     path = str(tmp_path / 'prior.npz')
     prior.save(path, origin, res, built, other)
     return path
@@ -82,6 +84,46 @@ def test_what_the_site_has_and_the_scene_does_not_is_listed_nearest_the_target(s
     assert [(m.layer, m.area, m.height) for m in missing] == [
         ('other', 5.0, 2.0), ('other', 6.0, 2.5)]
     assert missing[0].from_target < missing[1].from_target
+
+
+@needs_px4
+def test_the_house_of_an_m2_scene_is_measured(tmp_path_factory, tmp_path):
+    # The M2 scenes keep their house apart from the buildings: it is measured all the
+    # same, and a prior without it fails.
+    basic = _generate(tmp_path_factory, 'basic')
+    _, reaches, _ = scene_check.check(str(basic), _site(basic, tmp_path), error=2.5)
+    assert [(r.name, r.kind) for r in reaches] == [('house', 'building')]
+    assert reaches[0].area > 50.0 and reaches[0].site_s
+    _, reaches, _ = scene_check.check(str(basic), _site(basic, tmp_path, missing=['house']),
+                                      error=2.5)
+    assert not reaches[0].site_s
+
+
+def test_a_scene_with_no_building_is_not_checked(monkeypatch, tmp_path):
+    crown = np.zeros((8, 8), dtype=bool)
+    crown[2:4, 2:4] = True
+    monkeypatch.setattr(scene_check, 'scene_objects', lambda d: (
+        (0.0, 0.0), prior.RES, [('tree_1', 'deciduous', crown)], np.zeros((8, 8))))
+    (tmp_path / 'truth.json').write_text('{}')
+    (tmp_path / 'map.yaml').write_text('')
+    path = str(tmp_path / 'prior.npz')
+    prior.save(path, (0.0, 0.0), prior.RES, np.full((8, 8), np.nan), np.full((8, 8), np.nan))
+    with pytest.raises(ValueError, match='no building'):
+        scene_check.check(str(tmp_path), path)
+    assert scene_check.main([str(tmp_path), '--prior', path]) == 2
+
+
+def test_the_prior_is_placed_no_further_than_its_error_diagonally():
+    # The prior's building is 2.5 m off each way, 3.5 m in all: with 2.5 m of error it may
+    # not be placed there, however well it agrees.
+    res = prior.RES
+    scene = np.zeros((40, 40), dtype=bool)
+    scene[10:18, 10:18] = True
+    lidar = np.full((40, 40), np.nan)
+    lidar[15:23, 15:23] = 6.0
+    dn, de, agree = scene_check.place(scene, lidar, (0.0, 0.0), res, (0.0, 0.0), 2.5)
+    assert np.hypot(dn, de) <= 2.5 and agree < 1.0
+    assert scene_check.place(scene, lidar, (0.0, 0.0), res, (0.0, 0.0), 3.6) == (2.5, 2.5, 1.0)
 
 
 def test_a_rim_past_the_lidar_is_the_site_s_and_a_piece_is_not():
