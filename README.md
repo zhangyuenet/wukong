@@ -10,9 +10,80 @@
 Wukong explores how a drone can take a plain-language request, find a house,
 survey its roofline, photograph each gutter section, and return with a local
 report. PX4 flies the vehicle, ROS 2 runs perception and mission logic, and
-Gazebo provides the test environment. Claude interprets requests, classifies
-houses from photos, and judges gutter images. Onboard geometry and flight
-checks govern where the vehicle can go.
+Gazebo provides the test environment. A large model (Claude by default; the
+engine can be switched) interprets requests, classifies houses from photos, and
+judges gutter images. Onboard geometry and flight checks govern where the
+vehicle can go.
+
+### Where the project stands
+
+As of **2026-12-10**, Wukong runs in simulation only. The milestones of the
+[roadmap](docs/PLAN.md):
+
+| Milestone | State |
+|---|---|
+| M0 Development environment | Done |
+| M1 One sentence to a report, with no intervention | Done (2026-11-20) |
+| M2 The gutters of a simple house | Done (2026-11-20) |
+| M3 Complex houses: two storeys, garages and porches, townhouse rows | Done (2026-11-24) |
+| M4 Perception and safety: trees, close neighbours, the site prior, failures | In progress since 2026-11-25 |
+| M5 General inspection: the model finds what to inspect, not only gutters | Not started |
+| M6–M7 The real drone, then the owner's house | Not started |
+| M8 Extensions | Not started |
+
+What works in simulation today:
+
+- **The whole task with no intervention.** From one plain-language sentence the drone
+  takes off, finds the house, surveys it, photographs each gutter section, lands and
+  writes a report: which sections need cleaning, which could not be inspected, and why.
+- **Houses.** Detached houses with several roof levels, garages and porches; townhouse
+  rows, where only the target unit is inspected, its boundaries read from a photo.
+- **The gutter's bottom in view.** Each section is photographed from above with a gimbal
+  camera, so wet leaves and silt below the lip show. A section not seen well enough is
+  reported as partly inspected or not inspected, never as clean.
+- **Safety from geometry.** A forward and a down-looking depth camera map the site. The
+  drone flies only through space its cameras have seen free, keeps 2 m from buildings
+  and 3 m from trees (4.5 m from a bare crown), stays over the owner's lot, and checks
+  every plan before flying it. When no safe way is left, it holds, then lands where it is.
+- **A site prior.** The heights of buildings and trees from open airborne lidar, fetched
+  before takeoff. It only adds caution: the drone places it by what it measures, keeps
+  clear of what it shows, and does not take off when snow is reported.
+- **A switchable AI engine.** Claude is the default; a Gemini adapter exists, and an
+  engine must pass a set of checks before it flies. Claude answers all 99 cases right and
+  in time; no Gemini model passes yet (one is too slow, one too often wrong).
+- **Testing.** 15 public test scenes, each scored against its ground truth; every
+  flight's decisions can be replayed offline. 13 have passed in Gazebo, some not every
+  time (townhouse rows; a shadow in a shaded gutter taken for silt). `tree_corner` (the
+  gutters by a spruce, across a narrow gap from a neighbour) and `two_storey_below_lip`
+  (a porch eave not found) do not pass yet.
+
+**Current focus: the owner's house.** A private scene of the owner's house, modelled from
+the town's open lidar, is the real target and the hardest case so far: neighbours close
+on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
+back yard. The drone now flies it through: in the latest flight 10 of 12 reported
+sections were right, both long gutters right in every section. What is still hard:
+
+- **Finding the house from the driveway.** At first the drone sees only part of the
+  front. In 2 of the last 10 flights it fitted the house's outline wrongly, the overview
+  photo faced away from the house, and it came home without inspecting. This is the next
+  item.
+- **Telling a roof from a tree.** Hand-written rules for this were frozen on 2026-12-04:
+  they fit the simulation's box trees, not a real depth camera's noise. Until a model
+  takes this over, a neighbour's gable seen in pieces is still taken for a bare crown,
+  and a gable end for an eave, which costs a survey station or a wrong section.
+- **Gutters in tight corners.** Short gutters in the valley between two wings, on the
+  pavilion and over a canopy have no safe viewpoint, and the report leaves them out
+  instead of saying they could not be inspected.
+- **The cost of evidence.** A Gazebo flight takes about 10 minutes and the virtual
+  machine sometimes stalls, so every finding takes several flights.
+
+After this, M4 goes on with depth noise measured on real data and the way home under
+it, safe landing spots, low battery, wind, a lost link and lost localization.
+
+The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the evidence
+behind these results and how to reproduce or diagnose them. The
+[detailed roadmap](docs/PLAN.md), [development notes](docs/DEV_SETUP.md), and
+[obstacle-avoidance design](docs/OBSTACLE_AVOIDANCE.md) are in English.
 
 ### Get started
 
@@ -69,87 +140,6 @@ lot and 3 m from every branch. Flown again on 2026-12-07 with the three overview
 of the gap) does not pass yet: the south half of the gutter facing the neighbour has no
 viewpoint. This section follows the hardest scene Wukong can take on as that changes.
 
-### Where the project stands
-
-As of **2026-12-04**, the simulation can run the inspection loop on detached
-houses and townhouse rows. M4 obstacle avoidance is in progress. The default
-simulation uses a **10 m depth cutoff**, about what a real stereo camera gives
-on leaves, and limits survey and photo travel to space observed free. Every
-scenario with debris above the gutter's lip has passed in Gazebo at that cutoff,
-but townhouse rows are not yet
-reliable there: each passed 4 of its last 6 runs. Those failures have been fixed
-since (the way home, an end unit judged a middle unit from the photo, a close-up
-judged on the neighbour's debris), but for one simulator flake; `row_middle` also
-skipped its far low ring for the slopes once in 8 runs, still open. At the
-earlier 18.5 m cutoff all six scenarios pass. Two tree scenes were added on
-2026-12-01 to measure where the flight logic fails with trees against the house.
-Both tree scenes now fly through in Gazebo, never under a crown, and an eave
-behind a crown is now photographed from further along it. Since a bare tree's
-crown, whose twigs the depth camera does not see, keeps 4.5 m during the survey,
-also where only the camera's frames on the way between stations saw it, they
-keep 3 m from every branch in Gazebo and offline. `tree_front` passes in about
-half its flights: in the others part of the front gutter behind the tree goes
-unmeasured, or the drone lands early when its way home comes too near the tree
-seen since. What the camera sees of a neighbour on the way between stations now
-keeps 2 m too: on `tree_corner` the drone came 1.6 m from the neighbour's roof
-before, at least 2.27 m since.
-`tree_corner` does not pass yet: the south end of the gutter facing the
-neighbour across the gap is not inspected, and the east gutter above the garage
-roof is often measured short.
-Individual failures are documented in the roadmap. Reading the correct unit boundary from a photo is a
-separate open problem.
-
-On 2026-12-04, after an external review, the direction changed (roadmap, M4). The gutter
-will be photographed from above with a gimbal camera: a level camera cannot see the
-bottom, where wet leaves and silt lie. The real drone gets a forward and a down-looking
-stereo camera. A site prior from open map data, fetched before takeoff, may only add
-caution, and from takeoff to landing nobody intervenes. No new rules that tell a roof from
-a tree are written. Simulated debris can now lie below the gutter's lip: there today's
-level photos called all 9 sections with debris clean. Since 2026-12-05 the drone, now with
-a gimbal camera and a down-looking depth camera, photographs each gutter section from above
-where it can: in Gazebo it found the debris below the lip in 8 of those 9 sections (the
-ninth can only be photographed from the side), and a section seen only from the side is
-reported as partly inspected, never as clean. Five of the ten scenes pass; in shade, a
-shadow in the gutter was sometimes taken for silt.
-
-Since 2026-12-06 a house between close neighbours, with no room for a ring round it, is
-surveyed from above its roof's edge; every planned leg stays over the owner's lot; and
-the owner's answer before takeoff, whether the house stands alone, stands over what the
-photo seemed to show. Seven of the eleven scenes pass. Open: the south half of
-`tree_corner`'s gutter facing the neighbour across the gap, the end of `tree_front`'s
-front gutter by the garage, and the shadow taken for silt.
-
-Since 2026-12-06 the drone can be given a site prior: what open data shows of the site
-before takeoff, the heights of buildings and trees on a grid, with when the data was
-taken and how far off it may be. It only adds caution. Snow reported on the site means
-no takeoff. In flight the drone places the prior by the buildings it measures, keeps
-clear of the neighbours and trees it shows, and, where the prior and its own
-measurement agree that something is a building, no longer takes it for a crown. With a
-prior 2 m off and out of date, `close_neighbours_prior` (12 of 12, all from above) and
-`tree_front_prior` (26 of 26) pass in Gazebo. Open: a prior from real lidar (next).
-The photo-planning decision on big houses, which took up to 30 s, the limit Mission
-waits for, takes 7 to 11 s in Gazebo since 2026-12-07.
-
-Since 2026-12-07 a flight no longer stops when the simulation runs slowly: PX4's status
-is judged by PX4's own time, and the front colour camera renders only the 5 frames a
-second its photos need. The house is photographed above the takeoff point, three times,
-turned left to right, so that a house wider than one picture and what lies beyond its
-ends show; the model is told that from one spot a gap between houses can hide behind a
-corner. Of 12 Gazebo flights that day one stopped, when the whole machine stalled; the
-model judged the house right in 10, and the owner's answer stood in the other two
-(`close_neighbours`). The plan check now measures a margin instead of rounding it to
-whole cells, which had refused a way home 0.7 m outside a tree's margin: with its prior
-placed again, `tree_front_prior` had landed where it was; it now flies to the end. Where
-the roof runs on past an eave's measured end, the gutter is now carried on that far and
-photographed like the rest, or set aside segment by segment and said so: 2.4 to 2.6 m of
-the garage's gutter behind the tree, which the report had left out, and the house's
-front gutter where it was measured short of its corner.
-
-The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the
-evidence behind these results and how to reproduce or diagnose them. The
-[detailed roadmap](docs/PLAN.md), [development notes](docs/DEV_SETUP.md), and
-[obstacle-avoidance design](docs/OBSTACLE_AVOIDANCE.md) are in English.
-
 **Simulation-stage software.** These results cover the test scenes and sensor
 assumptions described in the guide. They do not establish readiness for
 autonomous flights around real houses.
@@ -158,8 +148,65 @@ autonomous flights around real houses.
 
 Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、测绘屋檐、逐段拍摄水槽，
 并在返航降落后生成本地报告。PX4 负责飞行控制，ROS 2 运行感知和任务逻辑，Gazebo
-提供测试环境。Claude 解读指令、从照片判断房屋类型，并判断水槽状况。可飞范围由机载
-几何计算和航线检查决定。
+提供测试环境。大模型（默认 Claude，可以切换）解读指令、从照片判断房屋类型，并判断
+水槽状况。可飞范围由机载几何计算和航线检查决定。
+
+### 当前进度
+
+截至 **2026-12-10**，Wukong 只在仿真中运行。[路线图](docs/PLAN.md)中的里程碑：
+
+| 里程碑 | 状态 |
+|---|---|
+| M0 开发环境 | 完成 |
+| M1 一句话到报告，全程无人干预 | 完成（2026-11-20） |
+| M2 简单房屋的水槽 | 完成（2026-11-20） |
+| M3 复杂房屋：两层、车库和门廊、联排 | 完成（2026-11-24） |
+| M4 感知与安全：树木、近邻、场地先验、异常处理 | 进行中（2026-11-25 起） |
+| M5 通用巡检：由模型找出要检查的东西，不限于水槽 | 未开始 |
+| M6–M7 真机准备，然后在业主的房子上实飞 | 未开始 |
+| M8 扩展 | 未开始 |
+
+仿真中现在能做到：
+
+- **全程无人干预完成任务。** 收到一句自然语言指令后，无人机起飞、找到房子、测绘、
+  逐段拍水槽、降落，写出报告：哪些段需要清理，哪些段无法检查以及原因。
+- **房屋类型。** 多层屋面、带车库和门廊的独立屋；联排房屋只检查目标户，户界从照片中
+  读出。
+- **看到槽底。** 用云台相机从上方逐段拍水槽，槽沿以下的湿叶和泥沙也能拍到。没看清的
+  段报告为"部分检查"或"未检查"，绝不报"干净"。
+- **安全靠几何。** 前视和下视两个深度相机给场地建图。无人机只飞相机确认为空的空间，
+  离建筑 2 米、离树 3 米（光枝树冠 4.5 米），不离开业主的地块，每个计划飞之前都要
+  通过检查。没有安全路线时先悬停，之后原地降落。
+- **场地先验。** 起飞前从公开的机载激光雷达数据取得建筑和树木的高度。它只增加谨慎：
+  飞行中用实测把它对齐，避开它显示的东西；报告有积雪就不起飞。
+- **AI 引擎可切换。** 默认用 Claude，已有 Gemini 适配；换上的引擎必须先通过一组检查
+  用例才能飞。Claude 99 个用例全部答对且及时；还没有通过的 Gemini 模型（一个太慢，
+  一个错得太多）。
+- **测试。** 15 个公开测试场景，每个都按真值评分；每次飞行的决策都能离线重放。其中
+  13 个在 Gazebo 中通过过，有的并非每次都过（联排；背阴处槽里的阴影被当成泥沙）。
+  `tree_corner`（云杉旁、隔着窄缝对着邻居的水槽）和 `two_storey_below_lip`（门廊
+  屋檐没找到）还不能通过。
+
+**当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
+目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
+还有一个凉亭。无人机现在能飞完全程：最近一次报告的 12 段中 10 段正确，两条长水槽每段
+都对。仍然困难的地方：
+
+- **从车道上找房子。** 起飞时只看得到房子正面的一部分。最近 10 次飞行中有 2 次把房子
+  轮廓拟合错了，概览照片背对房子，没有检查就返航了。这是下一项工作。
+- **分辨屋顶和树。** 这类手写规则从 2026-12-04 起冻结：它们适合仿真里的方块树，不适合
+  真实深度相机的噪声。在交给模型之前，零碎看到的邻居山墙仍会被当成光枝树冠，山墙端会
+  被当成屋檐，代价是少一个测绘站点或错一段。
+- **角落里的短水槽。** 两翼之间天沟里、凉亭上和雨篷上的短水槽没有安全视点，报告直接
+  漏掉它们，而不是说明无法检查。
+- **验证成本。** Gazebo 每次飞行约 10 分钟，虚拟机偶尔卡顿，每个发现都要飞好几次。
+
+之后 M4 还有：在真实数据上测量深度噪声以及带噪声的回家路线、安全降落点、低电量、风、
+通信中断和定位丢失。
+
+[双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
+更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和
+[避障设计](docs/OBSTACLE_AVOIDANCE.md)。
 
 ### 上手
 
@@ -204,61 +251,6 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 从上方拍了全部 12 段水槽，12 段全部判对，包括有杂物的 4 段；真实航迹始终在地块上方，
 离每根树枝 3 米以外。2026-12-07 换成三张概览照后重飞：12 段全对。`tree_corner`（邻居隔 3.5 米，缝隙前有一棵云杉）还不能通过：朝向
 邻居那条水槽的南半段找不到视点。本节会随着 Wukong 能应对的最复杂场景更新。
-
-### 当前进度
-
-截至 **2026-12-04**，仿真已能在独立屋和联排房屋场景中执行巡检闭环，M4 避障仍在
-开发。仿真默认使用 **10 米深度截断值**（接近真实双目相机对树叶的有效距离），测绘和
-拍摄航段只进入已观测为空的空间。杂物高出水槽外沿的每个场景都在这个距离下的 Gazebo
-中通过过，但联排
-还不稳定，最近 6 次中各通过 4 次。这些失败除一次仿真偶发故障外都已修复（回家路线；
-照片把端户判成中间户；近照按邻居家的杂物做了判断）；`row_middle` 另有 8 次中 1 次因
-坡度跳过远侧低圈，仍未解决。在之前的 18.5 米下六个
-场景全部通过。2026-12-01 新增了两个树木场景，用来测出飞行逻辑在树木贴近房屋时哪里
-失败。两个树木场景现在都能在 Gazebo 中飞完，不进树冠下方；树冠后面的屋檐现在会沿
-屋檐挪到旁边去拍。落叶树的细枝深度相机看不到，测绘时离这种光枝树冠改为保持 4.5 米之后，
-包括只在站点之间飞行时看到的部分，Gazebo 和离线时都离每根枝条 3 米以外。`tree_front`
-大约一半的飞行能通过：其余的或者树后面正面水槽有一部分没量到，或者回家路线离之后才看到
-的树冠太近，提前原地降落。站点之间飞行时相机看到的邻居现在也保持 2 米：`tree_corner` 中
-以前离邻居屋面只有 1.6 米，现在至少 2.27 米。`tree_corner` 还不能通过：隔着缝隙朝向邻居
-的那条水槽南端还没有检查，车库屋顶上方的东檐也常常量短。单次失败记录
-见路线图。如何从照片准确判断目标户的户界，
-是另一项仍在解决的问题。
-
-2026-12-04 经过一次外部评审，方向做了调整（见路线图 M4）。水槽改由云台相机从上方
-俯拍：水平相机看不到湿叶和泥沙所在的槽底。真机配一个朝前、一个朝下的双目深度相机。
-起飞前从开放地图数据取得的场地先验只能让飞机更谨慎；从起飞到降落无人干预。不再
-手写区分屋顶和树的规则。仿真里的杂物现在可以低于水槽外沿：在这种场景中，现在的
-水平照片把 9 段有杂物的水槽全部判成了干净。2026-12-05 起，无人机配了云台相机和下视深度
-相机，尽量用云台相机从上方逐段拍水槽：在 Gazebo 中，这 9 段里找到了 8 段的杂物（第 9 段
-只能从侧面拍）；只从侧面拍过的段报告为“部分检查”，不再报“干净”。十个场景中五个通过；
-背阴处有时会把槽里的阴影当成泥沙。
-
-2026-12-06 起，夹在近邻之间、周围没地方绕圈的房子改为在屋檐内侧的屋顶上方测绘；规划的
-每一段航线都在业主的地块上方；业主起飞前回答的“是否独立屋”优先于照片的判断。十一个场景
-中七个通过。未解决：`tree_corner` 隔着缝隙朝向邻居那条水槽的南半段、`tree_front` 正面
-水槽靠车库的一端，以及被当成泥沙的阴影。
-
-2026-12-06 起可以给无人机一份场地先验：起飞前公开数据显示的场地情况，即网格上建筑和树木
-的高度，附带数据采集日期和可能的位置误差。先验只增加谨慎：报告场地有积雪就不起飞；飞行中
-用实测到的建筑把先验对齐，避开先验显示的邻居和树木；先验和实测一致认为是建筑的地方，不再
-误当成树冠。在先验偏差 2 米且数据过时的情况下，Gazebo 中 `close_neighbours_prior`（12 段
-全对，全部从上方拍）和 `tree_front_prior`（26 段全对）通过。未解决：用真实激光雷达数据生成先验（下一步）。
-大房子的拍照规划决策原来最长要 30 秒，已到任务等待的上限；2026-12-07 起在 Gazebo 中为 7 到 11 秒。
-
-2026-12-07 起，仿真变慢时飞行不再中止：PX4 的状态按 PX4 自己的时间判断，前视彩色相机只按
-拍照所需每秒渲染 5 帧。房子改为在起飞点上方拍，从左到右转着拍三张，让比一张照片宽的房子和
-它两端以外的情况都进入画面；提示词告诉模型，从一个位置看，房子之间的缝隙可能藏在墙角后面。
-当天 Gazebo 中 12 次飞行有一次中止，原因是整台机器卡住；模型在 10 次中判对了房子类型，另外
-两次（`close_neighbours`）以业主的回答为准。飞行检查现在按实际距离判断余量，不再按整格取整：
-取整曾把离树的余量外 0.7 米的回家路线也拒绝了，`tree_front_prior` 在先验重新对齐后因此原地
-降落；现在能飞完全程。屋檐测量的尽头之外屋面还在延续的地方，水槽现在也延续到那里，和其余部分
-一样拍照，拍不到的逐段放弃并在报告中说明：树后车库水槽的 2.4 到 2.6 米（以前报告里漏掉了），
-以及主屋正面水槽量短、没到转角的那一段。
-
-[双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
-更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和
-[避障设计](docs/OBSTACLE_AVOIDANCE.md)。
 
 **当前处于仿真阶段。** 已有结果适用于指南所述的场景和传感器假设，不能作为真机
 在住宅周边自主飞行的依据。
