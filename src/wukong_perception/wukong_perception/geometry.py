@@ -351,17 +351,48 @@ def _extent(x: np.ndarray, lo: float = 0.5, hi: float = 99.5) -> Tuple[float, fl
     return float(np.percentile(x, lo)), float(np.percentile(x, hi))
 
 
-def _best_angle(xy: np.ndarray) -> float:
-    """Angle (rad, 0..pi/2) of the minimum-area bounding rectangle, robust to outliers."""
-    def area(a):
+def _best_angle(xy: np.ndarray, walls: Optional[np.ndarray] = None,
+                nearly: float = 0.05, apart_deg: float = 20.0) -> float:
+    """
+    Angle (rad, 0..pi/2) of the minimum-area bounding rectangle, robust to outliers.
+
+    A building seen only round its nearest corner is nearly a right triangle, two walls
+    and the edge of the view. Its smallest rectangle lies along the walls or along the
+    view's edge, at the same area, and noise chose between them: twice in Gazebo the
+    owner's house was fitted 40 deg off its walls, the takeoff point inside it, and the
+    overview photo faced away from the house (2026-12-10). So when the smallest area at
+    least apart_deg from the smallest is at most `nearly` larger, walls, if given (points
+    of the outline known to be walls), choose between the two: the one whose sides lie
+    nearer them. They only choose: seen from the takeoff point the walls lay 5 to 6 deg
+    off their true line, and left to set the angle they turned the rectangle that much
+    off later in the flight too, where the area alone kept it within 2 deg.
+    """
+    def sides(a, pts):
         c, s = math.cos(a), math.sin(a)
-        u = xy[:, 0] * c + xy[:, 1] * s
-        v = -xy[:, 0] * s + xy[:, 1] * c
+        return pts[:, 0] * c + pts[:, 1] * s, -pts[:, 0] * s + pts[:, 1] * c
+
+    def area(a):
+        u, v = sides(a, xy)
         u0, u1 = _extent(u)
         v0, v1 = _extent(v)
         return (u1 - u0) * (v1 - v0)
+
+    def off(a):
+        """Median distance from the walls to the rectangle's nearest side."""
+        u, v = sides(a, xy)
+        (u0, u1), (v0, v1) = _extent(u), _extent(v)
+        wu, wv = sides(a, walls)
+        return float(np.median(np.minimum.reduce(
+            [np.abs(wu - u0), np.abs(wu - u1), np.abs(wv - v0), np.abs(wv - v1)])))
     coarse = np.radians(np.arange(0.0, 90.0, 1.0))
-    a0 = min(coarse, key=area)
+    areas = np.array([area(a) for a in coarse])
+    a0 = coarse[int(np.argmin(areas))]
+    if walls is not None and len(walls):
+        d = np.abs(coarse - a0) % (math.pi / 2)
+        far = np.minimum(d, math.pi / 2 - d) >= math.radians(apart_deg)
+        a1 = coarse[far][int(np.argmin(areas[far]))]
+        if areas[far].min() <= areas.min() * (1.0 + nearly) and off(a1) < off(a0):
+            a0 = a1
     fine = a0 + np.radians(np.arange(-1.0, 1.01, 0.1))
     return float(min(fine, key=area)) % (math.pi / 2)
 
