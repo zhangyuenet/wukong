@@ -1029,6 +1029,44 @@ decisions are the owner's):
   outline at its back. Next: the owner's scene, the neighbour's back at the back corner
   (which of the scene and the prior is right there, then the stations and the way out of
   a margin), then discovery's rectangle round the front.
+- **The scene was wrong at the back corner, not the prior** (2026-12-10, step 6): the
+  owner's scene, drawn by hand from the site's lidar, against that lidar. It had three
+  errors there, and the prior was right each time. The neighbour's back, one 8 m box,
+  stood 2 to 3 m past the lidar's building points at both its back corners (the lidar
+  shows it narrowing to 7.5 m, then to 4.5 m at its far end). The back-yard tree's crown
+  stood 3.5 m nearer the house than anything over 2 m the lidar sees behind it: that was
+  the bare crown whose 4.5 m margin took in the trail home in
+  `log/eval_m2/20261210-132743`. The pavilion was drawn 0.5 to 0.75 m too large each way.
+  All three are corrected in the private scene. Such errors are now found before a
+  flight: `sim/scene_check.py` places the site's prior where its buildings agree best
+  with the scene's, within the prior's position error, and measures each building block
+  and tree of the scene by its area more than 1 m from anything the lidar sees standing
+  1 m or higher; over 2 m^2, the object is not the site's and the check fails. Before the
+  corrections the neighbour's back had 7.2 m^2 of it, the crown 4.8 m^2, the pavilion
+  3.2 m^2; nothing drawn to the lidar had more than 1.2 m^2 (a roof drawn to its edge
+  stands half a metre past the lidar's building points, a tree grown since a little
+  more). It also lists what the lidar sees standing that no part of the scene comes near,
+  nearest the target first, for the modeller to judge: on the owner's site mostly bushes,
+  cars and the edges of crowns, and one thing 12 m^2 and 6 m high by the neighbour's
+  garage, not drawn yet. Its tests use close_neighbours with a prior moved, with pieces
+  left out, and with a fence and a shed added. In Gazebo, flown with only the neighbour's
+  back corrected, the drone came home from the back corner with no photo, its way within
+  the crown's margin. With the crown moved, three of four flights went through with no
+  hold and no way refused at the back corner: 14 of 17 and 13 of 17 reported segments
+  right before the pavilion was corrected, and 10 of 12 after
+  (`log/eval_m2/20261210-185712`), both long gutters right in every segment. The two
+  wrong are the pavilion's gable end taken for an eave (its rake at 8 deg), reported as
+  not inspected. The pavilion's own short gutters, now drawn to its outline, have no
+  viewpoint 2 m from the buildings, like the valley's, the cross gable's and the canopy's;
+  none is reported. High ring station 1 was skipped, its goal between the roof's edge and
+  the neighbour's gable end 2.7 m off, seen in pieces and taken for a bare crown
+  (decision 18); no margin, a building's or a crown's, leaves room there, and the long
+  gutter on that side was right in all 6 segments. The way out of a margin was not met
+  again; when no level step clears every margin the drone still holds and lands where it
+  is (L5). The fourth flight (`log/eval_m2/20261210-190608`) is discovery's rectangle
+  round the front, as in `log/eval_m2/20261210-132326`: the overview faced away from the
+  house, which was not judged, and it landed with no photo. Next: discovery's rectangle
+  round the front.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

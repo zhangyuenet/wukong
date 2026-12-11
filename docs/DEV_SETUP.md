@@ -259,6 +259,18 @@ ros2 run wukong_mission sensor_check --scenario basic_below_lip --poses /tmp/pos
 SIM_MODEL=gz_x500_wukong ./scripts/eval_m2.sh basic                              # any scene
 ```
 
+Before a scene drawn after a real site is flown, check it against the site's prior (its
+lidar from above): every building block and tree of the scene must stand where the lidar
+sees something standing, and what the lidar sees standing that the scene leaves out is
+listed, nearest the target first, for the modeller to judge (cars and bushes need not be
+drawn). It exits 1 when something of the scene is not the site's, and 2 when it cannot
+check (a scene with no building to place the prior by):
+
+```bash
+python3 sim/scene_check.py sim/generated/NAME                     # the prior beside its map
+python3 sim/scene_check.py sim/generated/NAME --prior DIR/prior.npz
+```
+
 How a task runs:
 
 1. Claude only works out which house to inspect and the gutters on which sides; it does not
