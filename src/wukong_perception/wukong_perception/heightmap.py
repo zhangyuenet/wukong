@@ -15,7 +15,7 @@ porch) come out the same way, so multi-storey houses need no special case.
 """
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -566,16 +566,17 @@ def _gradient(top: np.ndarray, i: int, j: int, r: int) -> Optional[Tuple[float, 
     return -gi / m, -gj / m
 
 
-def _beyond(hm: HeightMap, i: int, j: int, di: int, dj: int,
+def _beyond(hm: HeightMap, i: int, j: int, di: float, dj: float,
             clear_below: Optional[Callable[[float, float, float], float]], drop: float,
             reach: float = 1.2) -> Optional[str]:
     """
     Return what lies outwards of the roof cell (i, j) along (di, dj), within `reach`.
 
-    'lower': a drop of more than `drop`, seen or seen free from the roof's height
-    down (clear_below, as edge_cells says); 'out': past the height map; 'on': the
-    roof goes on, or only something less than `drop` lower is seen; None: nothing
-    there seen at all. 屋面格子 (i, j) 沿 (di, dj) 往外 reach 以内是什么：'lower'
+    (di, dj) is a step in cells: to a neighbour, or a unit direction (north, east)
+    taken a cell's width at a time. 'lower': a drop of more than `drop`, seen or
+    seen free from the roof's height down (clear_below, as edge_cells says); 'out':
+    past the height map; 'on': the roof goes on, or only something less than `drop`
+    lower is seen; None: nothing there seen at all. 屋面格子 (i, j) 沿 (di, dj) 往外 reach 以内是什么：'lower'
     下降超过 drop（看到的，或从屋面高度往下确认为空）；'out' 出了高度图；'on' 屋面继续，
     或只看到低不到 drop 的东西；None 什么都没看到。
     """
@@ -585,7 +586,7 @@ def _beyond(hm: HeightMap, i: int, j: int, di: int, dj: int,
     ground = hm.ground_level
     seen = False
     for s in range(1, max(3, int(round(reach / hm.res))) + 1):
-        a, b = i + di * s, j + dj * s
+        a, b = int(math.floor(i + 0.5 + di * s)), int(math.floor(j + 0.5 + dj * s))
         if not (0 <= a < rows and 0 <= b < cols):
             return 'out'
         t = top[a, b]
@@ -916,12 +917,9 @@ def _square_up(lines: List[Eave], long: float = 5.0, turn_deg: float = 25.0) -> 
     合并后，整条 10 米的屋檐转了 7 度，两端偏 0.6 米；加上拍照时的射线后，其中 4.4 米
     （屋檐外伸部分下方看到的是车库屋面）偏了 15 度，没有合并，成了屋檐里面的又一条屋檐。
     """
-    longs = [e for e in lines if e.length >= long]
-    total = sum(e.length for e in longs)
-    z = sum(e.length * np.exp(4j * math.radians(e.side_bearing_deg)) for e in longs)
-    if not longs or abs(z) < total * math.cos(math.radians(4 * 3.0)):
+    square = _square(lines, long)
+    if square is None:
         return lines
-    square = math.degrees(np.angle(z)) / 4
     out = []
     for e in lines:
         turn = (square - e.side_bearing_deg + 45) % 90 - 45
@@ -939,6 +937,20 @@ def _square_up(lines: List[Eave], long: float = 5.0, turn_deg: float = 25.0) -> 
                         (round(float(end[0]), 3), round(float(end[1]), 3)), e.height,
                         round(bearing, 1)))
     return out
+
+
+def _square(lines: Sequence[Eave], long: float = 5.0) -> Optional[float]:
+    """
+    Return the house's square as its eaves at least `long` give it, a bearing in degrees.
+
+    None if there are none, or they are not square to each other within a few degrees.
+    """
+    longs = [e for e in lines if e.length >= long]
+    total = sum(e.length for e in longs)
+    z = sum(e.length * np.exp(4j * math.radians(e.side_bearing_deg)) for e in longs)
+    if not longs or abs(z) < total * math.cos(math.radians(4 * 3.0)):
+        return None
+    return math.degrees(np.angle(z)) / 4
 
 
 def _roof_rises(hm: HeightMap, e: Eave, inward: float = 1.0, min_rise: float = 0.15) -> bool:
@@ -1107,8 +1119,9 @@ def eave_pieces(hm: HeightMap, cells: List[EdgeCell], eaves: Sequence[Eave],
 
 
 def short_eaves(hm: HeightMap, cells: List[EdgeCell], pieces: Sequence[EdgePiece],
-                eaves: Sequence[Eave], building: np.ndarray, min_length: float = 0.5
-                ) -> List[Eave]:
+                eaves: Sequence[Eave], building: np.ndarray, min_length: float = 0.5,
+                clear_below: Optional[Callable[[float, float, float], float]] = None,
+                drop: float = 1.0, turn_deg: float = 25.0) -> List[Eave]:
     """
     Return the straight eaves in `pieces` of the roof's lower edge, named apart from `eaves`.
 
@@ -1121,14 +1134,41 @@ def short_eaves(hm: HeightMap, cells: List[EdgeCell], pieces: Sequence[EdgePiece
     The three sides of a corner come out as lines where their cells face one way;
     what is left of a piece stays a piece. Each is named "short <name>", with a
     number where that is taken.
+
+    A cell faces the one side of the house's square its roof drops on (_drop_side,
+    clear_below and drop as edge_cells takes them), where there is one: the way
+    its roof slopes, which edge_cells gives it, is fitted over 1.4 m, and in a
+    corner 2 m wide that takes in the roofs on either side. In three Gazebo flights
+    of the owner's scene (2026-12-12) the cross gable's eave between the wings, 2 m
+    long and 0.2 m below theirs, came apart so: its cells within 0.6 m of either
+    wing faced the wing's way and went to its eave, and the 0.7 m to 0.8 m left
+    between, turning through 100 degrees, made no line; it was reported not
+    inspected, and the leaves in its gutter missed, each time. Faced by their drop,
+    they made an eave 1.9 m to 2.0 m long in each flight, within 0.07 m of its
+    gutter's line and 0.06 m to 0.13 m above it. Which cells are eaves is
+    edge_cells' (frozen: docs/PLAN.md M4, 2026-12-04); this only sorts them.
+
+    A line still more than `turn_deg` off the house's square once squared up does
+    not run across the way its cells face, and is left a piece. In a fourth flight
+    the roof by the corner of the gap was not seen from above, and rays under its
+    overhang had the air there seen free: the roof's edge stepped back from the eave
+    along the grid's cells, 45 degrees to the house, each step facing the gap. With
+    the eave's own cells, faced the same way, they made a line 41 degrees off,
+    photographed where no gutter hangs (`log/eval_m2/20261212-155229`).
     """
     own = {p for piece in pieces for p in piece.points}
     mine = [c for c in cells if c.kind == 'eave'
             and tuple(round(float(v), 3) for v in hm.center(c.cell)) in own]
     if not mine:
         return []
+    square = _square(eaves)
+    if square is not None:
+        mine = [_drop_side(hm, c, square, clear_below, drop) for c in mine]
     lines = eave_lines(hm, mine, min_length=min_length, building=building, rise_below=0.0)
-    lines = _square_up(list(eaves) + lines)[len(eaves):]
+    lines = _square_up(list(eaves) + lines, turn_deg=turn_deg)[len(eaves):]
+    if square is not None:
+        lines = [e for e in lines
+                 if abs((square - e.side_bearing_deg + 45) % 90 - 45) <= turn_deg]
     taken = {e.name for e in eaves}
     out = []
     for e in lines:
@@ -1139,6 +1179,42 @@ def short_eaves(hm: HeightMap, cells: List[EdgeCell], pieces: Sequence[EdgePiece
         taken.add(name)
         out.append(Eave(name, e.start, e.end, e.height, e.side_bearing_deg))
     return out
+
+
+def _drop_side(hm: HeightMap, c: EdgeCell, square: float,
+               clear_below: Optional[Callable[[float, float, float], float]],
+               drop: float, behind: Sequence[float] = (0.6, 0.8, 1.0),
+               min_rise: float = 0.15) -> EdgeCell:
+    """
+    Return c facing the side of the house's square its roof drops on; else c as it is.
+
+    square is a bearing in degrees (_square); the four sides are it and its turns by
+    90 degrees, and on each the roof drops as _beyond says. Only where it drops on
+    one side and rises behind, `behind` metres the other way, by `min_rise` or more
+    (the median of those seen, two at least), as a roof does above its eave: water
+    runs to that side. At the end of a porch's roof, level along it, the cells drop
+    on one side too; faced that way, four of them made a gutter 0.7 m long across
+    the end of the owner's porch canopy, where none hangs (offline, 2026-12-12).
+    """
+    sides = []
+    for k in range(4):
+        b = math.radians(square + 90.0 * k)
+        d = (math.cos(b), math.sin(b))
+        if _beyond(hm, c.cell[0], c.cell[1], d[0], d[1], clear_below, drop) in ('lower', 'out'):
+            sides.append(d)
+    if len(sides) != 1:
+        return c
+    d = np.array(sides[0])
+    p = np.array(hm.center(c.cell))
+    rows, cols = hm.top.shape
+    tops = []
+    for t in behind:
+        i, j = hm.cell(*(p - d * t))
+        if 0 <= i < rows and 0 <= j < cols and np.isfinite(hm.top[i, j]):
+            tops.append(float(hm.top[i, j]))
+    if len(tops) < 2 or float(np.median(tops)) - c.height < min_rise:
+        return c
+    return replace(c, direction=(round(float(d[0]), 6), round(float(d[1]), 6)))
 
 
 def _from_segment(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> float:

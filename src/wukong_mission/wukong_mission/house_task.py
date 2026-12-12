@@ -3162,7 +3162,7 @@ class HouseTask(GutterTask):
             measured = list(self.eaves) + chosen
             short = short_eaves(hm, edges, eave_pieces(hm, edges, measured, target.cells,
                                                        clear_below=voxels.open_down_from),
-                                measured, target.cells)
+                                measured, target.cells, clear_below=voxels.open_down_from)
             rest = eave_pieces(hm, edges, measured + short, target.cells,
                                clear_below=voxels.open_down_from)
             if short:

@@ -10,11 +10,11 @@ import pytest
 
 from test_geometry import synthetic_house  # noqa: I100 - sibling test module
 from wukong_perception.geometry import _best_angle, Eave
-from wukong_perception.heightmap import (_extend, _join_hidden, _merge_collinear, _square_up,
-                                         Building, building_rectangle, buildings, eave_lines,
-                                         eave_pieces, edge_cells, ground_height, HeightMap,
-                                         roof_cells, runs_on, short_eaves, unseen_edges,
-                                         unseen_stretches)
+from wukong_perception.heightmap import (_drop_side, _extend, _join_hidden, _merge_collinear,
+                                         _square_up, Building, building_rectangle, buildings,
+                                         eave_lines, eave_pieces, edge_cells, EdgeCell,
+                                         EdgePiece, ground_height, HeightMap, roof_cells,
+                                         runs_on, short_eaves, unseen_edges, unseen_stretches)
 
 
 def _eaves(points, takeoff=(0.0, 0.0)):
@@ -858,6 +858,77 @@ def test_a_corner_too_short_for_an_eave_is_a_piece_of_eave():
     taken = [Eave('short north gutter', (0.0, 0.0), (0.0, 5.0), 6.0, 0.0)]
     renamed = short_eaves(hm, cells, pieces, eaves + taken, b.cells)
     assert 'short north gutter 2' in {e.name for e in renamed}
+
+
+def _wings_round_a_lower_eave(res=0.2):
+    """Return a cross roof, eaves 6.0 m up, and two wings past its north eave, theirs 6.25 m."""
+    n = np.arange(0, 20, res) + res / 2
+    nn, ee = np.meshgrid(n, n, indexing='ij')
+    cross = (nn > 2) & (nn < 12.2) & (ee > 2) & (ee < 14)
+    wing_w = (nn > 7) & (nn < 14) & (ee > 2) & (ee < 7.2)
+    wing_e = (nn > 7) & (nn < 14) & (ee > 8.8) & (ee < 14)
+    top = np.where(cross, np.minimum(6.0 + 0.4 * np.minimum(nn - 2, 12.2 - nn), 8.0), 0.0)
+    for wing, a, b in ((wing_w, 2.0, 7.2), (wing_e, 8.8, 14.0)):
+        top = np.where(wing, np.maximum(top, np.minimum(
+            6.25 + 0.5 * np.minimum(ee - a, b - ee), 8.0)), top)
+    return HeightMap((0.0, 0.0), res, top)
+
+
+def test_a_lower_eave_between_two_wings_is_one_short_eave():
+    # The owner's scene in Gazebo (2026-12-12): the cross gable's eave between the
+    # wings, 2 m, 0.2 m below theirs. The roof's slope by its ends took in the wings'
+    # roofs, and 0.7 m was left of it, reported not inspected. Its cells face where
+    # their roof drops, and it is one eave from wing to wing.
+    hm = _wings_round_a_lower_eave()
+    b = buildings(hm, (0.0, 0.0))[0]
+    cells = edge_cells(hm, b.cells)
+    eaves = eave_lines(hm, cells, building=b.cells)
+    pieces = eave_pieces(hm, cells, eaves, b.cells)
+    short = short_eaves(hm, cells, pieces, eaves, b.cells)
+    back = [e for e in short if e.side_bearing_deg == 0.0]
+    assert len(back) == 1
+    e = back[0]
+    assert e.height == pytest.approx(6.04, abs=0.05)
+    assert (e.start[0], e.end[0]) == pytest.approx((12.1, 12.1), abs=0.15)
+    assert sorted((e.start[1], e.end[1])) == pytest.approx([7.2, 8.8], abs=0.15)
+    assert sorted(e.side_bearing_deg for e in short) == [0.0, 90.0, 270.0]
+    assert eave_pieces(hm, cells, eaves + short, b.cells) == []
+
+
+def test_cells_stepping_across_the_house_make_no_short_eave():
+    # The owner's scene in Gazebo (2026-12-12, 155229): the roof by the gap's corner
+    # was not seen from above, and its edge stepped back along the grid's cells, 45
+    # degrees to the house, each step facing the gap. Faced alike, they made a line
+    # 41 degrees off, photographed where no gutter hangs. Not square to the house,
+    # such a line is left a piece.
+    hm = _wings_round_a_lower_eave()
+    b = buildings(hm, (0.0, 0.0))[0]
+    eaves = eave_lines(hm, edge_cells(hm, b.cells), building=b.cells)
+    steps = [EdgeCell(hm.cell(8.1 + 0.2 * k, 5.1 + 0.2 * k), 6.0, (1.0, 0.0), 'eave', (1.0, 0.0))
+             for k in range(10)]
+    pts = [tuple(round(float(v), 3) for v in hm.center(c.cell)) for c in steps]
+    piece = EdgePiece(pts, 6.0 + hm.ground_level, pts[0], pts[-1])
+    assert short_eaves(hm, steps, [piece], eaves, b.cells) == []
+    assert len(short_eaves(hm, steps, [piece], eaves, b.cells, turn_deg=50.0)) == 1
+
+
+def test_the_end_of_a_roof_level_along_it_keeps_its_cells_facing():
+    # Offline (2026-12-12): faced where they drop, four cells across the end of the
+    # owner's porch canopy, its roof level along it, made a gutter where none hangs.
+    # Water runs to the side a roof drops on only where it rises behind.
+    n = np.arange(0, 10, 0.2) + 0.1
+    nn, ee = np.meshgrid(n, n, indexing='ij')
+    porch = (nn > 2) & (nn < 3.4) & (ee > 2) & (ee < 8)
+    hm = HeightMap((0.0, 0.0), 0.2, np.where(porch, 2.8 + 0.05 * (3.4 - nn), 0.0))
+    b = buildings(hm, (0.0, 0.0), min_height=1.0)[0]
+    end = min(edge_cells(hm, b.cells), key=lambda c: math.dist(hm.center(c.cell), (2.7, 2.1)))
+    assert _drop_side(hm, end, 0.0, None, 1.0) is end
+    # Between the wings the roof rises behind the eave, and its cell faces its drop.
+    hm = _wings_round_a_lower_eave()
+    b = buildings(hm, (0.0, 0.0))[0]
+    near = min(edge_cells(hm, b.cells), key=lambda c: math.dist(hm.center(c.cell), (12.1, 7.7)))
+    assert near.direction[1] > 0.5                       # the wing's way, by its roof
+    assert _drop_side(hm, near, 0.0, None, 1.0).direction == pytest.approx((1.0, 0.0), abs=1e-6)
 
 
 def test_an_edge_with_no_open_air_seen_over_it_is_no_piece_of_eave():

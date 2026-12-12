@@ -1314,6 +1314,56 @@ decisions are the owner's):
   scored wrong: telling an eave from a gable is among the frozen rules.
   Next: the cross gable's north-east gutter, 6 m up, seen only in pieces under 1 m
   and reported not inspected in every flight, three piles of debris missed each time.
+- **A lower eave between two wings** (2026-12-12, step 6): at the front of the owner's
+  house two wings stand 2 m apart, and at the back of the gap runs the cross gable's
+  eave, 6 m up, 0.2 m below theirs. In every flight it was reported as 0.7 m or 0.8 m of
+  roof edge, too short or broken to measure: not inspected, and its gutter's three
+  piles of leaves never photographed. The eave was seen, along its 2 m, at its height.
+  It came apart when its cells were sorted into lines. An edge cell faces the way its
+  roof slopes, fitted over 1.4 m. By either wing that fit took in the wing's roof, and
+  the cells within 0.6 m of a wing went to the wing's short eave along the gap. The
+  0.7 m left between turned through 100° and made no line. Now (`heightmap.short_eaves`):
+  - A piece's cell faces the one side of the house's square its roof drops on, where
+    the roof rises behind it by 0.15 m or more within a metre. Without the rise, four
+    cells across the end of the porch canopy, level along it, made a 0.7 m gutter where
+    none hangs.
+  - A short eave still more than 25° off the square once squared up is left a piece.
+    In the first flight the roof by the gap's corner was not seen from above, and rays
+    under its overhang had the air there seen free. Its edge stepped back along the
+    grid, at 45° to the house; with the eave's cells it made a line 41° off, photographed
+    where no gutter hangs.
+
+  Which cells are eaves is unchanged (frozen). Replayed, the three flights of the entry
+  above all give the gap's eave, 1.9 to 2.0 m long, within 0.07 m of the gutter's line
+  and 0.06 to 0.13 m above it, with nothing of it left over. The same gap at the back of
+  the house, 1.5 m deep, gives the cross gable's south-west eave too. Offline
+  (`sim/mission_check.py`), all 15 scenes plan as on main. Flown four times
+  (`log/eval_m2/20261212-155229`, `-164431`, `-165651`, `-170222`), no margin broken in
+  any:
+  - `-155229`, before the 25° rule: through, 16 of 24 reported segments right, 17
+    problems. The back gap's eave was photographed and judged right. The front gap's
+    came out 41° off and was scored wrong twice; replayed with the rule, it is left a
+    piece, as on main.
+  - `-164431`: through, 15 of 18 right, 15 problems. The back gap's eave was right. In
+    front of the front gap's eave nothing was seen, below or free: two of its cells were
+    an edge, and no eave.
+  - `-165651`: held at the back of the house after 12 decisions, then landed on the
+    roof. A bare crown seen at the back, with its 4.5 m, closed every way on and home.
+    It replays the same on main's code; the eaves were never measured.
+  - `-170222`: through, 16 of 20 right, 12 problems, the fewest yet. All three gutters
+    of the front gap were measured. The cross gable's, 1.24 m and 0.08 m from its line,
+    was photographed for the first time and judged in need of cleaning: one of its three
+    piles found, the other two in its last 0.7 m, by the east wing's overhang. Replayed
+    on main's code, that eave is not measured. The west wing's gutter along the gap was
+    photographed for the first time too; main's code measures it from this flight's
+    scans as well.
+
+  Next, for safety: the drone held and landed on the house's roof when a bare crown's
+  margin closed every way (`-165651`). Then seeing into the front gap from above. Of the
+  six flights that measured eaves, in one nothing in front of the gap's eave was seen,
+  and in another the roof by its corner was not; the west wing's gutter along the gap,
+  2.5 m, was measured in one. The edge ring's station over the gap is pushed off by the
+  site prior's crown margin there: 3 m and the placement's 1.3 m to 1.8 m.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
