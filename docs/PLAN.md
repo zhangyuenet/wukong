@@ -1160,11 +1160,13 @@ decisions are the owner's):
   where it photographed 10, with six short eaves, all along gutters, and reports 2
   pieces, over the canopy and on the cross block's south-west gutter. Offline the public
   scenes have no piece but in a row's units, where pieces are not looked for, and decide
-  as on main. In Gazebo the owner's scene was flown three times. Twice
+  as on main. In Gazebo the owner's scene was flown three times, without its site prior
+  (the scene was generated again without it: see the next entry). Twice
   (`-151007`, `-154116`) the survey ended at high ring station 1 and it landed with no
-  photo: something at the house's south-west end, where no tree stands, was taken for a
-  bare crown (decision 18) and its margin left no way on; main's code replays both
-  flights the same. `-151521` went through, 17 of 27 reported segments right, 22
+  photo: the back yard's bare trees, seen whole only from high ring station 0, put it
+  within their margin, and a piece of the neighbour's roof taken for a bare crown
+  (decision 18) closed the way back out; main's code replays both flights the same.
+  `-151521` went through, 17 of 27 reported segments right, 22
   problems: three gutters in the corners between the wings were measured as short eaves
   and scored right (a fourth, 2.5 m, was not photographed), the pavilion's south-east
   gutter was right, and its north-west gutter was set aside with no safe viewpoint, and
@@ -1180,6 +1182,47 @@ decisions are the owner's):
   where no gutter is (5 wrong rows, as in `-233744`), and PX4's landing drifted 1.3 m
   north and passed 2.2 m from the tree by the driveway (margin 3 m). Next: high ring
   station 1, where the survey ended in 2 of these 3 flights.
+- **Still before landing** (2026-12-11, step 6): the three flights of the entry above
+  flew without the owner's site prior. The private scene is made by its own script,
+  which puts the prior from the town's lidar beside the map; generated again with
+  `sim/scenario.py` alone after the generator changed, the scene lost it, as
+  `scripts/sim.sh` warns, and no flight said so. `sim/scenario.py` now says when it
+  removes a prior. What ended those two surveys: the back yard's trees, a bare crown
+  filled out to its outline 16.9 m up, were seen whole only once the drone stood at high
+  ring station 0, 2.2 m inside their 4.5 m margin, and a piece of the neighbour's roof,
+  7.1 m up and seen in part, was taken for a bare crown too. The drone stepped out to a
+  point 4.88 m from the trees, but the way back along its trail passed 4.30 m from that
+  roof piece and every plan was refused. With the prior, the trees and the neighbour's
+  house are known before they are seen: in three flights the high ring stood one station
+  at most, 7.7 m from the trees' outline, and the survey went on above the roof. Flown
+  with the prior on main's code, the scene went through three times of three
+  (`log/eval_m2/20261211-221132`, `-223011`, `-224437`: 13 of 20, 11 of 18 and 16 of 21
+  reported segments right). In the first, the drone landed 1.9 m from the tree beside
+  the driveway (margin 3 m): the last leg came level into the open column at 3 m/s,
+  ReturnHome counted it there within 0.5 m and handed it straight to PX4's land mode,
+  which kept its momentum and set it down 2.1 m on, in the direction it had come from.
+  So did `-151521` (1.4 m on, 2.2 m from the tree); flights whose last leg came down the
+  column landed within 0.2 m. `Mission` already braked before landing on a land request
+  (`_brake`) but not at the end of a plan: now ReturnHome and Land hand over to PX4 only
+  once the vehicle is over the point and slower than `brake_speed` (0.3 m/s), or still
+  moving there `brake_timeout` (5 s) after first reaching it (`Mission._to_land`).
+  Flown three times with it: `-225802` came in level at 4.1 m/s, stopped, and touched
+  down 0.45 m from the takeoff point (true pose); `-230842` and `-231655` 0.13 m. The
+  first two went through (15 of 19 and 12 of 18 right). In `-231655`, with the prior,
+  the survey ended at high ring station 1 as without it: the neighbour's roof, seen in
+  part, was taken for a bare crown (8.2 m up, 255 cells, 244 of them on the scene's
+  neighbour), station 0 stood 3.6 m from it and the trail home within its 4.5 m. The
+  prior has that roof, but its building cells stop 0.5 to 0.9 m short of the scene's
+  roof edge on that side, as a lidar's do (`sim/scene_check.py`), and the drone had
+  placed it 0.5 m further east than the scene's own surfaces place it, within its claim
+  of 1.25 m. The measured cells agree with it only within half a metre
+  (`prior.as_built`): the roof's edge facing the house did not, and the piece, 23%
+  agreeing, stayed a crown. The scene was not drawn off the lidar there: placed by the
+  scene's house alone and by its neighbours alone, the prior moves within half a metre
+  of the same.
+  Next: how a piece measured where the prior's building may lie, within the placement's
+  claim, is told from a crown, without taking a crown by a wall for the building (Codex,
+  PR 20).
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
