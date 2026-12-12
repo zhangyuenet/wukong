@@ -7,7 +7,9 @@ Tests for the scene generators' debris (sim/scenario.py, sim/buildings.py).
 """
 
 import json
+import math
 import os
+import random
 import re
 import sys
 
@@ -80,3 +82,25 @@ def test_below_the_lip_moves_only_the_debris(tmp_path, name):
         world = re.sub(r'/[^"<]*/meshes/', '/meshes/', world.replace(f'"wukong_{scene}"', ''))
         return [ln for ln in world.splitlines() if 'debris' not in ln]
     assert rest(world_above, name) == rest(world_below, f'{name}_below_lip')
+
+
+def test_an_eave_with_a_taller_part_across_its_middle_has_a_gutter_at_each_end(tmp_path):
+    # The owner's scene (2026-12-11): a cross gable across two wings left each wing's
+    # inner eave out past it at both ends; only the longer end had a gutter.
+    cfg = {'name': 'h', 'center': [20.0, 0.0], 'bearing': 90.0, 'blocks': [
+        {'name': 'wing', 'size': [12.0, 5.0], 'wall_height': 3.0, 'roof': 'gable',
+         'details': False, 'gutters': {'left': 'leaves'}},
+        {'name': 'cross', 'offset': [2.0, 0.0], 'size': [3.0, 9.0], 'wall_height': 4.0,
+         'roof': 'gable', 'details': False}]}
+    _, gutters, _ = buildings.build_house(cfg, 0, random.Random(1), str(tmp_path), True)
+    names = [g['name'] for g in gutters]
+    assert len(names) == len(set(names))
+    wing = {g['name']: g for g in gutters if g['name'].startswith('wing')}
+    assert sorted(wing) == ['wing north gutter', 'wing north gutter 2',
+                            'wing south gutter', 'wing south gutter 2']
+    length = {k: math.dist(g['from'], g['to']) for k, g in wing.items()}
+    assert length['wing north gutter'] == pytest.approx(7.0, abs=0.1)     # with the overhang
+    assert length['wing north gutter 2'] == pytest.approx(3.0, abs=0.1)
+    # The other end takes the side's state, one segment for every 3 m or so.
+    assert [s['state'] for s in wing['wing north gutter 2']['segments']] == ['leaves']
+    assert [s['state'] for s in wing['wing south gutter 2']['segments']] == ['clean']

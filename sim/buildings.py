@@ -28,6 +28,9 @@ STATES = ('clean', 'leaves', 'blocked')
 DEBRIS = ('above_lip', 'below_lip')
 LIP = 0.13           # m, top of the outer lip above the gutter's bottom plate (add_gutter)
 FLAT_WIDTH = 0.13    # m, across debris lying on the bottom: clear of the lip's inner face
+# m: the shortest end of an eave past a taller part that gets a gutter of its own (the
+# longest end always gets one).
+MIN_GUTTER = 0.5
 COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
 RGB = Tuple[float, float, float]
 Point = Tuple[float, float]
@@ -408,33 +411,52 @@ def build_house(cfg: dict, idx: int, rng: random.Random, mesh_dir: str,
         b.build(w, wall, details=bc.get('details', bi == 0))
         footprints.append(_footprint(b))
         others = [o for k, (_, _, o) in enumerate(blocks) if k != bi]
-        for side, s, e, out in b.eaves():
+        for side, s0, e0, out in b.eaves():
             # A gutter stops where it meets the wall of another, taller part of
-            # the house (not where it passes above a lower roof or a porch).
+            # the house (not where it passes above a lower roof or a porch). Where
+            # that part stands across the eave's middle, the eave comes out past
+            # it at both ends, and each end gets a gutter: its roof drains there
+            # too. (Until 2026-12-11 only the longer end did; the owner's scene has
+            # two such eaves, 2.0 m past a cross gable's end, and no gutter there.)
             # 水槽碰到同一栋房屋中更高部分的墙就截止；从较低的屋顶或门廊上方经过不截断。
             walls = [o for o in others if not o.posts and o.H >= b.eave_h - 0.2]
-            s, e = _clip_to_outside(bf, s, e, walls)
-            if s is None:
-                continue
-            length = math.dist(s, e)
-            states = _states(bc.get('gutters'), side, max(1, round(length / 3.0)))
-            label = f'{bname} {compass(out)} gutter'
-            g = add_gutter(w, rng, bf, s, e, b.eave_h, out, states, label, name,
-                           cfg.get('debris', 'above_lip'))
-            # The stretch visible from above: not under a higher roof of the
-            # house (its overhang and gutter). 从上方可见的部分：不在更高屋顶（含屋檐和水槽）之下。
-            higher = [o for o in others if o.eave_h > b.eave_h + 0.5]
-            vs, ve = s, e
-            if higher:
-                vs, ve = _clip_to_outside(bf, s, e, higher, grow=max(o.over for o in higher)
-                                          + 0.25)
-            if vs is not None:
-                g['visible'] = [_r(bf.ne(*vs)), _r(bf.ne(*ve))]
-            gutters.append(g)
+            for k, (s, e) in enumerate(_outside_stretches(bf, s0, e0, walls)):
+                if k and math.dist(s, e) < MIN_GUTTER:
+                    continue
+                length = math.dist(s, e)
+                n = max(1, round(length / 3.0))
+                spec = (bc.get('gutters') or {}).get(side)
+                if k == 0:
+                    states, label, grng = _states(bc.get('gutters'), side, n), \
+                        f'{bname} {compass(out)} gutter', rng
+                else:
+                    # Another end: its own name, and its own random numbers, so that
+                    # the debris of every other gutter in the scene stays as it was.
+                    label = f'{bname} {compass(out)} gutter {k + 1}'
+                    states = [spec] * n if isinstance(spec, str) else ['clean'] * n
+                    grng = random.Random(f'{name}/{label}')
+                gutters.append(_house_gutter(w, grng, bf, s, e, b, out, states, label, name,
+                                             others, cfg.get('debris', 'above_lip')))
     info = {'name': name, 'kind': 'house', 'target': target,
             'height': round(max(_block_top(bc) for bc in cfg['blocks']), 2),
             'footprints': footprints}
     return w.model(name), gutters, info
+
+
+def _house_gutter(w: 'Writer', rng: random.Random, bf: 'Frame', s: Point, e: Point,
+                  b: 'Block', out: float, states: Sequence[str], label: str, name: str,
+                  others: list, debris: str) -> dict:
+    """Add one gutter of a house block along s -> e (block coordinates); return its truth."""
+    g = add_gutter(w, rng, bf, s, e, b.eave_h, out, states, label, name, debris)
+    # The stretch visible from above: not under a higher roof of the
+    # house (its overhang and gutter).
+    higher = [o for o in others if o.eave_h > b.eave_h + 0.5]
+    vs, ve = s, e
+    if higher:
+        vs, ve = _clip_to_outside(bf, s, e, higher, grow=max(o.over for o in higher) + 0.25)
+    if vs is not None:
+        g['visible'] = [_r(bf.ne(*vs)), _r(bf.ne(*ve))]
+    return g
 
 
 def build_row(cfg: dict, idx: int, rng: random.Random, mesh_dir: str,
@@ -509,23 +531,32 @@ def _inside_walls(b: Block, ne, grow: float = 0.0) -> bool:
 
 def _clip_to_outside(f: Frame, s, e, others, step: float = 0.05, grow: float = 0.0):
     """Longest stretch of the eave s -> e (block coordinates) outside the others' outlines."""
+    runs = _outside_stretches(f, s, e, others, step, grow)
+    return runs[0] if runs else (None, None)
+
+
+def _outside_stretches(f: Frame, s, e, others, step: float = 0.05, grow: float = 0.0
+                       ) -> List[Tuple[Point, Point]]:
+    """
+    Return every stretch of the eave s -> e (block coordinates) outside the others' outlines.
+
+    Longest first (of equal ones, the nearer s); none shorter than two steps.
+    """
     n = max(1, int(math.dist(s, e) / step))
     out = [not any(_inside_walls(o, f.ne(s[0] + (e[0] - s[0]) * i / n,
                                          s[1] + (e[1] - s[1]) * i / n), grow) for o in others)
            for i in range(n + 1)]
-    best, run = (0, -1), None
+    runs, run = [], None
     for i, ok in enumerate(out + [False]):
         if ok and run is None:
             run = i
         elif not ok and run is not None:
-            if i - 1 - run > best[1] - best[0]:
-                best = (run, i - 1)
+            if i - 1 - run >= 2:
+                runs.append((run, i - 1))
             run = None
-    if best[1] - best[0] < 2:
-        return None, None
-    t0, t1 = best[0] / n, best[1] / n
-    return ((s[0] + (e[0] - s[0]) * t0, s[1] + (e[1] - s[1]) * t0),
-            (s[0] + (e[0] - s[0]) * t1, s[1] + (e[1] - s[1]) * t1))
+    runs.sort(key=lambda r: (-(r[1] - r[0]), r[0]))
+    return [((s[0] + (e[0] - s[0]) * a / n, s[1] + (e[1] - s[1]) * a / n),
+             (s[0] + (e[0] - s[0]) * b / n, s[1] + (e[1] - s[1]) * b / n)) for a, b in runs]
 
 
 def _block_top(bc) -> float:

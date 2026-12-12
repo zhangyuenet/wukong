@@ -75,6 +75,11 @@ class PhotoTarget:
     gimbal_pitch: Optional[float] = None
 
 
+# The gutter name of the pieces of eave not measured, reported not inspected
+# (HouseTask._eave_pieces).
+EAVE_PIECES = 'eave pieces'
+
+
 @dataclass
 class Skipped:
     """A gutter segment that will not be photographed, and why."""
@@ -89,6 +94,11 @@ class Skipped:
     # The eave's height, as PhotoTarget's: which gutter it is where two share a
     # line seen from above (a garage's against the house's wall).
     height: Optional[float] = None
+    # For a stretch of the roof's lower edge not measured as an eave
+    # (heightmap.eave_pieces): its cells, (north, east), which need not lie on a
+    # line (a corner's three sides). start and end are its ends along the way it
+    # runs most.
+    points: Optional[List[Point]] = None
 
 
 def _extended(e: Eave, before: float, after: float) -> Eave:

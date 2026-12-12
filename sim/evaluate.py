@@ -35,7 +35,10 @@ states in advance which segments can be photographed at all (segment "expect":
 "photo" or "skip", from trees.expectation; "expect_from": "above" when only the
 gimbal camera can, which --class-a excuses). A "skip" segment need not be
 photographed, but the report must say it was not inspected; missing a "photo"
-segment is over-cautious and counts as missed (check 2). With true poses, the
+segment is over-cautious and counts as missed (check 2). A piece of the roof's
+edge the drone did not measure as an eave, reported not inspected cell by cell
+("edge"), says so for the stretch of each gutter its cells lie along
+(along_edge), and is scored as a segment set aside there. With true poses, the
 flight must also keep trees.TREE_MARGIN from every branch and never go under a
 crown (its envelope), and keep over the owner's lot (truth "lot") within
 LOT_TOLERANCE. 有树的场景事先写明哪些段能拍到：“skip”段可以不拍，但报告必须
@@ -73,6 +76,10 @@ Pose = Tuple[float, float, float, float, float, float]
 TOLERANCE = 0.3        # m around segment ends, for debris
 LINE_DISTANCE = 1.0    # m: a claimed stretch lies along a gutter within this of its line
 HEIGHT_DISTANCE = 1.2  # m: gutters on different floors can share a line seen from above
+# A piece of roof edge reported cell by cell (along_edge): how near a gutter its cells
+# must be, and how much of it each stands for (the drone's height map has 0.2 m cells).
+EDGE_DISTANCE = 0.6    # m
+EDGE_CELL = 0.2        # m
 MAX_GAP = 0.5          # m: longest stretch of a target gutter that may go unphotographed
 MAX_INTRUSION = 0.5    # m: most of any other gutter that may be photographed and judged
 POSE_MAX_AGE = 1.5     # s between a photo and the nearest recorded true pose
@@ -296,8 +303,34 @@ def on_line(x: dict, g: dict) -> bool:
     return claimed < 0.5 or abs(s1 - s0) > 0.9 * claimed
 
 
+def along_edge(x: dict, gutters: Sequence[dict]) -> List[Part]:
+    """
+    [(gutter, lo, hi)]: where a stretch of roof edge given cell by cell lies along gutters.
+
+    The drone reports a piece of the roof's lower edge not measured as an eave
+    by its cells ('edge', heightmap.eave_pieces), which need not lie on a line:
+    a corner's three sides. On each gutter (on its floor) it lies along the
+    stretch between the first and last of its cells within EDGE_DISTANCE of the
+    gutter, each standing for half a cell either side.
+    """
+    out = []
+    for g in gutters:
+        if 'height' in x and abs(x['height'] - g['height']) > HEIGHT_DISTANCE:
+            continue
+        length = _length(g)
+        on = [s for s, d in (_param(p, g['from'], g['to']) for p in x['edge'])
+              if d <= EDGE_DISTANCE and -EDGE_DISTANCE <= s <= length + EDGE_DISTANCE]
+        if on:
+            lo, hi = max(0.0, min(on) - EDGE_CELL / 2), min(length, max(on) + EDGE_CELL / 2)
+            if hi - lo > 1e-3:
+                out.append((g, lo, hi))
+    return out
+
+
 def claimed(x: dict, gutters: Sequence[dict]) -> List[Part]:
     """[(gutter, lo, hi)]: the stretch the report claims, on every gutter it lies along."""
+    if x.get('edge'):
+        return along_edge(x, gutters)
     out = []
     for g in gutters:
         if not on_line(x, g):
