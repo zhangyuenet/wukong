@@ -319,6 +319,44 @@ def test_return_home_flies_back_then_lands():
     assert (v.s.x, v.s.y) == pytest.approx((0.0, 0.0), abs=0.5)
 
 
+def _land_tick(plan, moving_ticks, config=None):
+    """
+    Fly plan; over its landing point, the vehicle reads 3 m/s for moving_ticks ticks.
+
+    Return (tick of the first LAND command, tick it was first over the point, the mission).
+    """
+    m = Mission(plan, config or MissionConfig())
+    v = FakeVehicle()
+    seen = {}
+
+    def tick(i, mission, vehicle):
+        if mission.index == len(plan) - 1 and mission.phase == Phase.RUNNING:
+            if mission._over_since is not None:
+                seen.setdefault('over', i)
+            if 'over' not in seen or i - seen['over'] < moving_ticks:
+                vehicle.s = replace(vehicle.s, speed=3.0)     # momentum PX4 would keep
+        if Command.LAND in vehicle.commands:
+            seen.setdefault('land', i)
+    run(m, v, on_tick=tick)
+    return seen.get('land'), seen.get('over'), m
+
+
+@pytest.mark.parametrize('last', [ReturnHome(), Land()])
+def test_px4_lands_the_vehicle_only_once_it_has_stopped(last):
+    # At 3 m/s over the takeoff point, PX4's land mode carried it 2.1 m on (Gazebo).
+    land, over, m = _land_tick([Takeoff(5), GoTo(20, 0, 5), last], moving_ticks=40)
+    assert m.phase == Phase.DONE
+    assert land - over >= 39
+
+
+@pytest.mark.parametrize('last', [ReturnHome(), Land()])
+def test_a_vehicle_that_never_stops_is_landed_after_the_brake_timeout(last):
+    land, over, m = _land_tick([Takeoff(5), GoTo(20, 0, 5), last], moving_ticks=10 ** 6,
+                               config=MissionConfig(brake_timeout=1.0))
+    assert m.phase == Phase.DONE
+    assert 1.0 / DT <= land - over <= 1.0 / DT + 5
+
+
 def test_hover_longer_than_leg_timeout_is_not_cut_short():
     m = Mission([Takeoff(5), Hover(40), Land()], MissionConfig(leg_timeout=5))
     phases = run(m, FakeVehicle())

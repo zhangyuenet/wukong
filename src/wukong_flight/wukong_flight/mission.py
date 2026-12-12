@@ -267,6 +267,7 @@ class Mission:
         self._retries = 0                            # photo asked again, this skill
         self._attitude: Optional[Tuple[float, float]] = None   # the gimbal's at the asking
         self._still_since: Optional[float] = None
+        self._over_since: Optional[float] = None     # over the landing point since
         self._answered = False
         self._answer: object = None
         self._land_requested = False
@@ -416,6 +417,7 @@ class Mission:
         self._retries = 0
         self._attitude = None
         self._still_since = None
+        self._over_since = None
         self._answered = False
         self._answer = None
         out.events.append(f'skill {self.index + 1}/{len(self.plan)}: {describe(skill)}')
@@ -442,8 +444,7 @@ class Mission:
             assert self._home is not None
             self._target = Setpoint(self._home.x, self._home.y, cur.z, cur.yaw)
         elif isinstance(skill, Land):
-            self._enter(Phase.LAND, s, out, 'plan complete')
-            return
+            self._target = cur              # stop where it was going first (_to_land)
         dist = math.dist((s.x, s.y, s.z), (self._target.x, self._target.y, self._target.z))
         self._leg_limit = self.config.leg_timeout + dist / self.config.max_speed
         if isinstance(skill, Hover):
@@ -464,6 +465,28 @@ class Mission:
         return ((c.x, c.y, c.z) == (t.x, t.y, t.z)
                 and math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) < self.config.tolerance
                 and abs(_wrap(s.heading - t.yaw)) < self.config.yaw_tolerance)
+
+    def _to_land(self, s: VehicleState, why: str) -> Optional[str]:
+        """
+        Return why PX4 may now land the vehicle here, or None while it must still stop.
+
+        Over the landing point and stopped (brake_speed), or still moving there
+        brake_timeout after first getting there. PX4's land mode keeps the
+        vehicle's momentum (_brake): in Gazebo the owner's scene came back above
+        the takeoff point at 3 m/s on a level leg, was landed at once, and touched
+        down 2.1 m on, 1.9 m from a tree beside the driveway's open column
+        (margin 3 m). Flights whose last leg came down the column landed within
+        0.2 m.
+        """
+        if not self._arrived(s):
+            return None
+        if self._over_since is None:
+            self._over_since = s.t
+        if s.speed < self.config.brake_speed:
+            return why
+        if s.t - self._over_since > self.config.brake_timeout:
+            return f'{why}, still {s.speed:.1f} m/s after {self.config.brake_timeout:.0f} s'
+        return None
 
     def _move_carrot(self, s: VehicleState) -> None:
         """Move the published setpoint towards the target at max_speed."""
@@ -731,9 +754,11 @@ class Mission:
                                   if isinstance(skill, GoTo)
                                   else (self.start[0], self.start[1], skill.altitude))
                 self._next_skill(s, out)
-        elif isinstance(skill, ReturnHome):
-            if self._arrived(s):
-                self._enter(Phase.LAND, s, out, 'back home')
+        elif isinstance(skill, (ReturnHome, Land)):
+            why = self._to_land(s, 'back home' if isinstance(skill, ReturnHome)
+                                else 'plan complete')
+            if why is not None:
+                self._enter(Phase.LAND, s, out, why)
         elif isinstance(skill, Hover):
             if s.t - self._skill_start >= skill.seconds:
                 self._next_skill(s, out)

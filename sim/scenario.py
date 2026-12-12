@@ -362,7 +362,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         # What open data would show of the scene, with errors (sim/prior.py).
         prior.write(out, world_path, truth, rough, cfg['prior'] or {})
     elif os.path.exists(os.path.join(out, prior.FILE)):
+        # Said aloud: a prior put beside the map by something else (the owner's, from the
+        # town's lidar) goes too, and was once flown without for three flights.
         os.remove(os.path.join(out, prior.FILE))
+        print(f'removed {out}/{prior.FILE}: {name} has no prior section; a prior put '
+              'there by something else must be put back by it', file=sys.stderr)
     with open(os.path.join(out, 'truth.json'), 'w', encoding='utf-8') as f:
         json.dump(truth, f, indent=2)
     with open(os.path.join(out, 'map.yaml'), 'w', encoding='utf-8') as f:

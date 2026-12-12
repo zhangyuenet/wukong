@@ -86,3 +86,9 @@ software-under-load:
     withdraw it on timeout, ask again under the same conditions), is a candidate; which
     of it holds on the real camera's driver and computer is not known yet. Drafted when
     the owner asks, or once that path is flown.
+
+handing-over-to-the-autopilot:
+  about: >-
+    What the flight controller does with the vehicle's state when a mode is handed to it:
+    landing, holding, its failsafes.
+  skills: []
