@@ -1253,6 +1253,36 @@ def test_a_flat_patch_of_branches_in_a_crown_is_crown_not_a_roof():
     assert not built.contains(6.2, -2.8, 9.0) and other.contains(6.2, -2.8, 9.0)
 
 
+def test_what_the_down_camera_saw_looking_round_is_measured(tmp_path):
+    """
+    A porch canopy seen only by the down camera's looks round is measured; not lined up.
+
+    In the owner's scene in Gazebo (2026-12-12) no survey scan saw the canopy by
+    the takeoff point, the down camera looking round over it had, and its gutter
+    was never photographed. What the forward camera saw looking round, far and
+    coarse, still measures nothing.
+    """
+    n, e = np.meshgrid(np.arange(6.0, 11.0, 0.1), np.arange(-7.0, 7.0, 0.1))
+    ground = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])
+    canopy = _block((10.6, 0.0), (0.8, 4.0), 2.7)             # before the wall at n = 11
+    ground = ground[(ground[:, 0] < 10.2) | (abs(ground[:, 1]) > 2.0)]
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), str(tmp_path),
+                  FakeJudge(), 'x', facing=0.0)
+    t.register = False
+    t.depth = _Scans(_block((10.6, 5.0), (0.8, 2.0), 2.7), np.vstack([canopy, ground]),
+                     *np.array_split(_block((16.0, 0.0), (10.0, 14.0), 6.0), 4))
+    t.depth.labels = ['look around 1', 'look around 1 (down)', 'high ring 1', 'high ring 2',
+                      'high ring 3', 'high ring 4']
+    hm = t._heightmap(survey_only=True)
+    assert hm.top[hm.cell(10.6, 0.0)] == pytest.approx(2.7)
+    assert hm.top[hm.cell(10.6, 5.0)] == pytest.approx(0.0)         # the ground's
+    assert t._target(hm).cells[hm.cell(10.6, 0.0)]                   # the house's
+    assert t._survey_scans() == [False, False, True, True, True, True]
+    t.depth.labels[1] = 'look around 2'                                # the forward camera's
+    top = t._heightmap(survey_only=True).top
+    assert not ((top > 2.0) & (top < 3.0)).any()
+
+
 def test_photos_keep_the_tree_margin_from_a_tree_seen_only_after_takeoff(tmp_path):
     """
     The photo route keeps 3 m from what any scan saw, not only the survey scans.

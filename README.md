@@ -60,9 +60,8 @@ What works in simulation today:
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
 on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
-back yard. The drone now flies it through: of its latest four flights, three went
-through, with 11 to 14 of 18 to 20 reported sections right, and the fourth was stopped
-while photographing by a stall of the whole virtual machine. Finding the house from the
+back yard. The drone now flies it through: its latest three flights all went through,
+with 15 or 16 of 22 reported sections right. Finding the house from the
 driveway, where the drone first sees only one corner of it, no longer turns the overview
 photo away from the house. The site prior, placed again as more of the site is measured,
 moves its margins, and they no longer close the way home along legs the drone has
@@ -74,8 +73,14 @@ is still hard:
   the pavilion were too short for the drone to measure as eaves, and the report left
   them out. Now what is left of the roof's lower edge is measured as short eaves and
   photographed, and what is still too short or broken is reported as not inspected,
-  with its side and height. In the latest flight that went through, three gutters in
-  those corners were right; some ends there and over a canopy are still missed.
+  with its side and height. Some ends in those corners are still missed.
+- **A canopy by the takeoff point.** The canopy over the front door, 2.7 m up and
+  under the house's gable end, was in no survey scan, and its gutter, with leaves in
+  it, was never inspected. Now what the down camera saw of it, looking round from above
+  the takeoff point right after takeoff, is measured too, and the way to its photo is
+  found higher up round a tall tree; in the latest two flights it was photographed and
+  judged right. The cross gable's north-east gutter, 6 m up, is seen only in pieces
+  under a metre and reported not inspected: this is the next item.
 - **Telling a roof from a tree.** Hand-written rules for this were frozen on 2026-12-04:
   they fit the simulation's box trees, not a real depth camera's noise. Until a model
   takes this over, a neighbour's gable seen in pieces is still taken for a bare crown,
@@ -85,8 +90,7 @@ is still hard:
   may lie up to a metre off, is now taken for that building when some of its roof is
   measured as the prior gives it; once, before, such a piece ended a survey with no
   photo. A neighbour's wall seen only from the side, with none of its roof, is still a
-  bare crown, and in one of the latest four flights it cost a survey station. This is
-  the next item.
+  bare crown, and it sometimes costs a survey station.
 - **The cost of evidence.** A Gazebo flight takes about 10 minutes and the virtual
   machine sometimes stalls, so every finding takes several flights.
 
@@ -202,8 +206,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
-还有一个凉亭。无人机现在能飞完全程：最近四次飞行中三次飞完，报告的 18 到 20 段中有
-11 到 14 段正确；第四次在拍照时因整台虚拟机卡顿而中断。从车道起飞时一开始只看得到房子
+还有一个凉亭。无人机现在能飞完全程：最近三次飞行都飞完了，报告的 22 段中有 15 或 16 段
+正确。从车道起飞时一开始只看得到房子
 的一个角，概览照片现在不会再背对房子。
 随着测到的场地越来越多，场地先验会重新对齐，余量也跟着移动；现在它不会再封住沿已经飞过
 的路线回家的路。回到车道上方后，无人机现在先停稳再交给 PX4 降落：以前以 3 米/秒水平飞回时，
@@ -211,15 +215,19 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 - **角落里的水槽。** 两翼之间角落里和凉亭上的水槽太短，无人机测不成屋檐，报告就把它们
   漏掉了。现在屋面低边上剩下的部分会测成短屋檐并拍照，仍然太短或断开的部分在报告里写明
-  未检查，以及在哪一侧、多高。最近一次飞完的飞行中，这些角落里的三条水槽判断正确；角落
-  两端和雨篷上方还有一些漏拍。
+  未检查，以及在哪一侧、多高。角落两端还有一些漏拍。
+- **起飞点旁的雨篷。** 前门上方的雨篷高 2.7 米，在房子山墙端的下方，任何一次测绘扫描都
+  没看到它，里面有落叶的水槽从来没被检查过。现在起飞后在起飞点上方环视时下视相机看到的
+  部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近两次飞行中它都拍到了，判断
+  正确。十字山墙东北侧 6 米高的水槽只能零碎看到不到一米的几段，报告为未检查：这是下一项
+  工作。
 - **分辨屋顶和树。** 这类手写规则从 2026-12-04 起冻结：它们适合仿真里的方块树，不适合
   真实深度相机的噪声。在交给模型之前，零碎看到的邻居山墙仍会被当成光枝树冠，山墙端会
   被当成屋檐，代价是少一个测绘站点或错一段。有一次房子自己屋顶的西端被当成了树冠，
   西北水槽完全没找到。邻居的屋顶只看到一部分时，场地先验里有这栋房子，但对齐可能偏了
   将近一米；现在只要测到的一部分屋顶和先验给出的高度相符，这一块就按那栋建筑处理。以前
   有一次，这样的一块让测绘没拍照就结束了。只从侧面看到墙、一点屋顶都没看到的邻居房子，
-  仍会被当成光枝树冠，最近四次飞行中有一次因此少了一个测绘站点。这是下一项工作。
+  仍会被当成光枝树冠，有时因此少一个测绘站点。
 - **验证成本。** Gazebo 每次飞行约 10 分钟，虚拟机偶尔卡顿，每个发现都要飞好几次。
 
 之后 M4 还有：在真实数据上测量深度噪声以及带噪声的回家路线、安全降落点、低电量、风、

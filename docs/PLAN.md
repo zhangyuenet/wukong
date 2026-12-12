@@ -1268,6 +1268,52 @@ decisions are the owner's):
   Next: a piece taken for a crown where the prior has a building, with none of its roof
   seen, is told apart only by seeing more of it: look at it from where its roof shows
   before its 4.5 m closes a station.
+- **A porch canopy by the takeoff point** (2026-12-12, step 6): in every flight of the
+  owner's scene the canopy over the front door was left out of the report, and its
+  gutter's three piles of leaves were never photographed. The canopy is 2.7 m up and
+  2.8 m from the takeoff point, below the house's gable end. No survey scan saw it: the
+  ring stations, 11 m up, were too high for the level camera to see it so near; the
+  low ring could not stand in front for the trees; and past the gable's edge the voxel
+  map had the air seen free down to the canopy, so the edge ring took it for seen. The
+  down camera had seen 2.3 m of it, looking round from 6 m over the takeoff point, but
+  those scans were left out of measuring with the forward camera's looks round (M3:
+  far away and coarse). Now:
+  - The down camera's looks round measure the house with the survey's scans
+    (`HouseTask._survey_clouds`), not lined up with them. PX4's heading was 6° off
+    then, alike at every heading, in the three flights checked, which moves what
+    stands 3 m away by 0.3 m round the column. The canopy's eave came out squared to
+    the house, 0.15 m from the scene's gutter line, as close as the house's other
+    eaves (0.07 to 0.26 m).
+  - `Planner.path` also tries a metre at a time above both ends, up to the ceiling. In
+    the first flight the canopy was measured and then skipped, "no safe path to its
+    viewpoint": between the previous photo's viewpoint, 9.9 m up at the back, and the
+    canopy's, 6.5 m up, stood a crown of the site prior's 18.4 m high, too tall to go
+    over under the 18 m ceiling, and margins closed the way round it at both heights
+    and at 10.9 m. At 11.9 m it was clear.
+
+  Offline (`sim/mission_check.py`), 13 of the 15 scenes plan as on main. On tree_front
+  and tree_front_prior an edge ring station moves 1° and the eaves after it change by
+  up to 0.2 m; both pass as before. On tree_corner the south gutter's segment 2, skipped
+  with no safe path on main, is photographed and its debris found (the west gutter still
+  has no viewpoint). Flown three times (`log/eval_m2/20261212-120757`, `-130113`,
+  `-131744`), no margin broken in any:
+  - `-120757` (before the planner's change): through, 15 of 22 reported segments
+    right, 18 problems (20 to 24 in the three flights of the entry above); the canopy
+    reported, skipped with no path.
+  - `-130113`: through, 16 of 22 right, 15 problems:
+    the canopy's segment photographed and judged in need of cleaning, its three piles
+    found.
+  - `-131744`: through, 15 of 22 right, 17 problems: the canopy photographed and judged
+    right, two of its three piles found (the third lies past the 1.8 m seen of it). High
+    ring station 1 and edge ring station 11 were skipped; replayed on main's code the
+    flight decides the same until the eaves are measured, and then has no canopy.
+
+  With the ground in front of the house in view, the front gable's rake, where the
+  grid's cells step at 45°, gives a short eave 7.1 to 7.4 m up more often (in all three
+  of these flights, in one of the three before that measured eaves), photographed and
+  scored wrong: telling an eave from a gable is among the frozen rules.
+  Next: the cross gable's north-east gutter, 6 m up, seen only in pieces under 1 m
+  and reported not inspected in every flight, three piles of debris missed each time.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

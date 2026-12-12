@@ -50,7 +50,7 @@ from wukong_perception.voxels import Column, FREE, VoxelConfig, VoxelMap
 
 from .explore import (back_along, ExploreConfig, FRAME_SIDE_DEG, FRAME_VIEW_DEG,
                       legs_facing_ahead, reach, sloped, Stop, stops_of, too_steep)
-from .gutter_task import GutterRequest, GutterTask, matching_gutters
+from .gutter_task import DOWN_LABEL, GutterRequest, GutterTask, matching_gutters
 from .inspection import (EAVE_PIECES, InspectionConfig, lengthened, plan_inspection, Skipped,
                          surfaces_from_heightmap)
 from .judge import Judge
@@ -604,11 +604,13 @@ class HouseTask(GutterTask):
 
     def _heightmap(self, survey_only: bool = False) -> Optional[HeightMap]:
         """
-        Height map of the scans; survey_only leaves out the discovery scans.
+        Height map of the scans; survey_only takes only those that measure the house.
 
-        The discovery scans are far away, coarse, and taken right after takeoff,
-        when the position estimate is least settled: good for finding the house,
-        not for measuring its eaves. 环视扫描距离远、分辨率低，又是刚起飞时拍的，
+        Those are the survey's scans and the down camera's looks round
+        (_survey_clouds). The forward camera's looks round are far away, coarse,
+        and taken right after takeoff, when the position estimate is least
+        settled: good for finding the house, not for measuring its eaves.
+        环视扫描距离远、分辨率低，又是刚起飞时拍的，
         位置估计最不稳定：用来找房子可以，用来测量屋檐不行。
 
         The ground level still comes from all scans. The depth camera looks
@@ -641,9 +643,36 @@ class HouseTask(GutterTask):
         return hm
 
     def _survey_clouds(self, clouds: list) -> Optional[list]:
-        """Return the survey's scans among clouds (one per scan), or None if under four."""
-        kept = [c for c, s in zip(clouds, self._survey_scans()) if s]
-        return kept if len(kept) >= 4 else None
+        """
+        Return the scans among clouds that measure the house (one per scan), or None.
+
+        None while the survey has taken under four. They are the survey's scans and
+        the down camera's looks round (class A+D): from discovery_altitude over the
+        takeoff point it looks straight down at what stands within a few metres of
+        the open column, as near as a roof station's down camera. The forward
+        camera's looks round, far and coarse, stay out (_heightmap). In the owner's
+        scene in Gazebo (2026-12-12) a porch canopy 2.7 m up, 2.8 m from the
+        takeoff point, below the house's gable end, was in no survey scan of any
+        flight: the ring stations were too high for a level camera to see it so
+        near, the low ring could not stand in front for the trees, and the voxel
+        map, which had it from those looks, told the edge ring that past the
+        gable's edge had been seen. Its gutter, with leaves in it, was never
+        photographed nor reported; the looks round had seen 2.3 m of it.
+
+        They are not lined up with the survey (_survey_scans): looking down at the
+        ground and a canopy they have little that fixes a turn, and lined up they
+        moved other scans and the short eaves measured from them. PX4's heading
+        was 6 deg off then, alike at every heading, which moves what stands 3 m
+        away by 0.3 m round the column; the canopy's eave, squared to the house,
+        came out 0.15 m from its gutter's line, as the house's other eaves do.
+        """
+        take = self._survey_scans()
+        if sum(take) < 4:
+            return None
+        labels = list(getattr(self.depth, 'labels', []))
+        labels += [''] * (len(clouds) - len(labels))
+        return [c for c, s, lab in zip(clouds, take, labels)
+                if s or (str(lab).startswith(LOOK_AROUND) and str(lab).endswith(DOWN_LABEL))]
 
     def _survey_scans(self) -> List[bool]:
         """Return, per scan, whether it looked at the house (not on the way, nor around)."""
