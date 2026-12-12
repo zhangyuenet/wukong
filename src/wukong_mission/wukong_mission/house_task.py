@@ -55,9 +55,8 @@ from .inspection import (EAVE_PIECES, InspectionConfig, lengthened, plan_inspect
                          surfaces_from_heightmap)
 from .judge import Judge
 from .pathplan import CAMERA_ABOVE_BODY, Planner, PointSight, route_home
-from .prior import (as_built, building_cells, building_labels, measured_as_given,
-                    over_column, place, place_each, PLAIN_SIGHT, target_mask, unplaced,
-                    whole_pieces, zones as prior_zones)
+from .prior import (agreed_pieces, building_labels, measured_as_given, over_column, place,
+                    place_each, PLAIN_SIGHT, target_mask, unplaced, zones as prior_zones)
 from .world import RoughHouse, WorldMap
 
 DISCOVERY = 'discovery'
@@ -2162,19 +2161,27 @@ class HouseTask(GutterTask):
         return target_mask(self.prior, self.world.limits.lot, near, self.placement.shift,
                            around=self.full_rect)
 
-    def _agreed_buildings(self, hm: HeightMap) -> np.ndarray:
+    def _agreed_buildings(self, hm: HeightMap, candidate: np.ndarray) -> np.ndarray:
         """
-        Return the cells of hm the placed site prior and the measurement agree are buildings.
+        Return the cells of candidate the placed site prior and the scans agree are buildings.
 
         Without it, a piece of close_neighbours' own roof near its back end, seen from
         the side, was taken for a crown, filled out to its top 1 m above the roof, and
         its 3 m margin closed the trail home along the west eave (offline,
-        close_neighbours_prior): the drone held for the pilot. None without a placed prior.
+        close_neighbours_prior): the drone held for the pilot. Piece by piece
+        (prior.agreed_pieces). None without a placed prior.
         """
+        out = np.zeros(hm.top.shape, dtype=bool)
         p = self.prior
         if p is None or not p.has_heights or not self.placement.support:
-            return np.zeros(hm.top.shape, dtype=bool)
-        return building_cells(p, self.placement, hm)
+            return out
+        ij = np.argwhere(candidate & np.isfinite(hm.top))
+        if not len(ij):
+            return out
+        ok = agreed_pieces(p, self.placement, ij, hm.origin, hm.res,
+                           hm.top[ij[:, 0], ij[:, 1]] + hm.ground_level)
+        out[ij[ok, 0], ij[ok, 1]] = True
+        return out
 
     def _place_prior(self, hm: Optional[HeightMap]) -> None:
         """
@@ -2267,9 +2274,9 @@ class HouseTask(GutterTask):
             rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
         # Where the placed site prior has a building, and no tree, no lower than what
         # was measured, that is the building (prior.as_built), a piece of it as a whole
-        # (prior.whole_pieces): measured geometry agrees, so its margin is the
+        # (prior.agreed_pieces): measured geometry agrees, so its margin is the
         # buildings' (docs/OBSTACLE_AVOIDANCE.md, L0).
-        agreed = whole_pieces(seen & ~built, self._agreed_buildings(hm))
+        agreed = self._agreed_buildings(hm, seen & ~built)
         if agreed.any():
             built |= agreed
             rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
@@ -2357,19 +2364,11 @@ class HouseTask(GutterTask):
         cols = list(tops)
         agreed = set()
         if self.prior is not None and self.placement is not None and self.placement.support:
-            cn = np.array([v.origin[0] + (c[0] + 0.5) * v.res for c in cols])
-            ce = np.array([v.origin[1] + (c[1] + 0.5) * v.res for c in cols])
-            ok = as_built(self.prior, self.placement, cn, ce,
-                          np.array([tops[c] for c in cols]) - v.res / 2)
-            # Piece by piece, as the scans' (prior.whole_pieces).
-            ij = np.array(cols)
-            lo = ij.min(axis=0)
-            grid = np.zeros(tuple(ij.max(axis=0) - lo + 1), dtype=bool)
-            yes = np.zeros(grid.shape, dtype=bool)
-            grid[tuple((ij - lo).T)] = True
-            yes[tuple((ij - lo).T)] = ok
-            whole = whole_pieces(grid, yes)
-            agreed = {c for c, w in zip(cols, whole[tuple((ij - lo).T)]) if w}
+            # Piece by piece, as the scans' (prior.agreed_pieces).
+            whole = agreed_pieces(self.prior, self.placement, np.array(cols),
+                                  (float(v.origin[0]), float(v.origin[1])), v.res,
+                                  np.array([tops[c] for c in cols]) - v.res / 2)
+            agreed = {c for c, w in zip(cols, whole) if w}
         groups: dict = {}
         for c, top in tops.items():
             k = kind.get(c)

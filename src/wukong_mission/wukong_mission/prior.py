@@ -399,8 +399,8 @@ def as_built(prior: SitePrior, placement: Placement, n: np.ndarray, e: np.ndarra
     Return where heights h measured at (n, e) are of the prior's buildings.
 
     Where the prior now lies, within its error but no more than a cell of a building
-    cell of it, none of its trees or anything else that near, and h no more than above
-    metres over the highest of those cells. Lower is that building too: its walls and
+    cell of it, none of its crowns or poles that near (_near_grids), and h no more than
+    above metres over the highest of those cells. Lower is that building too: its walls and
     gutters, seen from the side; behind tree_front's garage, walls seen so, lower than
     its roof, and its edges, a quarter of a metre past where the prior lay, were taken
     for a bare crown (offline). Not further: with the error's metre, a tree in a 3 m gap
@@ -410,20 +410,47 @@ def as_built(prior: SitePrior, placement: Placement, n: np.ndarray, e: np.ndarra
     (whole_pieces).
     """
     n, e, h = np.asarray(n, float), np.asarray(e, float), np.asarray(h, float)
-    out = np.zeros(n.shape, dtype=bool)
     if not prior.has_heights or not n.size:
-        return out
+        return np.zeros(n.shape, dtype=bool)
+    return _as_built_at(prior, placement.shift, _near_grids(prior, placement), n, e, h, above)
+
+
+def _near_grids(prior: SitePrior, placement: Placement) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Return, for as_built, the highest building near each prior cell and whether the rest is near.
+
+    The rest near is what the measured cells may be instead of the building: a crown or a
+    pole, PLAIN_SIGHT high or more, not standing on a building's cell higher than its
+    roof. Lower is in plain sight, and left out of the prior's zones for that (zones): a
+    hedge, a fence, a car or a bin by a neighbour's wall, 0.6 to 2.2 m high in the
+    owner's lidar, made 63 of the 247 cells of that wall, seen from the side, the rest's
+    (Gazebo, owner_home, 20261211-224437). On a building's cell and higher it is on the
+    roof or over it (a chimney, a vent, a branch): what is measured there no higher than
+    the roof is the roof. Two such cells 1.1 m over the neighbour's roof made 47 of the
+    298 cells of that roof, seen in part, the rest's (20261211-231655).
+    """
     reach = min(placement.error, prior.res) / prior.res
     built = _highest_near(np.nan_to_num(prior.buildings, nan=-np.inf), reach)
-    other = _highest_near(np.where(np.isfinite(prior.other), 1.0, -np.inf), reach)
-    a = np.floor((n - prior.origin[0] - placement.shift[0]) / prior.res).astype(int)
-    b = np.floor((e - prior.origin[1] - placement.shift[1]) / prior.res).astype(int)
+    rest = np.nan_to_num(prior.other, nan=-np.inf)
+    roof = np.nan_to_num(prior.buildings, nan=np.inf)
+    other = _highest_near(np.where((rest >= PLAIN_SIGHT) & (rest <= roof), 1.0, -np.inf),
+                          reach)
+    return built, np.isfinite(other)
+
+
+def _as_built_at(prior: SitePrior, shift: Tuple[float, float],
+                 grids: Tuple[np.ndarray, np.ndarray], n: np.ndarray, e: np.ndarray,
+                 h: np.ndarray, above: float) -> np.ndarray:
+    """as_built with the prior shifted by shift, its _near_grids given."""
+    built, other = grids
+    a = np.floor((n - prior.origin[0] - shift[0]) / prior.res).astype(int)
+    b = np.floor((e - prior.origin[1] - shift[1]) / prior.res).astype(int)
     rows, cols = prior.buildings.shape
     ok = (a >= 0) & (a < rows) & (b >= 0) & (b < cols)
     top = np.full(n.shape, -np.inf)
     top[ok] = built[a[ok], b[ok]]
     near = np.zeros(n.shape, dtype=bool)
-    near[ok] = np.isfinite(other[a[ok], b[ok]])
+    near[ok] = other[a[ok], b[ok]]
     return ~near & (top >= MIN_HEIGHT) & (h <= top + above)
 
 
@@ -461,6 +488,85 @@ def whole_pieces(candidate: np.ndarray, agree: np.ndarray, share: float = 0.9) -
     good = agreed >= share * every
     good[0] = False
     return good[labels]
+
+
+def agreed_pieces(prior: SitePrior, placement: Placement, ij: np.ndarray,
+                  origin: Tuple[float, float], res: float, h: np.ndarray,
+                  share: float = 0.9, evidence: float = 0.5, tolerance: float = 0.75,
+                  step: float = 0.25, above: float = 0.5) -> np.ndarray:
+    """
+    Return which measured cells are the prior's buildings, piece by piece.
+
+    ij: the cells' (row, column) on a grid of res metres from origin (north, east); h:
+    their heights above the takeoff point's ground, as the prior's are. A piece,
+    8-connected, is the prior's building as a whole when share of its cells or more lie
+    as built (as_built) where the prior now lies (whole_pieces); or, if it holds
+    evidence square metres measured as the prior gives that building, at one shift of
+    the prior within the placement's error, every step metres. A building is rigid: the
+    prior may lie anywhere within its claim, and the piece on it as a whole. The owner's
+    lidar outlines stop 0.5 to 0.9 m short of a roof's edge (sim/scene_check.py), and
+    the drone had placed the prior 0.5 m off, within its claim of 1.25 m: of the
+    neighbour's roof seen in part, the wall under its edge, seen from the side, lay more
+    than a cell off the outline, 47% of the piece agreed, it stayed a bare crown, and its
+    4.5 m closed the way home at high ring station 1 (Gazebo, owner_home,
+    20261211-231655).
+
+    The evidence is the positive support a piece taken for a crown needs before the
+    prior makes it a building (Codex, PR 20): cells measured where the prior now lies,
+    on its building's cells away from their edges (all eight neighbours the building's
+    too), from tolerance below to above over the cell's height, as measured_as_given and
+    as_built allow for a roof's slope. A tree missing from the prior and standing by a
+    wall holds none, whatever shift puts the building under it: the edges are where the
+    outline may be short, and a crown by a wall may stand there at the eaves' height. A
+    wall seen from the side, with none of its roof seen, stays as it was.
+    """
+    ij = np.asarray(ij, dtype=int).reshape(-1, 2)
+    h = np.asarray(h, dtype=float)
+    if not prior.has_heights or not len(ij):
+        return np.zeros(len(ij), dtype=bool)
+    lo = ij.min(axis=0)
+    grid = np.zeros(tuple(ij.max(axis=0) - lo + 1), dtype=bool)
+    grid[tuple((ij - lo).T)] = True
+    labels, count = _label(grid)
+    lab = labels[tuple((ij - lo).T)]
+    every = np.bincount(lab, minlength=count + 1)
+    n = origin[0] + (ij[:, 0] + 0.5) * res
+    e = origin[1] + (ij[:, 1] + 0.5) * res
+    grids = _near_grids(prior, placement)
+
+    def agreeing(shift: Tuple[float, float], sel: np.ndarray) -> np.ndarray:
+        ok = _as_built_at(prior, shift, grids, n[sel], e[sel], h[sel], above)
+        return np.bincount(lab[sel], weights=ok.astype(float), minlength=count + 1)
+
+    everywhere = np.ones(len(ij), dtype=bool)
+    good = agreeing(placement.shift, everywhere) >= share * every
+    good[0] = False
+    # Measured as the prior gives it, where it now lies, away from its buildings' edges.
+    built = np.isfinite(prior.buildings)
+    inner = built.copy()
+    rows, cols = built.shape
+    inner[0, :] = inner[-1, :] = inner[:, 0] = inner[:, -1] = False
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            inner[1:-1, 1:-1] &= built[1 + di:rows - 1 + di, 1 + dj:cols - 1 + dj]
+    a = np.floor((n - prior.origin[0] - placement.shift[0]) / prior.res).astype(int)
+    b = np.floor((e - prior.origin[1] - placement.shift[1]) / prior.res).astype(int)
+    on = (a >= 0) & (a < rows) & (b >= 0) & (b < cols)
+    top = np.full(len(ij), np.nan)
+    top[on] = np.where(inner[a[on], b[on]], prior.buildings[a[on], b[on]], np.nan)
+    roof = (h >= top - tolerance) & (h <= top + above)
+    held = np.bincount(lab, weights=roof.astype(float), minlength=count + 1) * res ** 2
+    maybe = ~good & (held >= evidence)
+    maybe[0] = False
+    if maybe.any():
+        sel = maybe[lab]
+        k = int(math.floor(placement.error / step + 1e-9))
+        for da in range(-k, k + 1):
+            for db in range(-k, k + 1):
+                if (da or db) and math.hypot(da, db) * step <= placement.error + 1e-9:
+                    shift = (placement.shift[0] + da * step, placement.shift[1] + db * step)
+                    good |= maybe & (agreeing(shift, sel) >= share * every)
+    return good[lab]
 
 
 def building_cells(prior: SitePrior, placement: Placement, measured: 'HeightMap'

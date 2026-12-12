@@ -1223,6 +1223,51 @@ decisions are the owner's):
   Next: how a piece measured where the prior's building may lie, within the placement's
   claim, is told from a crown, without taking a crown by a wall for the building (Codex,
   PR 20).
+- **A roof seen in part, where the prior may lie** (2026-12-12, step 6): in `-231655`
+  47% of the neighbour's roof piece (298 cells) agreed with the placed prior
+  (`prior.as_built`), short of the 90% a whole piece needs. The wall under its edge,
+  seen from the side, lay about a metre off the outline: a cell (0.5 m) was all the rule
+  allowed. Two cells of the lidar's rest, 1.1 m over that roof (a chimney or a vent),
+  counted as a tree near. Replayed decision by decision over 18 owner flights, 72 of 607
+  pieces lying on the scene's buildings agreed, and none of the 50 of 100 cells or more;
+  the rest by the other neighbour's wall, hedges or cars 0.6 to 2.2 m high, made a
+  quarter of its cells "near a tree". Now (`prior.agreed_pieces`):
+  - A piece that holds half a square metre measured as the prior gives the building
+    where it now lies, on its cells away from their edges, is the building if 90% of it
+    lies on it at one shift within the claim, every 0.25 m. That positive support keeps
+    a tree missing from the prior, by a wall, a crown: no shift gives it any (a test).
+    A wall seen from the side with none of its roof stays as it was.
+  - The rest near is a crown or a pole 2.5 m high or more, not on a building's cell
+    higher than its roof.
+
+  Offline, over every recorded flight with a prior:
+  - close_neighbours_prior and tree_front_prior as before: all 340 pieces on buildings
+    agreed, none of the 1541 others;
+  - owner_home: 256 of 607 pieces, 39 of the 50 large ones, none of 1853 crown pieces,
+    none of which came above 10% at any shift.
+
+  Of the flights that replayed unchanged on main, `-231655`, `-225802` and
+  `20261209-212420` now fly on to high ring station 1 where they skipped it or ended the
+  survey, and `20261210-132743` no longer backs out of a margin there. Flown four
+  times (`log/eval_m2/20261212-090945`, `-092302`, `-093234`, `-094127`), with no margin
+  broken in any:
+  - `-090945`: through, 14 of 19 reported segments right. High ring station 1 was
+    skipped for the neighbour's back wings, seen only as slivers at their edges
+    (0.7 m² at most), with no more than 0.06 m² of their roof as the prior gives it.
+    They stayed bare crowns, by design.
+  - `-092302`: through, 14 of 20 right.
+  - `-093234`: surveyed through, then a stall of the whole virtual machine (the system
+    sampler 3.6 s late, the mission thread idle) took it out of offboard mode while it
+    photographed.
+  - `-094127`: through, 11 of 18 right.
+
+  In three of the four the high ring stood no station, as in three of the six before.
+  Replayed on main's code these four decide as flown, but for late headings: the new
+  agreement (27 of their 36 large pieces on buildings, none before) changed little
+  where nothing blocked.
+  Next: a piece taken for a crown where the prior has a building, with none of its roof
+  seen, is told apart only by seeing more of it: look at it from where its roof shows
+  before its 4.5 m closes a station.
 
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.

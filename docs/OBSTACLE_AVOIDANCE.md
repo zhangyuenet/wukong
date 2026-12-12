@@ -404,17 +404,31 @@ tree crown or under a porch roof are not.
       east gutter over the 2.4 m gap; placed by itself, within 0.75 m.
     - A piece of what the drone measured lying on one of the placed prior's buildings,
       90% of its cells or more within the prior's error, but no more than half a metre,
-      of the building, with none of its trees that near, and no more than 0.5 m above
-      the building's roof, is that building and keeps the buildings' margin, whatever
-      the rules that tell a roof from a crown made of it (decision 18 froze them). Lower
-      is the building too: its walls and gutters, seen from the side. A whole piece, not
-      cell by cell, and not further: a tree missing from the prior, standing by a wall
-      or in a 3 m gap, lies mostly off the buildings, and stays a crown (Codex, PR 20). Without this, offline, a
-      piece of close_neighbours' own roof, seen from the side, was taken for a crown and
-      filled out to 1 m above the roof, and its 3 m margin closed the trail home along
-      the west eave; behind tree_front's garage, its walls and edges were taken for a
-      bare crown, and its 4.5 m did the same. A branch over a roof stands higher than
-      the prior's roof, and stays a crown.
+      of the building, with none of its crowns or poles that near, and no more than
+      0.5 m above the building's roof, is that building and keeps the buildings' margin,
+      whatever the rules that tell a roof from a crown made of it (decision 18 froze
+      them). Lower is the building too: its walls and gutters, seen from the side. A
+      whole piece, not cell by cell, and not further: a tree missing from the prior,
+      standing by a wall or in a 3 m gap, lies mostly off the buildings, and stays a
+      crown (Codex, PR 20). Without this, offline, a piece of close_neighbours' own
+      roof, seen from the side, was taken for a crown and filled out to 1 m above the
+      roof, and its 3 m margin closed the trail home along the west eave; behind
+      tree_front's garage, its walls and edges were taken for a bare crown, and its
+      4.5 m did the same. A branch over a roof stands higher than the prior's roof, and
+      stays a crown.
+      The prior may lie anywhere within its claim, and a building is rigid: a piece that
+      holds half a square metre measured as the prior gives the building where the prior
+      now lies, on its cells away from their edges, is that building if 90% of it lies
+      so at one shift within the claim (`prior.agreed_pieces`, 2026-12-12). The owner's
+      lidar outlines stop 0.5 to 0.9 m short of a roof's edge; with the prior placed
+      0.5 m off, a neighbour's wall under its edge, seen from the side, lay more than
+      half a metre off, its roof seen in part stayed a bare crown, and its 4.5 m closed
+      the way home. The positive support is what keeps a tree missing from the prior, by
+      a wall, a crown, whatever shift puts the building under it (Codex, PR 20). The
+      crowns or poles near are the prior's rest 2.5 m high or more, not on a building's
+      cell higher than its roof: lower is in plain sight (a hedge, a car, a bin by a
+      wall), and higher on a roof is on it (a chimney, which the lidar classes with the
+      trees); neither is what was measured beside it.
 
     The rest of the prior, its trees above all, stays wherever it is, seen or not: of a
     bare tree the depth cameras see some branches and, between them, the ground. A tree
