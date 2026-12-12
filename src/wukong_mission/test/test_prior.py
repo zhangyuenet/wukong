@@ -11,7 +11,7 @@ from wukong_flight.skills import check_plan, GoTo, Land, Limits
 from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import HouseTask
 from wukong_mission.judge import FakeJudge
-from wukong_mission.prior import (building_cells, building_labels, load_prior,
+from wukong_mission.prior import (agreed_pieces, building_cells, building_labels, load_prior,
                                   measured_as_given, over_column, place, place_each,
                                   Placement, PLAIN_SIGHT, PRIOR_BUILDINGS, PRIOR_OTHER,
                                   save_heights, SitePrior, target_mask, unplaced, whole_pieces,
@@ -274,6 +274,91 @@ def test_a_tree_missing_from_the_prior_in_the_gap_stays_a_crown():
     whole = whole_pieces(raised, cells)
     assert not whole[hm.cell(15.0, 4.8)] and not whole[hm.cell(15.0, 6.0)]   # the tree
     assert whole[hm.cell(15.0, -2.0)]                # the piece of roof
+
+
+def _agreed(p, placed, pts):
+    """Return agreed_pieces over every raised cell of a height map of pts, as a grid."""
+    hm = HeightMap.from_points(pts, res=0.2, ground_level=0.0)
+    ij = np.argwhere(np.nan_to_num(hm.top, nan=-1.0) >= 0.8)
+    out = np.zeros(hm.top.shape, dtype=bool)
+    ok = agreed_pieces(p, placed, ij, hm.origin, hm.res, hm.top[ij[:, 0], ij[:, 1]])
+    out[ij[ok, 0], ij[ok, 1]] = True
+    return hm, out
+
+
+def _wall(n0, n1, e0, e1, h):
+    """Points of a wall seen from the side, under a roof edge not seen: h high."""
+    n, e = np.meshgrid(np.arange(n0, n1, 0.05), np.arange(e0, e1, 0.05), indexing='ij')
+    return np.column_stack([n.ravel(), e.ravel(), np.full(n.size, h)])
+
+
+def test_a_roof_seen_in_part_is_the_prior_s_building_wherever_within_its_claim_it_lies():
+    """
+    The owner's case: the outline short of the roof's edge, the prior placed 0.5 m off.
+
+    The neighbour's west wall, seen from the side under an edge not seen, lies a metre
+    off the outline as placed; its roof, seen beside it, is as the prior gives it.
+    """
+    p = _prior(offset=(0.0, 0.5))                    # shown 0.5 m east of where it is
+    n, e = p.cell_centres()
+    short = np.where((e > 6.5) & (e < 8.5), np.nan, p.buildings)   # the lidar's edge
+    p = dataclasses.replace(p, buildings=short)
+    placed = Placement((0.0, 0.0), 1.25, support=100.0)
+    roof = _points(lambda n, e: (n > 10.0) & (n < 18.0) & (e >= 7.9) & (e < 11.0))
+    wall = _wall(10.0, 18.0, 7.5, 7.9, 4.0)
+    pts = np.vstack([roof, wall])
+    hm = HeightMap.from_points(pts, res=0.2, ground_level=0.0)
+    raised = np.nan_to_num(hm.top, nan=-1.0) >= 0.8
+    assert not whole_pieces(raised, building_cells(p, placed, hm))[hm.cell(14.0, 9.0)]
+    hm, got = _agreed(p, placed, pts)
+    assert got[hm.cell(14.0, 7.6)] and got[hm.cell(14.0, 10.0)]
+    # The wall alone, none of the roof seen: nothing measured as the prior gives it.
+    hm, got = _agreed(p, placed, wall)
+    assert not got.any()
+
+
+def test_a_tree_missing_from_the_prior_by_a_wall_stays_a_crown_at_every_shift():
+    """
+    Codex, PR 20: no positive support, though a shift within the claim covers it.
+
+    A small crown by the neighbour's east wall, lower than its eaves; moved 1.25 m east,
+    the prior's building would lie under all of it.
+    """
+    p = _prior()
+    placed = Placement((0.0, 0.0), 1.25, support=100.0)
+    n, e = np.meshgrid(np.arange(13.0, 15.0, 0.05), np.arange(15.6, 17.2, 0.05), indexing='ij')
+    crown = np.hypot(n - 14.0, e - 16.4) <= 0.7
+    tree = np.column_stack([n[crown], e[crown], np.full(crown.sum(), 4.0)])
+    moved = Placement((0.0, 1.25), 1.25, support=100.0)
+    hm = HeightMap.from_points(tree, res=0.2, ground_level=0.0)
+    raised = np.nan_to_num(hm.top, nan=-1.0) >= 0.8
+    assert whole_pieces(raised, building_cells(p, moved, hm))[hm.cell(14.0, 16.4)]
+    hm, got = _agreed(p, placed, tree)
+    assert not got.any()
+
+
+def test_a_chimney_or_a_hedge_in_the_prior_does_not_make_the_building_by_it_a_crown():
+    """The rest on a roof, or lower than PLAIN_SIGHT, is not what was measured there."""
+    p = _prior()
+    n, e = p.cell_centres()
+    other = np.array(p.other)
+    chimney = (np.abs(n - 14.25) < 0.5) & (np.abs(e - 10.25) < 0.3)
+    other[chimney] = p.buildings[chimney] + 1.1      # over the neighbour's roof
+    hedge = (n > 9.0) & (n < 19.0) & (np.abs(e - 7.25) < 0.3)
+    other[hedge] = 1.8                               # in the gap, by its west wall
+    crown = (n > 9.0) & (n < 19.0) & (np.abs(e - 4.75) < 0.3)
+    other[crown] = 4.0                               # in the gap, by the house's east wall
+    p = dataclasses.replace(p, other=other)
+    placed = Placement((0.0, 0.0), 0.5, support=100.0)
+    hm = HeightMap.from_points(_points(), res=0.2, ground_level=0.0)
+    got = building_cells(p, placed, hm)
+    assert got[hm.cell(14.25, 10.25)] and got[hm.cell(14.0, 9.6)]    # by the chimney
+    wall = HeightMap.from_points(np.vstack([_wall(10.0, 18.0, 7.5, 7.7, 3.0),
+                                            _wall(10.0, 18.0, 4.3, 4.5, 3.0)]),
+                                 res=0.2, ground_level=0.0)
+    got = building_cells(p, placed, wall)
+    assert got[wall.cell(14.0, 7.6)]                 # by the hedge
+    assert not got[wall.cell(14.0, 4.4)]             # by a crown
 
 
 def test_a_building_measured_in_part_is_placed_by_itself_more_closely():
