@@ -109,17 +109,27 @@ class Planner:
         clear (at the start or at the goal) and go round obstacles at one
         altitude, on a grid (A*), shortened by line-of-sight.
         直线可行就走直线；否则在起点或终点处垂直升降，在一个高度上用 A* 绕行，再拉直。
+
+        The altitudes tried: the goal's, the start's, over the top of everything
+        on the straight line (across a townhouse row), then a metre at a time
+        above both up to the ceiling. Where a crown on the line stands taller than
+        the ceiling, there is no going over the top: in the owner's scene in
+        Gazebo (2026-12-12), one of the site prior's, 18.4 m high, stood between a
+        photo's viewpoint 9.9 m up at the back of the house and a porch canopy's,
+        6.5 m up by the takeoff point. The way was closed at both their heights and
+        at 10.9 m, and the canopy was not photographed; round the crown at 11.9 m
+        it was clear.
         """
         if not self.free(goal):
             return None
         if self.segment_free(start, goal):
             return [goal]
-        # Goal altitude first, then the start's, then over the top of everything
-        # in the way (e.g. across a townhouse row). 先试目标高度、起点高度，再试从上方飞越。
         alts = [goal[2], start[2]]
         over = self._overfly_altitude(start, goal)
         if over is not None:
             alts.append(over)
+        low = max(start[2], goal[2])
+        alts += [round(low + k, 2) for k in range(1, int(self.limits.max_altitude - low) + 1)]
         for alt in dict.fromkeys(alts):
             a = (start[0], start[1], alt)
             b = (goal[0], goal[1], alt)

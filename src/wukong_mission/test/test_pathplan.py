@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from wukong_flight.skills import (check_plan, Cylinder, GoTo, HeightField, Land, Limits,
+from wukong_flight.skills import (Box, check_plan, Cylinder, GoTo, HeightField, Land, Limits,
                                   ReturnHome, Takeoff, TakePhoto)
 from wukong_mission.inspection import (InspectionConfig, lengthened, plan_inspection,
                                        runs_into_taller)
@@ -431,6 +431,23 @@ def test_a_gutter_is_carried_on_under_a_crown_over_its_line_to_the_house_s_end()
     for at in (7.0, 6.6):
         corner = Eave('upper north gutter', (at, 0.0), (at, 5.0), 6.0, 0.0)
         assert lengthened(hm, [e, corner], over=over, within=house)[0] == e
+
+
+def test_a_path_goes_higher_round_a_crown_taller_than_the_ceiling():
+    """
+    Above both ends, a metre at a time, where over the top is above the ceiling.
+
+    The owner's scene in Gazebo (2026-12-12): a crown of the site prior's, 18.4 m
+    high, between two photos' viewpoints, the way closed at both their heights.
+    """
+    crown = Cylinder((10.0, 0.0), 1.0, 30.0, 'crown', margin=3.0)
+    hedge = Box(9.5, 10.5, -40.0, 40.0, 8.0, 'margins at both heights')   # 10 m with the margin
+    planner = Planner(Limits(no_fly=(crown, hedge), max_altitude=18.0, max_distance=45.0))
+    start, goal = (0.0, 0.0, 9.9), (20.0, 0.0, 6.5)
+    assert planner._overfly_altitude(start, goal) is None
+    route = planner.path(start, goal)
+    assert route is not None and max(p[2] for p in route) == pytest.approx(9.9 + 1.0)
+    assert check_plan([GoTo(*p) for p in route] + [Land()], planner.limits, initial=start).ok
 
 
 def test_paths_start_in_the_open_column_as_check_plan_lets_them():
