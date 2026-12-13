@@ -10,7 +10,7 @@ import pytest
 from wukong_flight.skills import (Box, check_plan, Cylinder, GoTo, HeightField, Land, Limits,
                                   ReturnHome, Takeoff, TakePhoto)
 from wukong_mission.inspection import (InspectionConfig, lengthened, plan_inspection,
-                                       runs_into_taller)
+                                       runs_into_taller, runs_under)
 from wukong_mission.pathplan import (CAMERA_ABOVE_BODY, choose_viewpoint, line_of_sight, Planner,
                                      PointSight, shows_others)
 from wukong_perception.geometry import Eave, segments_for
@@ -127,6 +127,38 @@ def test_lower_eave_is_photographed_on_past_its_end_at_a_taller_wall():
     lo, hi = _stretch(targets, 'upper south gutter')
     assert (lo, hi) == pytest.approx((-5.0 - cfg.end_margin, 5.0 + cfg.end_margin), abs=0.01)
     assert check_plan(skills + [ReturnHome()], LIMITS, initial=(4.0, 0.0, 6.4)).ok
+
+
+def test_a_lower_eave_is_photographed_on_past_its_end_under_a_higher_roof_s_edge():
+    """
+    Between two wings, the recessed roof's eave ends where a wing's eave, 0.2 m higher, crosses.
+
+    The owner's scene in Gazebo: the cross gable's eave in the front gap was
+    measured short of the wing's eave line, and the leaves at its end, half under
+    the wing's edge, were not in the photo.
+    """
+    gap = Eave('short upper northeast gutter', (10.0, -2.0), (10.0, -0.4), 6.0, 0.0)
+    wing = Eave('short upper northwest gutter', (10.0, 0.0), (12.0, 0.0), 6.2, 270.0)
+    other = Eave('short upper southeast gutter', (10.0, -2.5), (12.0, -2.5), 6.05, 90.0)
+    assert runs_under(gap, True, [gap, wing, other])            # 0.4 m on, the wing's line
+    assert not runs_under(gap, False, [gap, wing, other])       # that wing not 0.1 m higher
+    assert not runs_under(wing, False, [gap, wing, other])      # the wing is the higher one
+    far = Eave('upper northwest gutter', (13.0, 0.0), (15.0, 0.0), 6.2, 270.0)
+    assert not runs_under(gap, True, [gap, far])                # its line, not the eave
+    along = Eave('upper north gutter', (10.0, 0.5), (10.0, 3.0), 6.2, 0.0)
+    assert not runs_under(gap, True, [gap, along])              # the same way: no corner
+    corner = Eave('upper east gutter', (10.0, 0.0), (6.0, 0.0), 6.2, 90.0)
+    assert not runs_under(gap, True, [gap, corner])             # faces away: a corner outside
+    # Photographed wall_margin past that end, end_margin past the other.
+    # The L house's annex eave (2.8 m) meets a higher roof's west eave (3.0 m) at its east end.
+    annex = Eave('lower south gutter', (10.0, 6.0), (10.0, 10.0), 2.8, 180.0)
+    side = Eave('lower west gutter', (10.3, 10.3), (15.0, 10.3), 3.0, 270.0)
+    cfg = InspectionConfig()
+    _, targets, _ = plan_inspection([annex, side], [l_house()], (4.0, 0.0, 6.4), (0.0, 0.0),
+                                    LIMITS, cfg)
+    lo, hi = _stretch(targets, 'lower south gutter')
+    assert lo == pytest.approx(6.0 - cfg.wall_margin, abs=0.01)     # the taller wall, as before
+    assert hi == pytest.approx(10.0 + cfg.wall_margin, abs=0.01)    # under the higher edge
 
 
 def test_a_rising_roof_is_not_a_taller_wall():
