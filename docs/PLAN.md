@@ -145,7 +145,7 @@ Time scales of the layers:
 | Flight controller | PX4 | Tightest integration with ROS 2, BSD license |
 | Middleware | ROS 2 | Version chosen in M0, following the recommendation in the PX4 documentation |
 | Simulation | Gazebo | Uses the X500 quadrotor model that comes with PX4 |
-| Development environment | Ubuntu (ARM64 virtual machine) | Runs in VMware Fusion on a MacBook Air M2 (24GB); the same ARM64 architecture as the later onboard computer |
+| Development environment | Ubuntu (ARM64 virtual machine) | Runs in VMware Fusion on an Apple Silicon Mac; the same ARM64 architecture as the later onboard computer |
 | License | Apache-2.0 | Compatible with ROS 2 (Apache-2.0) and PX4 (BSD-3), includes a patent grant clause |
 | Large model | Cloud API | Use an existing vision-language model first; evaluate small onboard models later |
 | Real drone (from M6) | Holybro X500 v2 + onboard computer + two stereo depth cameras (forward and down) + a photo camera on a tilt gimbal | Sensor class A+D ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 3), no lidar for now (2026-12-04); exact models decided in M6 |
@@ -490,7 +490,7 @@ commands to see it.
 
 ## 11. Decisions
 
-- [x] Development environment: a VMware Fusion virtual machine on a MacBook Air M2
+- [x] Development environment: a VMware Fusion virtual machine on an Apple Silicon Mac
 - [x] Ubuntu version: 24.04 LTS (ARM64)
 - [x] ROS 2 version: Jazzy, with Gazebo Harmonic and PX4 v1.17, see [DEV_SETUP.md](DEV_SETUP.md)
 - [x] Division between the main development languages: Python first, C++ kept for

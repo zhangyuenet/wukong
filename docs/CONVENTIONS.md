@@ -127,9 +127,9 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
 
 ### 7.1 Logs and test leftovers
 
-The development VM has only a 78 GB disk. On 2026-11-20 a simulation left running made
-PX4 write a 44 GB `.ulg`; the disk filled up and the VM crashed. So logs have hard limits,
-and every test session ends with a clean-up.
+PX4 SITL goes on logging while the simulation idles: on 2026-11-20 a simulation left
+running made PX4 write a 44 GB `.ulg` and filled the disk. So logs have hard limits, and
+every test session ends with a clean-up.
 
 **Limits** (enforced by [scripts/clean_logs.sh](../scripts/clean_logs.sh); adjustable
 with environment variables):
