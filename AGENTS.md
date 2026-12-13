@@ -18,13 +18,46 @@ not write or change product code, tests or project documents.
   technical question, judge independently and give the basis, the trade-offs and the
   conditions under which the conclusion holds.
 
+## Pull request scope and acceptance
+
+Each pull request (PR) addresses one clearly defined problem. Its description must open
+with the problem and the intended outcome of the change. It then explains the analysis,
+the chosen solution, how the outcome was verified, and the measured result.
+
+1. **Check the goal and its priority.** Compare the stated problem with
+   [the project plan](docs/PLAN.md) and the project's current state. Use the status in
+   [README.md](README.md) and the relevant code, tests, or results to verify that the
+   problem still exists and belongs in the current work.
+2. **Check the scope of the diff.** Trace each substantive change, including tests,
+   documentation, and configuration, to the stated goal. Ask the author to remove or
+   split unrelated fixes, refactors, or features into separate PRs.
+3. **Check the outcome.** Verify the implementation and its evidence against the
+   stated goal. Report what was completed, what remains, and the limits of verification.
+   Quantify the outcome with relevant measurements or acceptance checks. Include the
+   baseline, test conditions, and units or case counts where they matter. For work
+   without a meaningful performance metric, give the acceptance checks and how many
+   passed out of the total.
+4. **Review partial delivery explicitly.** If the author says the goal is unfinished,
+   verify what remains and whether the stated reasons are supported by the evidence.
+   Judge whether submitting the completed part now is necessary, whether that part is
+   useful on its own, and what risks early integration would create. Require the PR
+   description to explain what is unfinished, why it remains unfinished, and why the
+   PR is being submitted now. When the author seeks a merge, assess the case for
+   merging before the remaining work is done.
+
+Request changes before recommending a merge if the goal is unclear or out of step with
+current priorities, the diff contains unrelated work, the evidence leaves the claimed
+outcome unverified, or an unfinished PR lacks a sound reason to land now. In the review
+summary, state the goal, the scope judgment, the verified outcome with its numbers, and
+the resulting recommendation.
+
 ## Issue and pull request decisions
 
 1. Decide whether the underlying issue is worth fixing. Weigh its impact and scope
    against the cost and risk of a change. If it is not worth fixing, recommend
    declining it and explain why. If only part is worth fixing, identify that part.
-2. For the scope worth fixing, describe how you would solve it independently of the
-   pull request (PR). State the approach and its trade-offs.
+2. For the scope worth fixing, describe how you would solve it independently of the PR.
+   State the approach and its trade-offs.
 3. Compare the PR with your proposed approach and recommend one of these outcomes.
 
    - **A. Merge as is.** Choose this when the PR is ready to merge and solves the
