@@ -60,8 +60,9 @@ What works in simulation today:
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
 on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
-back yard. The drone now flies it through: its latest three flights all went through,
-with 15 or 16 of 22 reported sections right. Finding the house from the
+back yard. Of its latest four flights, three went through, with 15 or 16 right of 18 to
+24 reported sections (the best 16 of 20, with 12 problems); in the fourth the drone held
+and landed on the roof (below). Finding the house from the
 driveway, where the drone first sees only one corner of it, no longer turns the overview
 photo away from the house. The site prior, placed again as more of the site is measured,
 moves its margins, and they no longer close the way home along legs the drone has
@@ -73,14 +74,21 @@ is still hard:
   the pavilion were too short for the drone to measure as eaves, and the report left
   them out. Now what is left of the roof's lower edge is measured as short eaves and
   photographed, and what is still too short or broken is reported as not inspected,
-  with its side and height. Some ends in those corners are still missed.
+  with its side and height. Some ends in those corners are still missed. Where two wings
+  stand 2 m apart, the eave between them, lower than theirs, came apart into pieces under
+  a metre: each roof cell's slope was fitted over more than the gap and took in the
+  wings' roofs. Now a corner's cells face the side their roof drops on; in the latest
+  flight that eave was measured and photographed, and leaves found in its gutter. Seeing
+  into that gap from above is not yet reliable.
 - **A canopy by the takeoff point.** The canopy over the front door, 2.7 m up and
   under the house's gable end, was in no survey scan, and its gutter, with leaves in
   it, was never inspected. Now what the down camera saw of it, looking round from above
   the takeoff point right after takeoff, is measured too, and the way to its photo is
   found higher up round a tall tree; in the latest two flights it was photographed and
-  judged right. The cross gable's north-east gutter, 6 m up, is seen only in pieces
-  under a metre and reported not inspected: this is the next item.
+  judged right.
+- **Held in a margin, landed on the roof.** Once, at the back of the house, the 4.5 m
+  margin of a bare crown seen there closed every way on and home. The drone held for a
+  minute, then landed where it was: on the house's roof. This is the next item.
 - **Telling a roof from a tree.** Hand-written rules for this were frozen on 2026-12-04:
   they fit the simulation's box trees, not a real depth camera's noise. Until a model
   takes this over, a neighbour's gable seen in pieces is still taken for a bare crown,
@@ -206,21 +214,25 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
-还有一个凉亭。无人机现在能飞完全程：最近三次飞行都飞完了，报告的 22 段中有 15 或 16 段
-正确。从车道起飞时一开始只看得到房子
-的一个角，概览照片现在不会再背对房子。
+还有一个凉亭。最近四次飞行中三次飞完了全程，报告的 18 到 24 段中有 15 或 16 段正确
+（最好的一次 20 段中 16 段正确，12 个问题）；另一次悬停后降落在了屋顶上（见下）。
+从车道起飞时一开始只看得到房子的一个角，概览照片现在不会再背对房子。
 随着测到的场地越来越多，场地先验会重新对齐，余量也跟着移动；现在它不会再封住沿已经飞过
 的路线回家的路。回到车道上方后，无人机现在先停稳再交给 PX4 降落：以前以 3 米/秒水平飞回时，
 它被降落在 2 米开外，离车道旁的树只有 1.9 米。仍然困难的地方：
 
 - **角落里的水槽。** 两翼之间角落里和凉亭上的水槽太短，无人机测不成屋檐，报告就把它们
   漏掉了。现在屋面低边上剩下的部分会测成短屋檐并拍照，仍然太短或断开的部分在报告里写明
-  未检查，以及在哪一侧、多高。角落两端还有一些漏拍。
+  未检查，以及在哪一侧、多高。角落两端还有一些漏拍。两翼相距 2 米时，夹在两翼之间、比
+  它们低的那条屋檐，测量时会断成不到一米的几段：每个屋面格子的坡向是在比这条缝更宽的
+  范围内拟合的，把两侧翼的屋面也算了进去。现在角落里的格子按屋面往哪一侧下降来定朝向；
+  最近一次飞行中这条屋檐量出来并拍了照，找到了水槽里的落叶。从上方看清这条缝还不稳定。
 - **起飞点旁的雨篷。** 前门上方的雨篷高 2.7 米，在房子山墙端的下方，任何一次测绘扫描都
   没看到它，里面有落叶的水槽从来没被检查过。现在起飞后在起飞点上方环视时下视相机看到的
   部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近两次飞行中它都拍到了，判断
-  正确。十字山墙东北侧 6 米高的水槽只能零碎看到不到一米的几段，报告为未检查：这是下一项
-  工作。
+  正确。
+- **困在余量里，降落在屋顶上。** 有一次在房子后部，那里看到的光枝树冠的 4.5 米余量封住了
+  所有去路和回家的路。无人机悬停一分钟后原地降落，落在了房子的屋顶上。这是下一项工作。
 - **分辨屋顶和树。** 这类手写规则从 2026-12-04 起冻结：它们适合仿真里的方块树，不适合
   真实深度相机的噪声。在交给模型之前，零碎看到的邻居山墙仍会被当成光枝树冠，山墙端会
   被当成屋檐，代价是少一个测绘站点或错一段。有一次房子自己屋顶的西端被当成了树冠，
