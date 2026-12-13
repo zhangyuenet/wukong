@@ -407,7 +407,7 @@ several times in a row with no intervention (section 1).
 - Evaluate moving some of the models onboard
 - Explore a second scenario beyond houses, to verify that the platform is general
 
-## 8. Where it stands (2026-12-12)
+## 8. Where it stands (2026-12-13)
 
 Wukong runs in simulation only. What works there:
 
@@ -432,32 +432,30 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   14 of the 15 scenes plan without a problem (`sim/mission_check.py`; not `tree_corner`).
-  In Gazebo 13 have passed, some not every time. The knowledge base holds 62 episodes
+  In Gazebo 13 have passed, some not every time. The knowledge base holds 63 episodes
   and 2 skills.
-- **The owner's house** (a private scene): of its latest four flights three went
-  through, with 15 or 16 right of 18 to 24 reported sections (the best 16 of 20, with
-  12 problems); the fourth held and landed on the roof, which a hold no longer ends in
-  (held on purpose at three points since, it came back down within 0.5 m of the takeoff
-  point each time).
+- **The owner's house** (a private scene): its latest three flights all went through,
+  with 15 to 24 right of 22 to 29 reported sections (the best 24 of 29, with 7
+  problems). In all three the cross gable's gutter in the front gap was photographed,
+  its leaves found and nothing of it missed. A hold no longer ends on the roof (held on
+  purpose at three points, it came back down within 0.5 m of the takeoff point each
+  time).
 
 The README's "Where the project stands" says the same for its readers, with the
 commands to see it.
 
 ## 9. Next
 
-1. **The cross gable's gutter in the owner's front gap** (agreed 2026-12-12). Goal: it
-   is photographed and its three piles of leaves are found in three flights in a row,
-   with no margin broken and the offline scenes no worse. All three piles can be seen
-   from viewpoints 2 m clear of the house and 3 m clear of the trees; the measured eave
-   so far stops short of the two piles beside the east wing's gutter, and the gap is
-   not always seen from above.
-2. After it, in the order the owner chooses:
-   - the neighbour's roof edge, seen from the side and taken for a bare crown, that held
-     a flight at the back of the house (within the frozen rules: the prior's agreement,
-     or a model);
-   - the landings in place that remain (section 10);
-   - `tree_corner` and `two_storey_below_lip`, the two public scenes that do not pass;
-   - the rest of M4, starting with depth noise measured on real data (M6's first item).
+In the order the owner chooses:
+
+- the neighbour's roof edge, seen from the side and taken for a bare crown, that held a
+  flight at the back of the house (within the frozen rules: the prior's agreement, or a
+  model);
+- the north-west wing's long gutter on the owner's house, left out of the report whole
+  in one of the latest three flights, as in earlier ones;
+- the landings in place that remain (section 10);
+- `tree_corner` and `two_storey_below_lip`, the two public scenes that do not pass;
+- the rest of M4, starting with depth noise measured on real data (M6's first item).
 
 ## 10. Open issues and hard problems
 
@@ -466,10 +464,10 @@ commands to see it.
   a gable end for an eave: it costs a survey station or a wrong section, and once held a
   flight. A model is to take this over; until then only the site prior's agreement
   narrows a margin.
-- **Tight corners seen from above.** Short gutters between two wings and on the
-  pavilion: some ends are still missed. In front of the owner's front gap the edge ring's
-  station is pushed off by the prior's crown margin (3 m plus a placement error of
-  1.3 m to 1.8 m), and the gap's eave was not seen in one of six flights.
+- **Tight corners seen from above.** Short gutters on the pavilion and by the porch
+  canopy: some ends are still missed. A survey station whose way towards the ridge a
+  margin closes now moves up to 2 m along the edge; where none of those spots is free
+  either, it is still dropped.
 - **Results that come some of the time.** Townhouse rows at a 10 m depth range (each
   passed 4 of 6 runs); in shade, the lip's shadow on a clean gutter's bottom judged as
   silt (3 of 7 flights of one house); eaves measured short (`two_storey_below_lip`'s
