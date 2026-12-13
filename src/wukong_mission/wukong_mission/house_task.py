@@ -209,6 +209,10 @@ class SurveyConfig:
     # 横跨屋檐，73 度，6 米以下左右各约 4.6 米。close_neighbours 中，从一个角上只看到
     # 零碎几块的邻居屋面被当成了光秃树冠，它的余量伸到了屋檐上方。
     roof_inward: float = 3.0            # m
+    # ...and, where nothing that way is free, this far at most to either side along
+    # the edge: the narrower side of the down camera, 58 deg, reaches some 2.9 m
+    # either way 5.3 m below, so the middle of the edge stays in view.
+    roof_shift: float = 2.0             # m
     # Class A+D, after the low ring: above the roof again where nothing past its
     # outline was seen for at least unseen_edge along it (a porch's edge, low and in
     # front, behind a crown from the low ring), as a roof station. A+D 级，低圈之后：
@@ -2842,11 +2846,26 @@ class HouseTask(GutterTask):
         Away from face, free but for the building's part not seen yet
         (_free_but_unseen); None if nowhere. 屋顶站点能停的地方：原处，或者最多向
         屋脊方向（背离 face）挪 roof_inward；除了建筑没看到的部分以外须是空的。
+
+        Where none of those is free, the same up to roof_shift to either side
+        along the edge, the nearer first, still facing out. On the owner's scene
+        in Gazebo (2026-12-12) a spruce's zone covered the way towards the ridge
+        from the station meant for the front gap between the two wings; the
+        station was dropped, and the gap's gutter was never seen from above.
+        1.5 to 2 m along the edge the air was free.
         """
         dn, de = at[0] - face[0], at[1] - face[1]
         d = math.hypot(dn, de) or 1.0
-        for k in range(int(self.survey.roof_inward / step) + 1):
-            p = (round(at[0] + dn / d * k * step, 2), round(at[1] + de / d * k * step, 2))
+        dn, de = dn / d, de / d                      # inwards; (-de, dn) along the edge
+        inward = [k * step for k in range(int(self.survey.roof_inward / step) + 1)]
+        aside = [s * k * step for k in range(1, int(self.survey.roof_shift / step) + 1)
+                 for s in (1.0, -1.0)]
+        # Straight in first, as far as roof_inward; then the free spot nearest the
+        # station, aside and in: further in and aside, the edge leaves the view.
+        spots = [(0.0, y) for y in inward] + sorted(
+            ((x, y) for x in aside for y in inward), key=lambda q: math.hypot(*q))
+        for x, y in spots:
+            p = (round(at[0] + dn * y - de * x, 2), round(at[1] + de * y + dn * x, 2))
             if self._free_but_unseen(planner, (*p, alt)):
                 return p
         return None

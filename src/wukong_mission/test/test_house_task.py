@@ -1451,6 +1451,32 @@ def test_after_the_low_ring_class_a_d_goes_above_where_nothing_past_the_edge_was
     assert t._edge_stations() == []
 
 
+def test_a_roof_station_with_no_room_towards_the_ridge_moves_along_the_edge():
+    """
+    A tree's zone covers the station and the way towards the ridge: it moves along the edge.
+
+    The owner's scene in Gazebo: a spruce's zone covered the edge station meant
+    for the front gap between the wings, and every spot up to 3 m towards the
+    ridge; the station was dropped and the gap's gutter never seen from above.
+    """
+    from wukong_mission.house_task import SEEN_OTHER, SurveyConfig
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', facing=0.0)
+    cells = {(int(np.floor(n / 0.5)), int(np.floor(e / 0.5))): 10.0         # 1 m round (8.5, -2.5)
+             for n in np.arange(7.5, 9.5, 0.25) for e in np.arange(-3.5, -1.5, 0.25)
+             if math.hypot(n - 8.5, e + 2.5) <= 1.0}
+    tree = HeightField((0.0, 0.0), 0.5, cells, SEEN_OTHER, margin=3.0)
+    planner = Planner(dataclasses.replace(world().limits, no_fly=(tree,)), home=t.start)
+    at, face = (10.0, 0.0), (20.0, 0.0)                   # the edge runs east, out is north
+    assert not any(planner.free((10.0 - k * 0.5, 0.0, 11.0)) for k in range(7))
+    n, e = t._roof_spot(planner, at, face, 11.0)
+    assert planner.free((n, e, 11.0))
+    assert 0.0 < e <= SurveyConfig().roof_shift              # away from the tree, not past
+    assert 7.0 <= n <= 10.0                                  # not out past the edge
+    t.survey = dataclasses.replace(t.survey, roof_shift=0.0)
+    assert t._roof_spot(planner, at, face, 11.0) is None     # as before: dropped
+
+
 def test_the_house_is_on_the_owner_s_lot_however_a_neighbour_joins_on():
     """Two roofs across a gap filled by noise: one building, split where the lot ends."""
     from wukong_perception.heightmap import buildings, HeightMap
