@@ -130,6 +130,9 @@ def _parse_args(argv):
                    help='plan as M3 did, space not seen counting as free outside the house '
                         '(not safe; for comparison). By default the survey and photos fly '
                         'only through space seen free (M4 class A)')
+    p.add_argument('--hold-at-decision', type=int, default=0, metavar='N',
+                   help='sim: hold at the N-th decision as if its plan had failed the check, '
+                        'to fly the hold and what follows it (default: never)')
     p.add_argument('--depth-clock', default=PX4_CLOCK, choices=CLOCKS,
                    help=f'clock the depth images are stamped with: {PX4_CLOCK} for Gazebo '
                         f'(the simulation clock PX4 runs on), {COMPANION_CLOCK} for a real '
@@ -219,7 +222,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     for i, s in enumerate(skills, 1):
         say(f'           {i:2d}. {describe(s)}')
     try:
-        node = MissionNode(skills, MissionConfig(), task.world.limits, out_dir,
+        node = MissionNode(skills, MissionConfig(hold_at_decision=args.hold_at_decision),
+                           task.world.limits, out_dir,
                            name='run_task', frame='local', start=start)
     except PlanRejected as e:
         say(f'[run_task] no takeoff: {e}')

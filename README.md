@@ -44,7 +44,8 @@ What works in simulation today:
 - **Safety from geometry.** A forward and a down-looking depth camera map the site. The
   drone flies only through space its cameras have seen free, keeps 2 m from buildings
   and 3 m from trees (4.5 m from a bare crown), stays over the owner's lot, and checks
-  every plan before flying it. When no safe way is left, it holds, then lands where it is.
+  every plan before flying it. When no safe way is left, it holds for the pilot, then
+  goes back the way it came and lands where it took off.
 - **A site prior.** The heights of buildings and trees from open airborne lidar, fetched
   before takeoff. It only adds caution: the drone places it by what it measures, keeps
   clear of what it shows, and does not take off when snow is reported.
@@ -62,7 +63,7 @@ the town's open lidar, is the real target and the hardest case so far: neighbour
 on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
 back yard. Of its latest four flights, three went through, with 15 or 16 right of 18 to
 24 reported sections (the best 16 of 20, with 12 problems); in the fourth the drone held
-and landed on the roof (below). Finding the house from the
+and landed on the roof, which a hold no longer ends in (below). Finding the house from the
 driveway, where the drone first sees only one corner of it, no longer turns the overview
 photo away from the house. The site prior, placed again as more of the site is measured,
 moves its margins, and they no longer close the way home along legs the drone has
@@ -86,9 +87,13 @@ is still hard:
   the takeoff point right after takeoff, is measured too, and the way to its photo is
   found higher up round a tall tree; in the latest two flights it was photographed and
   judged right.
-- **Held in a margin, landed on the roof.** Once, at the back of the house, the 4.5 m
-  margin of a bare crown seen there closed every way on and home. The drone held for a
-  minute, then landed where it was: on the house's roof. This is the next item.
+- **Held in a margin.** Once, at the back of the house, the 4.5 m margin of what was
+  taken for a bare crown, a neighbour's roof edge seen from the side, closed every way on
+  and home. The drone held for a minute, then landed where it was: on the house's roof.
+  Now a hold nobody takes over goes back the way it came, along legs already flown, and
+  lands where it took off. Held on purpose at three points of the owner's flight, over
+  the roof among them, it came back down within 0.5 m of the takeoff point each time.
+  Why it held, the roof taken for a crown, is still open (below).
 - **Telling a roof from a tree.** Hand-written rules for this were frozen on 2026-12-04:
   they fit the simulation's box trees, not a real depth camera's noise. Until a model
   takes this over, a neighbour's gable seen in pieces is still taken for a bare crown,
@@ -201,7 +206,7 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   段报告为"部分检查"或"未检查"，绝不报"干净"。
 - **安全靠几何。** 前视和下视两个深度相机给场地建图。无人机只飞相机确认为空的空间，
   离建筑 2 米、离树 3 米（光枝树冠 4.5 米），不离开业主的地块，每个计划飞之前都要
-  通过检查。没有安全路线时先悬停，之后原地降落。
+  通过检查。没有安全路线时先悬停等飞手接管，之后沿原路飞回，在起飞点降落。
 - **场地先验。** 起飞前从公开的机载激光雷达数据取得建筑和树木的高度。它只增加谨慎：
   飞行中用实测把它对齐，避开它显示的东西；报告有积雪就不起飞。
 - **AI 引擎可切换。** 默认用 Claude，已有 Gemini 适配；换上的引擎必须先通过一组检查
@@ -215,7 +220,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
 还有一个凉亭。最近四次飞行中三次飞完了全程，报告的 18 到 24 段中有 15 或 16 段正确
-（最好的一次 20 段中 16 段正确，12 个问题）；另一次悬停后降落在了屋顶上（见下）。
+（最好的一次 20 段中 16 段正确，12 个问题）；另一次悬停后降落在了屋顶上，现在悬停不会再
+这样结束（见下）。
 从车道起飞时一开始只看得到房子的一个角，概览照片现在不会再背对房子。
 随着测到的场地越来越多，场地先验会重新对齐，余量也跟着移动；现在它不会再封住沿已经飞过
 的路线回家的路。回到车道上方后，无人机现在先停稳再交给 PX4 降落：以前以 3 米/秒水平飞回时，
@@ -231,8 +237,11 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   没看到它，里面有落叶的水槽从来没被检查过。现在起飞后在起飞点上方环视时下视相机看到的
   部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近两次飞行中它都拍到了，判断
   正确。
-- **困在余量里，降落在屋顶上。** 有一次在房子后部，那里看到的光枝树冠的 4.5 米余量封住了
-  所有去路和回家的路。无人机悬停一分钟后原地降落，落在了房子的屋顶上。这是下一项工作。
+- **困在余量里。** 有一次在房子后部，一段从侧面看到的邻居屋檐被当成了光枝树冠，它的
+  4.5 米余量封住了所有去路和回家的路。无人机悬停一分钟后原地降落，落在了房子的屋顶上。
+  现在悬停无人接管时，无人机沿飞来的原路（都是已经飞过的航段）飞回，在起飞点降落。在业主
+  房子的飞行中故意在三个位置让它悬停（其中一处在屋顶上方），每次都落在离起飞点 0.5 米以内。
+  它为什么会被困，即屋顶被当成树冠，仍未解决（见下）。
 - **分辨屋顶和树。** 这类手写规则从 2026-12-04 起冻结：它们适合仿真里的方块树，不适合
   真实深度相机的噪声。在交给模型之前，零碎看到的邻居山墙仍会被当成光枝树冠，山墙端会
   被当成屋檐，代价是少一个测绘站点或错一段。有一次房子自己屋顶的西端被当成了树冠，

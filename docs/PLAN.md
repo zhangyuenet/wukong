@@ -1365,6 +1365,46 @@ decisions are the owner's):
   2.5 m, was measured in one. The edge ring's station over the gap is pushed off by the
   site prior's crown margin there: 3 m and the placement's 1.3 m to 1.8 m.
 
+- **Back the way it came after a hold** (2026-12-12, step 6).
+  Goal: a drone held with no way on or home, and nobody taking over, never lands anywhere
+  but where it took off. Done when held in Gazebo at three points of the owner's flight
+  it comes back down at the takeoff point with no margin broken, the evaluator reports
+  any flight that ends elsewhere, and the offline scenes plan as on main.
+
+  In `log/eval_m2/20261212-165651` the drone held above the back of the house, and after
+  a minute with nobody taking over `Mission` landed it where it was, on the roof, 7.4 m
+  up. The score did not say so. Of 372 flights kept, 33 had ended away from where they
+  took off: six after such a hold (five on the ground, one on that roof), 19 when the
+  simulator stalled and PX4, with no position, landed where it was, four when PX4 took
+  over, and three back home but 2.1 m to 3.0 m off. Now:
+  - After `handover_wait` the drone goes back through the points it flew, last to first
+    (`Mission._back_out`). Each leg was flown already; a loop flown in between is left
+    out, each leg faces the way it goes, and it lands from the first point above the
+    takeoff point for the rest of the way. What closed the way is not looked at: the
+    risk of something moved into it since is accepted, as for a depth failure (L5).
+  - `sim/evaluate.py` reports NOT BACK when the flight's true end is more than 2 m level
+    or 0.5 m in height from where it took off.
+  - `run_task --hold-at-decision N` (`HOLD_AT=N ./scripts/eval_m2.sh`), simulation only,
+    holds at the N-th decision as if its plan had failed the check, to fly the hold.
+
+  The 165651 flight's points, rebuilt from its log, give 7 legs and 38 m back, 6.8 m from
+  the nearest tree and 2.6 m from the nearest building, as flown in. Flown three times
+  with the hold set, without a model (the hold is geometry), no margin broken in any:
+  - `log/eval_m2/20261212-212754`, decision 12, at the back of the house just past the
+    wings' ends, 11.4 m up: 8 legs and 55 m back, down 0.03 m from the takeoff point;
+  - `-213531`, decision 9, in front of the house by the front gap: 3 legs and 17 m,
+    down 0.48 m from it;
+  - `-214553`, decision 16, over the east wing's roof: 14 legs and 71 m, down 0.21 m
+    from it.
+  Offline (`sim/mission_check.py`), all 15 scenes plan as on main (`tree_corner` still
+  fails, as there).
+
+  Outcome: goal met. Not in it, each its own goal: why 165651 held (a neighbour's roof
+  edge, seen from the side, taken for a bare crown, decision 18); and the landings in
+  place that remain, when PX4 loses the position, when its estimate resets, and when a
+  leg times out. Next: the cross gable's gutter in the front gap, its three piles found
+  in three flights in a row (the goal the entry above did not reach).
+
 **Status (2026-12-03)**: in progress, sensor class A only. The details and measurements
 are in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 9.
 - Done:
