@@ -3217,7 +3217,7 @@ class HouseTask(GutterTask):
         if unit_rect is not None:
             # _unit_eaves has done the ends: past a party wall is the neighbour's.
             # 两端已由 _unit_eaves 处理：共用墙另一侧是邻居家。
-            cfg = dataclasses.replace(cfg, end_margin=0.0, wall_margin=0.0)
+            cfg = dataclasses.replace(cfg, end_margin=0.0, wall_margin=0.0, under_margin=0.0)
         planner = Planner(limits, home=self.start)
         here, cur = self._plan_start(pose, planner), tuple(round(float(v), 2) for v in pose[:3])
 

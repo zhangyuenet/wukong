@@ -41,9 +41,18 @@ class InspectionConfig:
     # 屋檐一端紧挨更高的楼体（车库屋面接主楼墙）时多拍这么远：扫描没对齐时，高墙在高度图
     # 里会盖到低屋面上，测得的屋檐比实际短，短多少取决于没对齐的程度（无漂移时不到 0.1 米，
     # Gazebo 中 1.0 到 1.2 米）。拍过头的部分只是墙。
-    # So too where it meets the edge of a higher roof, its gutter running on under
-    # that edge (runs_under): past the real end the photo shows that roof.
     wall_margin: float = 1.2
+    # ...and this far past the line of a higher eave, where the eave meets the
+    # edge of a higher roof and its gutter runs on under that edge (under_line):
+    # past the real end the photo shows that roof. That edge, as measured, is
+    # spread out over the lower roof by 0.2 to 0.35 m in the owner's scene in
+    # Gazebo (2026-12-13), and the lower eave stops 0.05 to 0.2 m short of it.
+    # wall_margin there made an eave 1.3 m long 3.7 m with both ends under a
+    # wing's edge: two segments, the first mostly past the real end, its middle
+    # under a spruce's margin, photographed only from the side; 0.7 m past the
+    # measured end fell 0.5 m short of the gutter's end once, where the eave
+    # stopped 0.2 m short of the wing's line.
+    under_margin: float = 0.7
 
 
 @dataclass
@@ -146,10 +155,10 @@ def runs_into_taller(e: Eave, at_end: bool, surfaces: Sequence[HeightField],
     return False
 
 
-def runs_under(e: Eave, at_end: bool, eaves: Sequence[Eave], over: float = 0.1,
-               reach: float = 1.0, back: float = 0.3, beyond: float = 0.6) -> bool:
+def under_line(e: Eave, at_end: bool, eaves: Sequence[Eave], over: float = 0.1,
+               reach: float = 1.0, back: float = 0.3, beyond: float = 0.6) -> Optional[float]:
     """
-    Whether one end of the eave meets the line of a higher eave, which crosses it there.
+    How far past one end of the eave the line of a higher eave crosses it; None if none does.
 
     That is a lower roof meeting the edge of a higher one: its gutter runs on
     under the higher roof's edge, and in the height map that edge, spread by
@@ -158,19 +167,21 @@ def runs_under(e: Eave, at_end: bool, eaves: Sequence[Eave], over: float = 0.1,
     Another of `eaves` at least `over` higher, turned 60 to 120 degrees and
     facing back towards this end (its roof lies past the end, over the line;
     at an outside corner the other eave faces away), whose line crosses this
-    one's from `back` before the end to `reach` past it, within `beyond` of
-    that eave's own ends. In the owner's scene in Gazebo
-    (2026-12-12) the cross gable's eave in the front gap, 0.2 m below the
-    wings', was measured 0.15 to 0.45 m short of the wing's eave line in four
-    flights; two piles of leaves lay there, partly under the wing's edge, and
-    the photo, 0.3 m past the end, showed less than half of either.
+    one's from `back` before the end (negative) to `reach` past it, within
+    `beyond` of that eave's own ends; the nearest such crossing. In the
+    owner's scene in Gazebo (2026-12-12) the cross gable's eave in the front
+    gap, 0.2 m below the wings', was measured 0.15 to 0.45 m short of the
+    wing's eave line in four flights; two piles of leaves lay there, partly
+    under the wing's edge, and the photo, 0.3 m past the end, showed less
+    than half of either.
     """
     if e.length < 1e-6:
-        return False
+        return None
     sign = 1.0 if at_end else -1.0
     dn = sign * (e.end[0] - e.start[0]) / e.length
     de = sign * (e.end[1] - e.start[1]) / e.length
     a = e.end if at_end else e.start
+    found: Optional[float] = None
     for f in eaves:
         if f is e or f.length < 1e-6 or f.height < e.height + over:
             continue
@@ -187,8 +198,8 @@ def runs_under(e: Eave, at_end: bool, eaves: Sequence[Eave], over: float = 0.1,
         t = (fn * qe - fe * qn) / den
         s = (dn * qe - de * qn) / den
         if -back <= t <= reach and -beyond <= s <= f.length + beyond:
-            return True
-    return False
+            found = t if found is None else min(found, t)
+    return found
 
 
 # Shorter runs past an eave's end are not taken for the roof going on: a measured
@@ -285,10 +296,10 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     its judged part showing nothing of others (points of the other buildings,
     pathplan.shows_others). building: the house alone, for where an eave runs
     into a taller part of it (default: surfaces); where it meets a higher one of
-    `eaves`, it is photographed as far past its end (runs_under). A segment
+    `eaves`, under_margin past that eave's line (under_line). A segment
     that cannot be photographed is skipped, with the reason recorded. Ends at
-    home's position at a safe
-    altitude, so a following ReturnHome only has to land.
+    home's position at a safe altitude, so a following ReturnHome only has to
+    land.
 
     gimbal: the vehicle has the gimbal camera (sensor class A+D). Each segment is
     then photographed from above first (the viewpoint ladder's level 0,
@@ -308,10 +319,16 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     # Viewpoints for every segment first. 先为每一段选好视点。
     plans = []
     for e in eaves:
-        before, after = (max(cfg.end_margin, cfg.wall_margin)
-                         if cfg.wall_margin > 0 and (runs_into_taller(e, at_end, building)
-                                                     or runs_under(e, at_end, eaves))
-                         else cfg.end_margin for at_end in (False, True))
+        margins = []
+        for at_end in (False, True):
+            under = under_line(e, at_end, eaves) if cfg.under_margin > 0 else None
+            if cfg.wall_margin > 0 and runs_into_taller(e, at_end, building):
+                margins.append(max(cfg.end_margin, cfg.wall_margin))
+            elif under is not None:
+                margins.append(max(cfg.end_margin, under + cfg.under_margin))
+            else:
+                margins.append(cfg.end_margin)
+        before, after = margins
         e = _extended(e, before, after)
         n = segments_for(e, cfg.segment_length)
         views = []

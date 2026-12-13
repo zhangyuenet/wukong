@@ -10,7 +10,7 @@ import pytest
 from wukong_flight.skills import (Box, check_plan, Cylinder, GoTo, HeightField, Land, Limits,
                                   ReturnHome, Takeoff, TakePhoto)
 from wukong_mission.inspection import (InspectionConfig, lengthened, plan_inspection,
-                                       runs_into_taller, runs_under)
+                                       runs_into_taller, under_line)
 from wukong_mission.pathplan import (CAMERA_ABOVE_BODY, choose_viewpoint, line_of_sight, Planner,
                                      PointSight, shows_others)
 from wukong_perception.geometry import Eave, segments_for
@@ -140,16 +140,17 @@ def test_a_lower_eave_is_photographed_on_past_its_end_under_a_higher_roof_s_edge
     gap = Eave('short upper northeast gutter', (10.0, -2.0), (10.0, -0.4), 6.0, 0.0)
     wing = Eave('short upper northwest gutter', (10.0, 0.0), (12.0, 0.0), 6.2, 270.0)
     other = Eave('short upper southeast gutter', (10.0, -2.5), (12.0, -2.5), 6.05, 90.0)
-    assert runs_under(gap, True, [gap, wing, other])            # 0.4 m on, the wing's line
-    assert not runs_under(gap, False, [gap, wing, other])       # that wing not 0.1 m higher
-    assert not runs_under(wing, False, [gap, wing, other])      # the wing is the higher one
+    assert under_line(gap, True, [gap, wing, other]) == pytest.approx(0.4)   # the wing's line
+    assert under_line(gap, False, [gap, wing, other]) is None   # that wing not 0.1 m higher
+    assert under_line(wing, False, [gap, wing, other]) is None  # the wing is the higher one
     far = Eave('upper northwest gutter', (13.0, 0.0), (15.0, 0.0), 6.2, 270.0)
-    assert not runs_under(gap, True, [gap, far])                # its line, not the eave
+    assert under_line(gap, True, [gap, far]) is None            # its line, not the eave
     along = Eave('upper north gutter', (10.0, 0.5), (10.0, 3.0), 6.2, 0.0)
-    assert not runs_under(gap, True, [gap, along])              # the same way: no corner
+    assert under_line(gap, True, [gap, along]) is None          # the same way: no corner
     corner = Eave('upper east gutter', (10.0, 0.0), (6.0, 0.0), 6.2, 90.0)
-    assert not runs_under(gap, True, [gap, corner])             # faces away: a corner outside
-    # Photographed wall_margin past that end, end_margin past the other.
+    assert under_line(gap, True, [gap, corner]) is None         # faces away: a corner outside
+    # Photographed under_margin past the higher eave's line; wall_margin at the annex's
+    # taller wall.
     # The L house's annex eave (2.8 m) meets a higher roof's west eave (3.0 m) at its east end.
     annex = Eave('lower south gutter', (10.0, 6.0), (10.0, 10.0), 2.8, 180.0)
     side = Eave('lower west gutter', (10.3, 10.3), (15.0, 10.3), 3.0, 270.0)
@@ -158,7 +159,24 @@ def test_a_lower_eave_is_photographed_on_past_its_end_under_a_higher_roof_s_edge
                                     LIMITS, cfg)
     lo, hi = _stretch(targets, 'lower south gutter')
     assert lo == pytest.approx(6.0 - cfg.wall_margin, abs=0.01)     # the taller wall, as before
-    assert hi == pytest.approx(10.0 + cfg.wall_margin, abs=0.01)    # under the higher edge
+    assert under_line(annex, True, [annex, side]) == pytest.approx(0.3)
+    assert hi == pytest.approx(10.3 + cfg.under_margin, abs=0.01)   # under the higher edge
+    # Under a higher edge at both ends, 1.5 m apart as measured (the owner's front gap,
+    # 1.84 m between the wings' eaves, their edges spread over the gap), the eave
+    # between them stays one segment.
+    lo_wing = Eave('wing south gutter', (8.0, -1.75), (12.0, -1.75), 6.2, 90.0)
+    hi_wing = Eave('wing north gutter', (8.0, -0.25), (12.0, -0.25), 6.2, 270.0)
+    gap = Eave('gap east gutter', (10.0, -1.65), (10.0, -0.35), 6.0, 0.0)
+    assert under_line(gap, False, [gap, lo_wing, hi_wing]) == pytest.approx(0.1)
+    assert under_line(gap, True, [gap, lo_wing, hi_wing]) == pytest.approx(0.1)
+    _, targets, skipped = plan_inspection([gap, lo_wing, hi_wing], [l_house()],
+                                          (4.0, 0.0, 6.4), (0.0, 0.0), LIMITS, cfg)
+    ends = [(t.start, t.end, t.segments) for t in list(targets.values()) + skipped
+            if t.gutter == 'gap east gutter']
+    assert [n for _, _, n in ends] == [1]
+    (a, b, _), = ends
+    assert sorted((a[1], b[1])) == pytest.approx(
+        [-1.75 - cfg.under_margin, -0.25 + cfg.under_margin], abs=0.01)
 
 
 def test_a_rising_roof_is_not_a_taller_wall():
