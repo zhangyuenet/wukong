@@ -435,11 +435,13 @@ Wukong runs in simulation only. What works there:
   In Gazebo 13 have passed, some not every time. The knowledge base holds 63 episodes
   and 2 skills.
 - **The owner's house** (a private scene): its latest three flights all went through,
-  with 15 to 24 right of 22 to 29 reported sections (the best 24 of 29, with 7
-  problems). In all three the cross gable's gutter in the front gap was photographed,
-  its leaves found and nothing of it missed. A hold no longer ends on the roof (held on
-  purpose at three points, it came back down within 0.5 m of the takeoff point each
-  time).
+  with 17 to 22 right of 23 to 28 reported sections (the best 22 of 28, with 7
+  problems). In all three the cross gable's gutter in the front gap was photographed
+  from above, its leaves found and nothing of it missed. Of the eleven flights flown
+  that day while that was worked on, one held where a neighbour's roof edge was taken for a bare crown, and one was
+  inspected as a townhouse unit, the model having judged the house so from the overview
+  photos. A hold no longer ends on the roof: held on purpose at three points, and held
+  once by that roof edge, it came back the way it came and landed at the takeoff point.
 
 The README's "Where the project stands" says the same for its readers, with the
 commands to see it.
@@ -448,9 +450,9 @@ commands to see it.
 
 In the order the owner chooses:
 
-- the neighbour's roof edge, seen from the side and taken for a bare crown, that held a
-  flight at the back of the house (within the frozen rules: the prior's agreement, or a
-  model);
+- the neighbour's roof edge, seen from the side and taken for a bare crown, that held
+  two flights at the back of the house (within the frozen rules: the prior's agreement,
+  or a model);
 - the north-west wing's long gutter on the owner's house, left out of the report whole
   in one of the latest three flights, as in earlier ones;
 - the landings in place that remain (section 10);
@@ -469,7 +471,8 @@ In the order the owner chooses:
   margin closes now moves up to 2 m along the edge; where none of those spots is free
   either, it is still dropped.
 - **Results that come some of the time.** Townhouse rows at a 10 m depth range (each
-  passed 4 of 6 runs); in shade, the lip's shadow on a clean gutter's bottom judged as
+  passed 4 of 6 runs); the house type, judged by the model from the overview photos (the
+  owner's detached house taken once for a townhouse's middle unit, in 38 flights); in shade, the lip's shadow on a clean gutter's bottom judged as
   silt (3 of 7 flights of one house); eaves measured short (`two_storey_below_lip`'s
   porch); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap, its
   south end within the spruce's margin.
