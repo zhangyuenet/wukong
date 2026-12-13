@@ -11,7 +11,7 @@ For installation, your first flight, and current test results, start with the
 
 | Component | Version | Notes |
 |---|---|---|
-| Ubuntu | 24.04 LTS (ARM64) | VMware Fusion virtual machine; the host is a MacBook Air M2 |
+| Ubuntu | 24.04 LTS (ARM64) | VMware Fusion virtual machine on an Apple Silicon Mac |
 | ROS 2 | Jazzy | The LTS release that goes with Ubuntu 24.04 |
 | Gazebo | Harmonic | The version supported by both PX4 and ROS 2 Jazzy |
 | PX4 | v1.17.0 | Version pinned by this project |
@@ -40,8 +40,8 @@ All version numbers are kept in [scripts/versions.env](../scripts/versions.env) 
 Before you start, check these in the VMware Fusion virtual machine settings:
 
 - **Display → Accelerate 3D Graphics**: on. Gazebo needs OpenGL 3.3 or later.
-- **Processors**: the M2 has 8 cores; giving the VM 6 makes builds a good deal faster
-  (it currently has 4).
+- **Processors**: give the VM most of the host's cores (6 of 8, for example); builds
+  are a good deal faster than with 4.
 - **Memory**: about 12GB is enough.
 - **Disk**: leave at least 30GB free. The PX4 source plus build output is about 10GB.
 

@@ -8,7 +8,7 @@ conditions:
   data: simulation
   platform: X500 quadcopter with PX4's gimbal, a forward and a down-looking depth camera
     (class A+D), PX4 SITL, Gazebo, ROS 2 Jazzy; all in one VMware virtual machine on an
-    Apple M2 laptop
+    Apple Silicon laptop
   sensor: the mission node's vehicle state; the true poses recorded by sim/truth_pose.py,
     a process of its own reading Gazebo
   scene: close_neighbours (2026-12-05), tree_front_prior (2026-12-06)

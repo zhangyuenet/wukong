@@ -137,7 +137,7 @@ different computation from the method's.
 
 - Light: the share says the bottom is in view, not that it is lit. In shade, from above,
   the model took the lip's and the roof's shadow on the bottom of a clean gutter for "a
-  flat grey layer" of silt three times in seven flights of the same house (wukong, PLAN.md
+  flat grey layer" of silt three times in seven flights of the same house (wukong, PLAN_LOG.md
   M4, 2026-12-05).
 - A real gutter: its lip may curl inward (a K-style gutter's front bead), its depth and
   width differ, its bottom is not flat, and it sags.

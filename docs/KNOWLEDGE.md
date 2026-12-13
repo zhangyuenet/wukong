@@ -124,7 +124,7 @@ answer. Cases make a lesson checkable; without them a skill is only an opinion.
   a `KEEP` file in the run naming the episode.
 - **Size**: at most 1 MB per case and 10 MB per skill. Crop to the moment and the region
   that matter.
-- **Privacy**: only simulation data goes into the repository (PLAN.md section 10). A case
+- **Privacy**: only simulation data goes into the repository (PLAN.md section 14). A case
   from a real flight or a real photo goes under `private/knowledge/<skill>/` (not
   committed). It is listed in `cases.json` with `"private": true`, and `evaluate.py`
   skips it when the file is absent. The evaluation result on it may be written in the
@@ -234,7 +234,7 @@ without the usual development steps.
   the skill, all in the same commit.
 - At the end of a milestone, read the episodes since the last one. Collect the ones that
   support the same capability, and propose new skills or level changes.
-- Old development notes (OBSTACLE_AVOIDANCE.md section 9, the re-checks in PLAN.md) are
+- Old development notes (OBSTACLE_AVOIDANCE_LOG.md and PLAN_LOG.md) are
   not converted wholesale. When a skill needs one of them, write it up as an episode,
   marked E0 evidence if its data are gone.
 

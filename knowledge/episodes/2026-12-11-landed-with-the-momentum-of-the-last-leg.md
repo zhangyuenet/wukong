@@ -59,7 +59,7 @@ going, as ReturnHome holds the home point.
 - Unit tests: over the point at 3 m/s, neither ReturnHome nor Land asks PX4 to land
   until the vehicle has slowed; a vehicle that never slows is landed after the brake
   timeout. Both fail on the old code.
-- Gazebo with the change: see docs/PLAN.md, "Still before landing".
+- Gazebo with the change: see docs/PLAN_LOG.md, "Still before landing".
 
 ## Lesson
 

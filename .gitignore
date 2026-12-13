@@ -113,6 +113,8 @@ checkpoints/
 # 6. AI assistant local state
 # ============================================================
 .claude/settings.local.json
+# Claude Code's notes about one development machine, kept private
+.claude/CLAUDE.md
 .claude/*.local.*
 CLAUDE.local.md
 .aider*
