@@ -96,7 +96,8 @@ the gutter's bottom, below its outer lip, as wet leaves and silt do.
 
 ### Project status
 
-Snapshot of 2026-12-03, with 10 m as the default depth cutoff. The detailed history is in the [roadmap](PLAN.md) and
+Snapshot of 2026-12-03, with 10 m as the default depth cutoff. Where the project stands now is in the [roadmap](PLAN.md) section 8; the
+detailed history up to 2026-12-12 is in the [plan log](PLAN_LOG.md) and the
 [obstacle-avoidance notes](OBSTACLE_AVOIDANCE.md).
 
 | Stage | What the evidence shows |
@@ -255,8 +256,8 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/basic/truth.json
 
 ### 项目进度
 
-以下为 2026-12-03 的进度，默认深度截断值为 10 米。详细记录见[路线图](PLAN.md)与
-[避障设计](OBSTACLE_AVOIDANCE.md)。
+以下为 2026-12-03 的进度，默认深度截断值为 10 米。当前进展见[路线图](PLAN.md)第 8 节；到 2026-12-12 为止的详细记录见
+[计划日志](PLAN_LOG.md)与[避障设计](OBSTACLE_AVOIDANCE.md)。
 
 | 阶段 | 现有验证结果 |
 |---|---|

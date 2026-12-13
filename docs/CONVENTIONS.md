@@ -77,6 +77,11 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
   how the shown scene goes, updates that section in the same pull request. Installing
   and the first run that checks the setup belong in docs/GETTING_STARTED.md, not in the
   README.
+- docs/PLAN.md is the plan: the goals, how the project got here, where it stands, what
+  comes next, and the open problems. It changes when one of those does; it is not a log
+  of changes. A pull request states its goal first and ends with whether it was met, and
+  what a change taught goes into a knowledge episode. docs/PLAN_LOG.md is the log the
+  plan kept until 2026-12-12, archived; nothing is added to it.
 - Comments say "why", especially traps already fallen into and safety trade-offs; for
   example, why `mission.py` brakes before landing.
 
@@ -164,7 +169,7 @@ with environment variables):
 
 - Commit messages are in English: the first line sums up the change, the body says why.
 - Before committing, check that nothing breaks the privacy rules of [PLAN.md](PLAN.md)
-  section 10.
+  section 14.
 - When a change teaches something beyond the one bug (a problem found in simulation, a
   flight or a review; a method confirmed under new conditions; an approach given up),
   the same commit adds an episode to `knowledge/episodes/`, and updates or starts the

@@ -512,8 +512,8 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   cells swept between sample points are not missed either.
 - **Viewpoint ladder**: like a person, if one way does not work, try the next (revised
   2026-12-04: level 0 is new, the others moved down one):
-  0. **From above** (implemented 2026-12-05, `pathplan.above_viewpoint`, [PLAN.md](PLAN.md)
-     M4): the gimbal
+  0. **From above** (implemented 2026-12-05, `pathplan.above_viewpoint`,
+     [PLAN_LOG.md](PLAN_LOG.md) M4): the gimbal
      camera looks down into the gutter from above and just outside the eave. Over the
      simulated lip (0.13 m above a bottom 0.16 m wide) the bottom shows from about 40°
      above for the strip along the house, about 58° for half of it, and nearly straight
@@ -1099,7 +1099,7 @@ review, and items 12–16 were added)
     simulated debris may lie below the lip (L1, section 5).
 20. **A site prior from open data only adds caution** (principle 1): it may add an
     obstacle, widen a margin or choose a strategy, never make space free. Google Maps
-    Platform content is not used (PLAN.md section 10).
+    Platform content is not used (PLAN.md section 14).
 21. **An abort lands at the nearest spot known to be safe**, by how soon it must land
     (L5); a safe abort is never a safety failure, and scoring never limits safety. Planned
     routes stay over the owner's lot; only an emergency crosses a neighbour's lot or lands
@@ -2316,20 +2316,20 @@ Revised on 2026-12-04 ([PLAN.md](PLAN.md) M4): rules that tell what a thing is a
 gimbal, class B):
 
 4. Gutter debris below the lip in the scene generator, and the current code's baseline
-   against it. Done 2026-12-04 ([PLAN.md](PLAN.md) M4): every one of the 9 sections with
+   against it. Done 2026-12-04 ([PLAN_LOG.md](PLAN_LOG.md) M4): every one of the 9 sections with
    debris below the lip was judged clean from level photos 7–15° down, where the debris
    shows from 20–40° (`log/eval_m2/20261204-202804`, `20261204-210533`).
 5. The gimbal photo camera and the down-looking depth camera in Gazebo (class A+D, as
-   planned for the real drone). Done 2026-12-04 ([PLAN.md](PLAN.md) M4): both checked
+   planned for the real drone). Done 2026-12-04 ([PLAN_LOG.md](PLAN_LOG.md) M4): both checked
    against the scene's truth from the true pose; the gimbal photographs the gutters from
    step 6a on.
 6. The viewpoint ladder from above (L1, level 0), and surveying from above the roof, on a
    generic scene with close neighbours on both long sides and woods behind. Split on
-   2026-12-05: 6a, photos from above, done ([PLAN.md](PLAN.md) M4); 6b, surveying from above
+   2026-12-05: 6a, photos from above, done ([PLAN_LOG.md](PLAN_LOG.md) M4); 6b, surveying from above
    the roof on that scene (`close_neighbours`), done the same day: the owner's lot bounds
    every leg, class A+D comes straight down where its down camera sees the column free,
    and the roof ring surveys from above the roof's edge where the high ring cannot stand
-   ([PLAN.md](PLAN.md) M4). Since 2026-12-09 it goes above the roof again after the low
+   ([PLAN_LOG.md](PLAN_LOG.md) M4). Since 2026-12-09 it goes above the roof again after the low
    ring where nothing past the roof's edge was seen (`HouseTask._edge_stations`,
    `heightmap.unseen_edges`).
 7. The site prior's interface; in simulation, priors made from the scene with errors

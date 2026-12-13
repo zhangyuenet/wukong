@@ -10,7 +10,7 @@ satellite fix gives them) from tiles of one survey (LAS or LAZ, COPC or not, on 
 grid, as Ontario's Classified Point Cloud is), and writes the site prior
 (wukong_mission.prior) to DIR: prior.npz, its height grids, and prior.yaml, the map's
 `prior:` section. What is fetched for the owner's address stays in private/ (PLAN.md
-section 10).
+section 14).
 
 The grids are those of the prior: 0.5 m cells in the local frame, north and east of the
 takeoff point, heights above its ground; in each cell the highest point of its layer,

@@ -89,7 +89,7 @@ Three things, two of them in the simulation.
   1.1 to 1.4 m, and the pavilion's two eaves. The two pieces left lie on the cross
   block's south-west gutter, which no viewpoint can photograph, and over the canopy.
 - Gazebo, flown three times with the change, by mistake without the scene's site prior
-  (docs/PLAN.md, "Still before landing"). `log/eval_m2/20261211-151007` and
+  (docs/PLAN_LOG.md, "Still before landing"). `log/eval_m2/20261211-151007` and
   `-154116` ended their surveys at high ring station 1 with no photo; main's code
   replays both flights' decisions the same (the back yard's bare trees, seen whole
   only from high ring station 0, put it within their margin, and a piece of the
