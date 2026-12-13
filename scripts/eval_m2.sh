@@ -11,6 +11,8 @@
 #   DEPTH_RANGE=18.5 ./scripts/eval_m2.sh   # depth readings beyond 18.5 m dropped (default 10)
 #   HOUSE_ANSWER=sim/answers/row_end_judged_middle.json ./scripts/eval_m2.sh row_end
 #                                           # the house type as once answered, not asked again
+#   HOLD_AT=12 ./scripts/eval_m2.sh owner_home  # hold at the 12th decision as if refused:
+#                                           # flies the hold for the pilot and what follows it
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:
@@ -39,6 +41,7 @@ flags=()
 [ -n "${FLY_UNSEEN:-}" ] && flags+=(--fly-unseen)
 [ -n "${HOUSE_ANSWER:-}" ] && flags+=(--house-answer "$(realpath "$HOUSE_ANSWER")")
 [ -n "${DEPTH_RANGE:-}" ] && export WUKONG_DEPTH_RANGE="$DEPTH_RANGE"
+[ -n "${HOLD_AT:-}" ] && flags+=(--hold-at-decision "$HOLD_AT")
 
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2

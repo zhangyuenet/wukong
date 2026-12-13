@@ -315,7 +315,8 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                     problems += [f'decide {s.label} rejected: {e}' for e in check.errors[:3]]
                     # Same rule as Mission: with new limits, the rest of the old
                     # plan must pass on them too, or the vehicle holds for the
-                    # pilot and lands. 与 Mission 相同：旧计划剩下的部分也要按新约束通过。
+                    # pilot, then goes back the way it came.
+                    # 与 Mission 相同：旧计划剩下的部分也要按新约束通过。
                     old = plan[i + 1:]
                     if new_limits is not None and old:
                         if not check_plan(old, lim, start, initial=pos, flown=trail).ok:

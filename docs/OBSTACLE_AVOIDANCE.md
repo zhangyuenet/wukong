@@ -824,10 +824,14 @@ spots, with the time to reach each. How soon to land decides how far to go:
 | A sudden battery fault or a strong gust | Seconds | First move level away from walls and crowns into open space (a few seconds), then land at the nearest safe spot; no climb, no gap |
 | A motor or power failure | None | PX4 comes straight down; a hardware failure, counted apart |
 
-Today a hold that nobody takes over lands in place after 60 s
-(`MissionConfig.handover_wait`): to be replaced by the nearest safe spot before the real
-drone. A safe abort is never a safety failure ([PLAN.md](PLAN.md) section 1, outcomes);
-landing on a roof or in a tree is.
+A hold that nobody takes over goes back the way it came after 60 s
+(`MissionConfig.handover_wait`, `Mission._back_out`) and lands at the takeoff point. Every
+leg of the way back was flown already; it cannot guard against something moved into the
+way since, the risk accepted as for a depth failure below. Until 2026-12-12 it landed
+where it held, and in the owner's scene in Gazebo that was once on the roof. Before the
+real drone it still needs a nearer safe spot for when the battery cannot reach home. A
+safe abort is never a safety failure ([PLAN.md](PLAN.md) section 1, outcomes); landing
+on a roof or in a tree is.
 
 **What remains after a failure**: for each failure, state the remaining capabilities, the
 allowed actions, how long to wait, and who is in control.
@@ -845,7 +849,7 @@ allowed actions, how long to wait, and who is in control.
 |---|---|
 | L3 brakes, unknown obstacle ahead | Hover, add the new points to the grid, replan a detour (still meeting this class's constraints); if it cannot get past, skip the current target |
 | Several brakes in a row | End the inspection, return |
-| Return route blocked by something new | Brake, go around within the space seen; if it cannot go around, hover and wait for the safety pilot |
+| Return route blocked by something new | Brake, go around within the space seen; if it cannot go around, hover and wait for the safety pilot; if nobody takes over, back the way it came |
 | Battery not enough to enter the next leg | Do not enter, return (see "Battery" above) |
 | Battery close to what return needs (unexpected drain, e.g. a headwind) | Return at once |
 

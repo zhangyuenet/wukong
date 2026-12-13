@@ -9,8 +9,8 @@ import pytest
 
 from wukong_flight.mission import (Command, Mission, MissionConfig, Phase, PlanRejected,
                                    VehicleState, waypoint_plan, waypoints_from_flat)
-from wukong_flight.skills import (Decide, GoTo, Hover, Land, ReturnHome, Scan, Takeoff,
-                                  TakePhoto)
+from wukong_flight.skills import (Decide, GoTo, Hover, Land, Limits, ReturnHome, Scan,
+                                  Takeoff, TakePhoto)
 
 DT = 0.05
 
@@ -737,7 +737,7 @@ def test_decide_rejects_skills_that_fail_the_check_and_goes_on():
 
 def test_a_leg_both_plans_share_and_the_latest_map_blocks_is_not_flown():
     """
-    Rejected, and the rest of the old plan fails on the new limits too: hover, then land.
+    Rejected, and the rest of the old plan fails on the new limits too: hover, then go back.
 
     row_end at 10 m in Gazebo: a decision's way home was rejected for a leg
     now within the margin of a corner seen since, and the old plan flew the
@@ -763,6 +763,84 @@ def test_a_leg_both_plans_share_and_the_latest_map_blocks_is_not_flown():
     assert max(sp.x for sp in v.setpoints) < 1.0       # never went north
     held = phases.count(Phase.HOLD) * DT
     assert held == pytest.approx(2.0, abs=0.2)          # waited for the pilot first
+
+
+def _fly_to_a_hold(plan, answer, limits, config):
+    """
+    Fly plan, answering each decision with answer().
+
+    Return the mission, the vehicle, the phases and the number of setpoints sent
+    before the hold ended.
+    """
+    m = Mission(plan, config, Limits())
+    v = FakeVehicle()
+    phases, back_at = [], None
+    for _ in range(40000):
+        out = m.step(v.s)
+        if out.decide:
+            m.decide_done(answer, limits)
+        if phases and phases[-1] == Phase.HOLD and m.phase != Phase.HOLD:
+            back_at = len(v.setpoints)
+        v.apply(out)
+        phases.append(m.phase)
+        if m.finished:
+            break
+    return m, v, phases, back_at
+
+
+def test_a_hold_nobody_takes_over_goes_back_the_way_it_came():
+    """
+    After the wait, back through the points flown, a loop left out, and land where it took off.
+
+    It used to land where it held: in Gazebo (the owner's scene) that was on the roof.
+    """
+    from wukong_flight.skills import Box
+    seen_since = Box(28, 32, 18, 22, 10, 'seen since')    # round the next point
+    plan = [Takeoff(5), GoTo(10, 0, 5), GoTo(10, 10, 8), GoTo(20, 10, 8), GoTo(10, 10, 8),
+            GoTo(20, 20, 8), Decide('d'), GoTo(30, 20, 8), ReturnHome()]
+    m, v, phases, back_at = _fly_to_a_hold(plan, [GoTo(30, 20, 8), ReturnHome()],
+                                           Limits(no_fly=(seen_since,)),
+                                           MissionConfig(handover_wait=2.0))
+    assert 'the rest of the plan fails it on the latest map' in m.failure
+    assert m.phase == Phase.DONE
+    held = phases.count(Phase.HOLD) * DT
+    assert held == pytest.approx(2.0, abs=0.2)          # waited for the pilot first
+    back = [(g.north, g.east, g.altitude) for g in m.plan[m.plan.index(Decide('d')) + 1:]
+            if isinstance(g, GoTo)]
+    assert back == [(10, 10, 8), (10, 0, 5), (0, 0, 5)]   # (20, 10) was a loop
+    assert isinstance(m.plan[-1], Land)
+    after = v.setpoints[back_at:]
+    assert max(sp.x for sp in after) < 20.5
+    # Each leg faces the way it goes: the first one south-west, the second west.
+    assert after[0].yaw == pytest.approx(math.atan2(-1.0, -1.0))
+    assert any(sp.yaw == pytest.approx(-math.pi / 2) for sp in after)
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed      # down where it took off
+
+
+@pytest.mark.parametrize('flown, back', [
+    # The owner's scene: down to 2 m for the overview, up to 14.9 m, out over the house.
+    ([(0, 0, 6), (0, 0, 2), (-0.4, -0.4, 14.9), (-5.1, -3.1, 14.9), (-11.8, -7, 11.3)],
+     [(-5.1, -3.1, 14.9), (-0.4, -0.4, 14.9), (0, 0, 2)]),
+    ([(0, 0, 6), (0, 0, 2)], []),                       # above the takeoff point already
+    ([(0, 0, 6), (5, 0, 6), (5, 0, 9), (5, 0, 6), (8, 0, 6)], [(5, 0, 6), (0, 0, 6)]),
+])
+def test_the_way_back_keeps_to_legs_flown(flown, back):
+    m = Mission(square())
+    m.flown = flown
+    assert m._way_back() == back
+
+
+def test_a_hold_can_be_asked_for_at_a_decision_in_simulation():
+    """MissionConfig.hold_at_decision holds at that decision, though its plan passes."""
+    plan = [Takeoff(5), Decide('first'), GoTo(10, 0, 5), Decide('second'), GoTo(10, 10, 5),
+            ReturnHome()]
+    m, v, phases, _ = _fly_to_a_hold(plan, [Hover(0.1)], None,
+                                     MissionConfig(handover_wait=1.0, hold_at_decision=2))
+    assert [ok for _, ok, _ in m.decisions] == [True, False]
+    assert 'held for a test (decision 2' in m.failure
+    assert Phase.HOLD in phases and m.phase == Phase.DONE
+    assert max(sp.y for sp in v.setpoints) < 0.5         # never went on east
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
 
 
 def test_a_rejected_decision_goes_on_with_a_rest_that_passes_on_the_new_limits():

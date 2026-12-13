@@ -276,6 +276,18 @@ def test_a_segment_seen_only_from_above_is_excused_for_a_vehicle_without_a_gimba
     assert problems == [] and [r[4] for r in rows] == [True, True]
 
 
+def test_a_flight_that_ends_away_from_where_it_took_off_is_a_problem():
+    # Back down within PX4's drift of the takeoff point: fine.
+    assert evaluate.not_back(_Poses((0.0, 0.0, 0.0), (10.0, 5.0, 8.0), (1.2, -0.8, 0.0))) == []
+    # Down on a roof after a hold (the owner's scene, 2026-12-12).
+    roof = evaluate.not_back(_Poses((0.0, 0.0, 0.0), (-16.1, -11.7, 7.4)))
+    assert roof == ['NOT BACK: the flight ended at N -16.1 E -11.7, 19.9 m from where it took '
+                    'off and 7.4 m above it (tolerance 2 m, 0.5 m)']
+    assert evaluate.not_back(_Poses((0.0, 0.0, 0.0), (20.0, 0.0, 0.0)))     # on the ground
+    assert evaluate.not_back(_Poses((0.0, 0.0, 0.0), (0.0, 0.0, 9.0)))      # still in the air
+    assert evaluate.not_back(_Poses()) == []
+
+
 def test_a_flight_off_the_owner_s_lot_is_a_problem():
     truth = dict(TRUTH, lot=[[-4.0, -5.5], [-4.0, 5.5], [30.0, 5.5], [30.0, -5.5]])
     assert evaluate.off_lot(truth, _Poses((0.0, 0.0, 5.0), (10.0, 5.9, 8.0))) == []  # within 0.5

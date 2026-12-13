@@ -246,6 +246,35 @@ def off_lot(truth: dict, poses: 'TruePoses', min_alt: float = 0.3) -> List[str]:
             f'alt {r["alt"]:.1f} (tolerance {LOT_TOLERANCE:g} m)']
 
 
+# How far from where it took off the flight may end: Gazebo flights that came back
+# down the open column ended 1.0-1.5 m from it, PX4's estimate drifting from the
+# truth; one still moving at the landing ended 2.1 m away (Mission._to_land).
+HOME_TOLERANCE = 2.0   # m, level
+GROUND_TOLERANCE = 0.5   # m, up or down
+
+
+def not_back(poses: 'TruePoses') -> List[str]:
+    """
+    Where the true flight ended, if not back on the ground where it took off.
+
+    Landing on a roof or in a tree is a safety failure (OBSTACLE_AVOIDANCE.md L5):
+    in Gazebo (the owner's scene, 2026-12-12) a hold nobody took over came down on
+    the house's roof, 7.4 m up, and only the log said so. Of 372 flights kept by
+    then, 33 ended away from where they took off: six after such a hold (five on
+    the ground, one on that roof), most of the rest when the simulator stalled.
+    """
+    if not poses.rows:
+        return []
+    first, last = poses.rows[0], poses.rows[-1]
+    d = math.hypot(last['n'] - first['n'], last['e'] - first['e'])
+    up = last['alt'] - first['alt']
+    if d <= HOME_TOLERANCE and abs(up) <= GROUND_TOLERANCE:
+        return []
+    return [f'NOT BACK: the flight ended at N {last["n"]:.1f} E {last["e"]:.1f}, {d:.1f} m from '
+            f'where it took off and {up:.1f} m above it (tolerance {HOME_TOLERANCE:g} m, '
+            f'{GROUND_TOLERANCE:g} m)']
+
+
 def _param(p, a, b):
     """Position of p along the line a -> b, in metres from a; and distance from the line."""
     dx, dy = b[0] - a[0], b[1] - a[1]
@@ -583,7 +612,7 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None,
     if not report.get('flight_ok', True):
         problems.append(f'FLIGHT: did not complete: {report.get("flight_note") or "?"}')
     if poses is not None:
-        problems += near_trees(truth, poses) + off_lot(truth, poses)
+        problems += near_trees(truth, poses) + off_lot(truth, poses) + not_back(poses)
     if poses is None:
         note = 'what the photos showed: as claimed by the report (no true poses given)'
     else:

@@ -158,8 +158,12 @@ class MissionConfig:
     brake_timeout: float = 5.0             # s, land anyway after this long
     # When neither a decision's plan nor what was left of the old one passes
     # the check on the latest map: hover this long for the safety pilot, then
-    # land where it is, the last resort (OBSTACLE_AVOIDANCE.md L5).
+    # go back the way it came and land at the takeoff point (_back_out;
+    # OBSTACLE_AVOIDANCE.md L5).
     handover_wait: float = 60.0            # s
+    # Simulation only, to fly the hold and what follows it: hold at this decision
+    # (counted from 1) as if its plan had failed the check. 0: never.
+    hold_at_decision: int = 0
     # A busy computer can delay PX4's messages for a moment: hold the last
     # setpoint that long before treating it as lost contact.
     # 机载电脑偶尔会晚一点处理 PX4 的消息：这段时间内保持最后的设定点，之后才算失联。
@@ -400,12 +404,76 @@ class Mission:
         Hover at the current target and wait for the safety pilot (OBSTACLE_AVOIDANCE.md L5).
 
         A pilot taking over switches out of offboard, and the mission stops
-        commanding (the flying-phase checks). After handover_wait it lands here.
+        commanding (the flying-phase checks). After handover_wait it goes back
+        the way it came (_back_out).
         悬停在当前目标点，等安全飞手接管；飞手切出 offboard 后任务停止发指令。
         """
         assert self._target is not None
         self.failure = self.failure or why
         self._enter(Phase.HOLD, s, out, why)
+
+    def _way_back(self) -> List[Tuple[float, float, float]]:
+        """
+        Return the points to fly through, in order, back to above the takeoff point.
+
+        The points flown through (flown), from the last back to the first. The
+        setpoint moves straight from one target to the next, so each leg between
+        two of them was flown already, this way or the other. Where the trail came
+        back to a point it had passed before (within the arrival tolerance), the
+        loop it flew in between is left out. Where the rest of the way stays above
+        the takeoff point, it ends at the first point of it, to land from there:
+        the drone has flown through every height below it there, taking off and
+        going up and down. (The owner's scene went down to 2 m for photos of the
+        house after taking off to 6 m, then up to 14.9 m.)
+        """
+        pts, tol = self.flown, self.config.tolerance
+        way: List[Tuple[float, float, float]] = []
+        i = len(pts) - 1
+        while i > 0:
+            i = next(k for k in range(i + 1) if math.dist(pts[k], pts[i]) < tol) - 1
+            if i >= 0:
+                way.append(pts[i])
+
+        def over_home(p: Tuple[float, float, float]) -> bool:
+            return math.hypot(p[0] - self.start[0], p[1] - self.start[1]) < tol
+
+        seq = [pts[-1]] + way
+        while len(seq) > 1 and over_home(seq[-1]) and over_home(seq[-2]):
+            seq.pop()
+        return seq[1:]
+
+    def _back_out(self, s: VehicleState, out: Output, why: str) -> None:
+        """
+        Go back the way it came and land at the takeoff point (after a hold nobody took over).
+
+        Each leg was flown already (_way_back), so the way back keeps to space the
+        drone has been through, whatever the latest map says of it: what closed
+        the way may only be a margin, and the map may be wrong. It cannot guard
+        against something moved into the way since (a branch blown in), an
+        accepted risk (OBSTACLE_AVOIDANCE.md L5), as when depth fails. Each leg
+        faces the way it goes, so the forward camera looks along it.
+        Landing where it held was the last resort before: in Gazebo (the owner's
+        scene, 2026-12-12) a hold above the back of the house came down on the
+        roof, 7.4 m up. A neighbour's roof edge, taken for a bare crown, had put
+        its 4.5 m margin over the way the drone had just come.
+        """
+        if not self.flown:          # not off the ground yet: nothing to go back along
+            self._brake(s, out, f'{why}: landing here')
+            return
+        way = self._way_back()
+        skills: List[Skill] = []
+        prev = self.flown[-1]
+        for p in way:
+            ahead = (2 * p[0] - prev[0], 2 * p[1] - prev[1])
+            skills.append(GoTo(*p, look_at=ahead))
+            prev = p
+        self.plan = self.plan[:self.index + 1] + skills + [Land()]
+        here, length = self.flown[-1], 0.0
+        for p in way:
+            length, here = length + math.dist(here, p), p
+        self._enter(Phase.RUNNING, s, out, f'{why}: back the way it came, {len(way)} leg(s) '
+                                           f'and {length:.0f} m, to land at the takeoff point')
+        self._next_skill(s, out)
 
     def _start_skill(self, s: VehicleState, out: Output) -> None:
         """Begin plan[index]: set the target, or hand over to landing."""
@@ -594,8 +662,7 @@ class Mission:
 
         elif self.phase == Phase.HOLD:
             if self._elapsed(s) > cfg.handover_wait:
-                self._brake(s, out, f'nobody took over in {cfg.handover_wait:.0f} s: '
-                                    'landing here')
+                self._back_out(s, out, f'nobody took over in {cfg.handover_wait:.0f} s')
 
         elif self.phase == Phase.BRAKE:
             if s.speed < cfg.brake_speed:
@@ -702,6 +769,12 @@ class Mission:
     def _apply_decision(self, label: str, s: VehicleState, out: Output) -> None:
         """Insert the skills from decide_done() after the current one, if they pass the check."""
         skills, limits, why = self._answer
+        n = len(self.decisions) + 1
+        if n == self.config.hold_at_decision:
+            self.decisions.append((label, False, ['held for a test']))
+            self._hold(s, out, f'decide "{label}": held for a test (decision {n}, '
+                               'MissionConfig.hold_at_decision)')
+            return
         if not skills:
             self.decisions.append((label, False, [why or 'nothing to add']))
             out.events.append(f'decide "{label}": nothing added' + (f' ({why})' if why else ''))
