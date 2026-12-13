@@ -61,9 +61,11 @@ What works in simulation today:
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
 on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
-back yard. Of its latest four flights, three went through, with 15 or 16 right of 18 to
-24 reported sections (the best 16 of 20, with 12 problems); in the fourth the drone held
-and landed on the roof, which a hold no longer ends in (below). Finding the house from the
+back yard. Its latest three flights all went through, with 17 to 22 right of 23 to 28
+reported sections (the best 22 of 28, with 7 problems). The flight before them held at
+the back of the house, where a neighbour's roof edge was taken for a bare crown, and
+came back the way it came; an earlier hold had landed on the roof, which a hold no
+longer ends in (below). Finding the house from the
 driveway, where the drone first sees only one corner of it, no longer turns the overview
 photo away from the house. The site prior, placed again as more of the site is measured,
 moves its margins, and they no longer close the way home along legs the drone has
@@ -78,9 +80,13 @@ is still hard:
   with its side and height. Some ends in those corners are still missed. Where two wings
   stand 2 m apart, the eave between them, lower than theirs, came apart into pieces under
   a metre: each roof cell's slope was fitted over more than the gap and took in the
-  wings' roofs. Now a corner's cells face the side their roof drops on; in the latest
-  flight that eave was measured and photographed, and leaves found in its gutter. Seeing
-  into that gap from above is not yet reliable.
+  wings' roofs. Now a corner's cells face the side their roof drops on. Two more things
+  kept its leaves out of the photos: the survey station over the gap was dropped when a
+  spruce's margin covered the way towards the ridge, and the measured eave stopped short
+  of the wing it runs under. Now such a station moves up to 2 m along the edge, and a
+  gutter that runs on under a higher roof's edge is photographed 0.7 m past that roof's
+  eave line; in three flights in a row it was photographed from above and judged in need
+  of cleaning, with nothing of it missed.
 - **A canopy by the takeoff point.** The canopy over the front door, 2.7 m up and
   under the house's gable end, was in no survey scan, and its gutter, with leaves in
   it, was never inspected. Now what the down camera saw of it, looking round from above
@@ -219,9 +225,10 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
-还有一个凉亭。最近四次飞行中三次飞完了全程，报告的 18 到 24 段中有 15 或 16 段正确
-（最好的一次 20 段中 16 段正确，12 个问题）；另一次悬停后降落在了屋顶上，现在悬停不会再
-这样结束（见下）。
+还有一个凉亭。最近三次飞行都飞完了全程，报告的 23 到 28 段中有 17 到 22 段正确
+（最好的一次 28 段中 22 段正确，7 个问题）。在它们之前的一次飞行中，邻居的屋檐被当成了
+光秃树冠，无人机在房子后面悬停，然后沿原路飞回；更早有一次悬停后降落在了屋顶上，现在
+悬停不会再这样结束（见下）。
 从车道起飞时一开始只看得到房子的一个角，概览照片现在不会再背对房子。
 随着测到的场地越来越多，场地先验会重新对齐，余量也跟着移动；现在它不会再封住沿已经飞过
 的路线回家的路。回到车道上方后，无人机现在先停稳再交给 PX4 降落：以前以 3 米/秒水平飞回时，
@@ -231,8 +238,11 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   漏掉了。现在屋面低边上剩下的部分会测成短屋檐并拍照，仍然太短或断开的部分在报告里写明
   未检查，以及在哪一侧、多高。角落两端还有一些漏拍。两翼相距 2 米时，夹在两翼之间、比
   它们低的那条屋檐，测量时会断成不到一米的几段：每个屋面格子的坡向是在比这条缝更宽的
-  范围内拟合的，把两侧翼的屋面也算了进去。现在角落里的格子按屋面往哪一侧下降来定朝向；
-  最近一次飞行中这条屋檐量出来并拍了照，找到了水槽里的落叶。从上方看清这条缝还不稳定。
+  范围内拟合的，把两侧翼的屋面也算了进去。现在角落里的格子按屋面往哪一侧下降来定朝向。
+  落叶还拍不到，另有两个原因：一棵云杉的安全范围挡住了朝屋脊方向的空间，缝上方的测绘站
+  就被放弃；量出的屋檐在伸到翼屋檐下面之前就断了。现在这样的测绘站会沿屋檐挪动最多 2 米；
+  水槽伸到更高屋面边缘下面时，照片会拍过那条更高屋檐线 0.7 米。连续三次飞行中这条水槽都
+  从上方拍到了，判断需要清理，没有漏拍。
 - **起飞点旁的雨篷。** 前门上方的雨篷高 2.7 米，在房子山墙端的下方，任何一次测绘扫描都
   没看到它，里面有落叶的水槽从来没被检查过。现在起飞后在起飞点上方环视时下视相机看到的
   部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近两次飞行中它都拍到了，判断
