@@ -234,7 +234,7 @@ without the usual development steps.
   the skill, all in the same commit.
 - At the end of a milestone, read the episodes since the last one. Collect the ones that
   support the same capability, and propose new skills or level changes.
-- Old development notes (OBSTACLE_AVOIDANCE.md section 9, the log in PLAN_LOG.md) are
+- Old development notes (OBSTACLE_AVOIDANCE_LOG.md and PLAN_LOG.md) are
   not converted wholesale. When a skill needs one of them, write it up as an episode,
   marked E0 evidence if its data are gone.
 

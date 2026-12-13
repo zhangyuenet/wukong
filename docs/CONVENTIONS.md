@@ -82,6 +82,9 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
   of changes. A pull request states its goal first and ends with whether it was met, and
   what a change taught goes into a knowledge episode. docs/PLAN_LOG.md is the log the
   plan kept until 2026-12-12, archived; nothing is added to it.
+- A design document, such as docs/OBSTACLE_AVOIDANCE.md, says how the design works and
+  where each of its steps stands, not how each change went. Its early entry-by-entry
+  record is archived in docs/OBSTACLE_AVOIDANCE_LOG.md; nothing is added to it.
 - Comments say "why", especially traps already fallen into and safety trade-offs; for
   example, why `mission.py` brakes before landing.
 

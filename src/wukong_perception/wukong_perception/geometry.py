@@ -54,7 +54,7 @@ GIMBAL_LENS = 0.033
 # beyond it are dropped, as if nothing had returned. A real OAK-D Lite is not
 # reliable on leaves much beyond 10 m, so M4 works with 10 m: the default since
 # 2026-11-30, when every scenario had passed with it, offline and in Gazebo
-# (townhouse rows not yet every time; OBSTACLE_AVOIDANCE.md section 9). Before,
+# (townhouse rows not yet every time; OBSTACLE_AVOIDANCE.md section 8, item 1). Before,
 # 18.5 m (just inside Gazebo's 19.1 m clip). WUKONG_DEPTH_RANGE sets another,
 # e.g. 18.5 (sim/mission_check.py --depth-range, eval_m2.sh with DEPTH_RANGE=18.5).
 

@@ -6,7 +6,8 @@ rewritten to say only where the project stands and what comes next. It is not ad
 since then each change is described in its pull request (its goal, and whether it was
 met), and what it taught in a knowledge episode (`knowledge/episodes/`). Links and
 section numbers inside it are those of the plan at the time; "this plan" or "PLAN"
-below means that older document.
+below means that older document. What it cites of OBSTACLE_AVOIDANCE.md section 9 (and
+section 8, item 1) is archived in [OBSTACLE_AVOIDANCE_LOG.md](OBSTACLE_AVOIDANCE_LOG.md).
 
 ## M0 to M3: the milestones as planned and checked off
 
