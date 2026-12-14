@@ -49,12 +49,13 @@ planning-on-a-changing-map:
 
 telling-things-apart:
   about: >-
-    Telling a roof from a crown, one building from another, by hand-written rules on
-    depth points.
+    Telling a roof from a crown, one building from another: by hand-written rules on
+    depth points, by a map's agreement, and by a model shown the piece in a photo.
   skills: []
   no_skill_yet: >-
     Frozen on 2026-12-04 (docs/OBSTACLE_AVOIDANCE.md, decision 18): the rules describe
-    Gazebo's box trees and noise-free depth; no new ones are written.
+    Gazebo's box trees and noise-free depth; no new ones are written. Asking a model
+    (2026-12-13) has one episode so far, on one scene and one model.
 
 what-a-view-shows:
   about: >-

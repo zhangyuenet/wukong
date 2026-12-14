@@ -41,8 +41,8 @@ from wukong_flight.skills import (check_plan, Decide, GoTo, HeightField, in_colu
                                   Limits, margin_of, on_lot, ReturnHome, Scan, Skill, Takeoff,
                                   TakePhoto)
 from wukong_perception.geometry import compass, DEPTH_RANGE, Eave, merge
-from wukong_perception.heightmap import (bare_crowns, building_rectangle, buildings, crowns,
-                                         eave_lines, eave_pieces, edge_cells, EdgePiece,
+from wukong_perception.heightmap import (_label, bare_crowns, building_rectangle, buildings,
+                                         crowns, eave_lines, eave_pieces, edge_cells, EdgePiece,
                                          FreeSpace, ground_height, HeightMap, Rectangle,
                                          short_eaves, unseen_edges, unseen_stretches)
 from wukong_perception.register import align_scans, Alignment
@@ -73,6 +73,11 @@ WAY_CHECK = 'way check'            # scan along the way before going on
 # Scan across the roof from above it before going over (_roof_look): it shows
 # the roof, not its eaves. 越过屋顶之前从上方看过去的扫描：看到的是屋面，不是屋檐。
 ROOF_LOOK = 'roof look'
+# What the frozen rules took for a crown, and the site prior would take for one of its
+# buildings if anything supported it, photographed with the gimbal camera (_look); and
+# the decision that asks the model what it is.
+LOOK_AT = 'what was measured'
+WHAT_IT_IS = 'what it is'
 UNSEEN_HOUSE = 'house (not seen yet)'   # no-fly zone of the building's unseen cells
 SEEN_BUILDINGS = 'buildings (seen)'      # no-fly zones of what was seen
 SEEN_OTHER = 'trees and the rest (seen)'
@@ -167,6 +172,24 @@ class SurveyConfig:
     # in the four recorded flights of tree_front with the tree margin, their
     # viewpoints and legs kept 4.9 m or more from that tree.
     bare_clear: float = 1.5             # m
+    # Such a crown may be a building seen from the side: in the owner's scene in Gazebo
+    # a neighbour's wall and eave, none of its roof in view, were taken for a bare crown,
+    # and its 4.5 m closed the way to a survey station and, twice, the way home. Where
+    # the site prior would take a piece of what was seen for its building as a whole,
+    # but for positive support (prior.agreed_pieces), the drone photographs it with the
+    # gimbal camera and asks the model what it is (_look): once, if it holds look_area
+    # or more, its nearest cell lies within look_range of the drone, and the line to it
+    # is clear. There it was first seen 3.6 m to 9.6 m off. At most look_max a flight.
+    # Pieces within look_join of each other are one look: seen along it, the wall came
+    # in pieces of 0.2 to 0.8 m^2, 1.4 m to 1.6 m apart (20261213-100843).
+    look_range: float = 10.0            # m
+    look_area: float = 0.5              # m^2, as much as prior.agreed_pieces' evidence
+    look_max: int = 6
+    look_join: float = 2.0              # m
+    # A cell keeps a look's answer while its measured top stays within look_same of the
+    # top photographed: past it, something else was measured there since (branches over
+    # the wall), not what the model was shown, and it may be looked at again.
+    look_same: float = 0.3              # m
     # Townhouse rows: survey only this far either side of the takeoff point's
     # position along the row (the target unit and its neighbours' boundaries).
     # 联排：只扫描起飞点沿房屋长轴的投影前后各这么远。
@@ -548,6 +571,15 @@ class HouseTask(GutterTask):
         self._column_chosen: set = set()       # ... because that was shorter (_by_column)
         self._looks: List[Tuple[Tuple[float, float, float], float]] = []
         self.way_checks = 0
+        # What was photographed for the model to say what it is (_look): each piece's
+        # cells (north, east) and whether it said a building; the piece being looked at,
+        # its photo, and the decision the look came before; each look, as saved.
+        self._looked_at: List[Tuple[np.ndarray, bool]] = []    # (cells n, e, h; building)
+        # The piece being looked at: (cells, m^2, which cells are in sight).
+        self._look_points: Optional[Tuple[np.ndarray, float, np.ndarray]] = None
+        self._look_photo: Optional[Tuple[str, tuple]] = None
+        self._after_look = SURVEY_STEP
+        self.looks: List[dict] = []
         self._roof_looks: List[Tuple[float, float, float]] = []   # see _roof_look
         self.building_top = 0.0
         self.ring = 'high'             # high ring first, then the roof ring (A+D), then low
@@ -717,6 +749,13 @@ class HouseTask(GutterTask):
                   ) -> Tuple[Optional[list], Optional[Limits], str]:
         self.visited.append((pose[0], pose[1]))
         self._record_trail(pose)
+        if label == WHAT_IT_IS:
+            self._what_it_is()
+            label = self._after_look
+        if label in (SURVEY_STEP, CONTINUE):
+            look = self._look(label, pose)
+            if look is not None:
+                return look
         if label == DISCOVERY:
             return self._after_discovery(pose)
         if label == CONTINUE:
@@ -1930,6 +1969,9 @@ class HouseTask(GutterTask):
         if label in (OVERVIEW_LEFT, OVERVIEW_RIGHT):
             self.overview_sides[label] = (path, pose)
             return
+        if label.startswith(LOOK_AT):      # for the model to say what it is (_look)
+            self._look_photo = (path, tuple(pose))
+            return
         super().on_photo(label, path, pose)
 
     def _refuse(self, why: str):
@@ -2211,10 +2253,249 @@ class HouseTask(GutterTask):
         ij = np.argwhere(candidate & np.isfinite(hm.top))
         if not len(ij):
             return out
+        n, e = hm.origin[0] + (ij[:, 0] + 0.5) * hm.res, hm.origin[1] + (ij[:, 1] + 0.5) * hm.res
         ok = agreed_pieces(p, self.placement, ij, hm.origin, hm.res,
-                           hm.top[ij[:, 0], ij[:, 1]] + hm.ground_level)
+                           hm.top[ij[:, 0], ij[:, 1]] + hm.ground_level,
+                           confirmed=self._said(n, e, hm.top[ij[:, 0], ij[:, 1]]
+                                                + hm.ground_level, hm.res))
         out[ij[ok, 0], ij[ok, 1]] = True
         return out
+
+    def _said(self, n: np.ndarray, e: np.ndarray, h: np.ndarray, res: float,
+              building: bool = True) -> Optional[np.ndarray]:
+        """
+        Return which cells (centres n, e, tops h) are cells looked at (_look), still.
+
+        Within res of one across, and within look_same of its top as photographed:
+        what has been measured over it since was not shown to the model. building:
+        only those the model said are part of a building. None if there are none of
+        those. Heights above the takeoff point's ground.
+        """
+        mine = [cells for cells, yes in self._looked_at if yes or not building]
+        if not mine:
+            return None
+        p = np.vstack(mine)
+        q = np.column_stack([np.asarray(n, float).reshape(-1), np.asarray(e, float).reshape(-1),
+                             np.asarray(h, float).reshape(-1)])
+        out = np.zeros(len(q), dtype=bool)
+        for k in range(0, len(q), 1000):
+            d = np.linalg.norm(q[k:k + 1000, None, :2] - p[None, :, :2], axis=2)
+            same = np.abs(q[k:k + 1000, None, 2] - p[None, :, 2]) <= self.survey.look_same + 1e-9
+            out[k:k + 1000] = ((d <= res + 1e-9) & same).any(axis=1)
+        return out
+
+    def _look_candidates(self, hm: HeightMap) -> List[np.ndarray]:
+        """
+        Return the pieces worth a look (_look), each as its cells (north, east, height).
+
+        A piece of what was seen that its roofs do not tell as a building
+        (_roofs_seen) and the placed site prior would take for its building as a whole
+        if it held positive support, but does not (prior.agreed_pieces), not half looked
+        at already. Pieces within look_join of each other are one look, if they hold
+        look_area or more together: one photo, one answer for all of them. Heights are
+        above the takeoff point's ground.
+        """
+        p, s = self.prior, self.survey
+        if p is None or not p.has_heights or not self.placement.support:
+            return []
+        seen, built, _ = self._roofs_seen(hm)
+        ij = np.argwhere(seen & ~built & np.isfinite(hm.top))
+        if not len(ij):
+            return []
+        h = hm.top[ij[:, 0], ij[:, 1]] + hm.ground_level
+        n, e = hm.origin[0] + (ij[:, 0] + 0.5) * hm.res, hm.origin[1] + (ij[:, 1] + 0.5) * hm.res
+        args = (p, self.placement, ij, hm.origin, hm.res, h)
+        could = agreed_pieces(*args, confirmed=np.ones(len(ij), dtype=bool))
+        want = could & ~agreed_pieces(*args, confirmed=self._said(n, e, h, hm.res))
+        if not want.any():
+            return []
+        grid = np.zeros(hm.top.shape, dtype=bool)
+        grid[ij[want, 0], ij[want, 1]] = True
+        labels, count = _label(grid)
+        lab = labels[ij[:, 0], ij[:, 1]]
+        looked = self._said(n, e, h, hm.res, building=False)
+        pieces = []
+        for k in range(1, count + 1):
+            mine = lab == k
+            if not mine.any() or (looked is not None
+                                  and 2 * looked[mine].sum() >= mine.sum()):
+                continue
+            pieces.append(np.column_stack([n[mine], e[mine], h[mine]]))
+        # Pieces within look_join of each other, one look.
+        group = list(range(len(pieces)))
+
+        def root(k: int) -> int:
+            while group[k] != k:
+                group[k] = group[group[k]]
+                k = group[k]
+            return k
+        for a in range(len(pieces)):
+            for b in range(a + 1, len(pieces)):
+                d = np.linalg.norm(pieces[a][:, None, :2] - pieces[b][None, :, :2], axis=2)
+                if d.min() <= s.look_join + 1e-9:
+                    group[root(a)] = root(b)
+        out = []
+        for g in sorted({root(k) for k in range(len(pieces))}):
+            cells = np.vstack([q for k, q in enumerate(pieces) if root(k) == g])
+            if len(cells) * hm.res ** 2 >= s.look_area - 1e-9:
+                out.append(cells)
+        return out
+
+    @staticmethod
+    def _sight(hm: HeightMap, eye: Sequence[float], piece: np.ndarray, clear: float = 0.3,
+               near: float = 0.6) -> np.ndarray:
+        """
+        Return which of the piece's cells are in sight from eye (north, east, height).
+
+        In sight: nothing measured stands more than clear above the straight line from
+        eye to the cell's top, but within near of the cell (a crown or a roof hides its
+        own cells behind the first). Heights above the takeoff point's ground.
+        """
+        top = hm.top + hm.ground_level
+        rows, cols = top.shape
+        step = hm.res / 2
+        out = np.ones(len(piece), dtype=bool)
+        for m, (n, e, h) in enumerate(piece):
+            dist = math.hypot(n - eye[0], e - eye[1])
+            k = int(max(0.0, dist - near) / step)
+            if k > 0:
+                t = np.arange(1, k + 1) * step / dist
+                i = np.floor((eye[0] + t * (n - eye[0]) - hm.origin[0]) / hm.res).astype(int)
+                j = np.floor((eye[1] + t * (e - eye[1]) - hm.origin[1]) / hm.res).astype(int)
+                ok = (i >= 0) & (i < rows) & (j >= 0) & (j < cols)
+                above = np.full(k, -np.inf)
+                above[ok] = np.nan_to_num(top[i[ok], j[ok]], nan=-np.inf)
+                out[m] = not np.any(above > eye[2] + t * (h - eye[2]) + clear)
+        return out
+
+    def _look(self, label: str, pose) -> Optional[tuple]:
+        """
+        Before deciding, photograph a piece worth a look and ask what it is; None if none.
+
+        The frozen rules take a neighbour's wall, seen from the side with none of its
+        roof, for a crown (SurveyConfig.look_range). The site prior's agreement wants
+        positive support before it makes it a building, and a wall gives none it can
+        measure: only roof cells where the prior has its roof count, and a crown by a
+        wall stands where its edges are (prior.agreed_pieces). A model looking at it
+        can tell. While surveying, the drone turns to the nearest piece worth a look
+        (_look_candidates) within look_range, the line to half of it clear (_sight), and
+        look_area of it in sight and in the photo as planned (what _what_it_is will ask
+        about), points the gimbal camera at it and takes a photo; the decision asked
+        comes after the
+        answer (WHAT_IT_IS, _what_it_is). Nothing moves but the heading and the gimbal,
+        and the plan's rest, checked already, is kept meanwhile: the skills end without
+        a way home and with no new limits (Mission.decide_done).
+        """
+        s = self.survey
+        if label == CONTINUE and self._queue_kind != 'station':
+            return None              # the photos fly by the limits they were planned on
+        if len(self.looks) >= s.look_max or not self.has_gimbal() \
+                or not hasattr(self.classifier, 'what_is_it'):
+            return None
+        hm = self._heightmap()
+        if hm is None:
+            return None
+        self._place_prior(hm)
+        from .classify import in_photo
+        eye = (float(pose[0]), float(pose[1]), float(pose[2]))
+        best = None
+        for piece in self._look_candidates(hm):
+            d = float(np.min(np.hypot(piece[:, 0] - eye[0], piece[:, 1] - eye[1])))
+            if d > s.look_range or (best is not None and d >= best[0]):
+                continue
+            sight = self._sight(hm, eye, piece)
+            if 2 * int(sight.sum()) < len(piece):
+                continue
+            # What the photo will show (_what_it_is), taken as planned: worth a look only
+            # if it holds look_area. 20261213-225523 photographed 0.56 m^2 half hidden.
+            pitch, heading = self._aim(eye, piece)
+            planned = (*eye, heading, 0.0, 0.0, math.radians(pitch), 0.0)
+            if (sight & in_photo(piece, planned)).sum() * hm.res ** 2 >= s.look_area - 1e-9:
+                best = (d, piece, sight, pitch)
+        if best is None:
+            return None
+        d, piece, sight, pitch = best
+        c = piece.mean(axis=0)
+        area = len(piece) * hm.res ** 2
+        self._look_points = (piece, area, sight)
+        self._look_photo, self._after_look = None, label
+        cur = tuple(round(v, 2) for v in eye)
+        note = (f'photographing what was taken for a crown, {area:.1f} m^2 '
+                f'{d:.1f} m off, to ask what it is')
+        self.decide_note = note
+        self.log(f'[house] {note}')
+        return ([GoTo(*cur, look_at=(round(float(c[0]), 2), round(float(c[1]), 2))),
+                 TakePhoto(f'{LOOK_AT} {len(self.looks) + 1}', gimbal_pitch=round(pitch, 1),
+                           steady=True),
+                 Decide(WHAT_IT_IS)], None, note)
+
+    @staticmethod
+    def _aim(eye: Sequence[float], piece: np.ndarray) -> Tuple[float, float]:
+        """Return the gimbal's pitch (deg) and the heading (rad) that face a piece's middle."""
+        c = piece.mean(axis=0)
+        level = math.hypot(c[0] - eye[0], c[1] - eye[1])
+        pitch = max(-90.0, min(0.0, -math.degrees(math.atan2(eye[2] - c[2], level))))
+        return pitch, math.atan2(c[1] - eye[1], c[0] - eye[0])
+
+    def _what_it_is(self) -> None:
+        """
+        Ask the model what the piece just photographed is (_look), and keep the answer.
+
+        The model is shown, and answers for, only the cells in the photo's picture
+        (classify.in_photo) and in sight from where it was taken (_sight): what the
+        dots mark. It is asked if those hold look_area or more, what a look needs; a
+        piece near and spread wide may not fit in the picture whole. Only building,
+        said with medium or high confidence, is positive support for the site prior's
+        agreement (prior.agreed_pieces), and only for the cells shown; anything else,
+        a failure included, leaves them as they were. The cells not shown are looked
+        at, not confirmed: a piece joined to the rest from 2 m away but outside the
+        picture, a tree by the wall perhaps, still needs support of its own. Each look
+        is saved in looks.json, for the evaluator to check against the truth
+        (sim/evaluate.py).
+        """
+        from .classify import in_photo
+        looking, photo = self._look_points, self._look_photo
+        self._look_points = self._look_photo = None
+        if looking is None:
+            return
+        piece, area, sight = looking
+        k = len(self.looks) + 1
+        kind, confidence, notes = 'not asked', '', 'no photo came'
+        shown = np.zeros(len(piece), dtype=bool)
+        share = 0.0
+        if photo is not None:
+            shown = sight & in_photo(piece, photo[1])
+            share = float(shown.mean())
+            if shown.sum() * area / len(piece) < self.survey.look_area - 1e-9:
+                shown[:] = False
+                notes = 'too little of it in the photo and in sight'
+            else:
+                out = os.path.join(self.out_dir, f'look_{k:02d}_outlined.jpg')
+                try:
+                    a = self.classifier.what_is_it(photo, piece[shown], out)
+                    kind, confidence, notes = a.kind, a.confidence, a.notes
+                except Exception as e:   # noqa: B902 - network, model, image: left as it was
+                    kind, notes = 'error', str(e)
+        building = kind == 'building' and confidence in ('medium', 'high')
+        if shown.any():
+            self._looked_at.append((piece[shown].copy(), building))
+        if not shown.all():
+            self._looked_at.append((piece[~shown].copy(), False))
+        c = piece.mean(axis=0)
+        asked = piece[shown] if shown.any() else piece
+        self.looks.append({
+            'label': f'{LOOK_AT} {k}', 'photo': os.path.basename(photo[0]) if photo else None,
+            'at': [round(float(c[0]), 2), round(float(c[1]), 2)],
+            'area': round(area, 2), 'shown': round(share, 2),
+            'kind': kind, 'confidence': confidence, 'notes': notes, 'building': building,
+            'points': [[round(float(v), 2) for v in q] for q in asked]})
+        part = '' if share >= 1.0 else f' ({share:.0%} of it shown)'
+        self.log(f'[house] look {k} at N {c[0]:.1f} E {c[1]:.1f}{part}: {kind}'
+                 + (f' ({confidence})' if confidence else '') + f': {notes}'
+                 + ('; a building where the site prior has one' if building else
+                    '; it stays as it was'))
+        with open(os.path.join(self.out_dir, 'looks.json'), 'w', encoding='utf-8') as f:
+            json.dump(self.looks, f, indent=1)
 
     def _place_prior(self, hm: Optional[HeightMap]) -> None:
         """
@@ -2289,22 +2570,7 @@ class HouseTask(GutterTask):
         bare_clear more (SurveyConfig.bare_clear).
         """
         s = self.survey
-        # The voxel map as it stands: updating it here would take depth frames at
-        # another point of the decision than before, and replays compare those.
-        v = self.voxels
-        pieces = [b.cells for b in buildings(
-            hm, self.start, min_height=s.min_building_height, min_area=0.0,
-            unseen_gap=s.unseen_gap, open_from=v.open_down_from if v is not None else None)]
-        seen = np.nan_to_num(hm.top, nan=-1.0) >= 0.8
-        built = np.any(pieces, axis=0) if pieces else np.zeros(hm.top.shape, dtype=bool)
-        rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
-        # Branches can lie flat enough to look like a small roof: in a Gazebo flight
-        # of tree_front, 2.5 m^2 of the bare crown did, and kept 2 m, cut out of the
-        # crown. A piece of roof mostly within a crown's outline is the crown's.
-        inside = [c for c in pieces if 2 * (c & np.isfinite(rest)).sum() > c.sum()]
-        if inside:
-            built &= ~np.any(inside, axis=0)
-            rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
+        seen, built, rest = self._roofs_seen(hm)
         # Where the placed site prior has a building, and no tree, no lower than what
         # was measured, that is the building (prior.as_built), a piece of it as a whole
         # (prior.agreed_pieces): measured geometry agrees, so its margin is the
@@ -2325,6 +2591,32 @@ class HouseTask(GutterTask):
         return zones + (surfaces_from_heightmap(
             HeightMap(hm.origin, hm.res, np.where(bare, rest, np.nan), hm.ground_level),
             name=SEEN_BARE, margin=margin + bare_clear),)
+
+    def _roofs_seen(self, hm: HeightMap) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """
+        Return what was seen, what of it its roofs tell as buildings, and the crowns of the rest.
+
+        (seen, built, rest): masks of hm's cells, and the rest's heights filled out as
+        crowns (heightmap.crowns), before the site prior has its say (_seen_zones).
+        """
+        s = self.survey
+        # The voxel map as it stands: updating it here would take depth frames at
+        # another point of the decision than before, and replays compare those.
+        v = self.voxels
+        pieces = [b.cells for b in buildings(
+            hm, self.start, min_height=s.min_building_height, min_area=0.0,
+            unseen_gap=s.unseen_gap, open_from=v.open_down_from if v is not None else None)]
+        seen = np.nan_to_num(hm.top, nan=-1.0) >= 0.8
+        built = np.any(pieces, axis=0) if pieces else np.zeros(hm.top.shape, dtype=bool)
+        rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
+        # Branches can lie flat enough to look like a small roof: in a Gazebo flight
+        # of tree_front, 2.5 m^2 of the bare crown did, and kept 2 m, cut out of the
+        # crown. A piece of roof mostly within a crown's outline is the crown's.
+        inside = [c for c in pieces if 2 * (c & np.isfinite(rest)).sum() > c.sum()]
+        if inside:
+            built &= ~np.any(inside, axis=0)
+            rest = crowns(hm, seen & ~built, min_top=s.min_building_height)
+        return seen, built, rest
 
     def _seen_in_flight(self, zones: Sequence, ground: float, min_height: float = 0.8,
                         same: float = 0.5, house_gap: float = 1.0) -> Tuple[HeightField, ...]:
@@ -2353,7 +2645,7 @@ class HouseTask(GutterTask):
         scans see it whole (87 to 94% of its outline's cells,
         heightmap.bare_crowns). What no zone is nearest along what was seen. The
         voxel map as it stands: see
-        _seen_zones.
+        _roofs_seen.
         """
         v = self.voxels
         if v is None:
@@ -2398,9 +2690,13 @@ class HouseTask(GutterTask):
         agreed = set()
         if self.prior is not None and self.placement is not None and self.placement.support:
             # Piece by piece, as the scans' (prior.agreed_pieces).
-            whole = agreed_pieces(self.prior, self.placement, np.array(cols),
-                                  (float(v.origin[0]), float(v.origin[1])), v.res,
-                                  np.array([tops[c] for c in cols]) - v.res / 2)
+            ij = np.array(cols)
+            high = np.array([tops[c] for c in cols]) - v.res / 2
+            whole = agreed_pieces(self.prior, self.placement, ij,
+                                  (float(v.origin[0]), float(v.origin[1])), v.res, high,
+                                  confirmed=self._said(v.origin[0] + (ij[:, 0] + 0.5) * v.res,
+                                                       v.origin[1] + (ij[:, 1] + 0.5) * v.res,
+                                                       high, v.res))
             agreed = {c for c, w in zip(cols, whole) if w}
         groups: dict = {}
         for c, top in tops.items():

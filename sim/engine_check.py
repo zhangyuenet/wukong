@@ -11,14 +11,15 @@ Ask an AI engine Wukong's cases, and say whether it still gets them right.
 Run it before Wukong flies with another engine, or another model of the same
 one. Every case (sim/engine_cases/cases.yaml) is asked through the code Wukong
 flies with: ModelJudge for the gutter photos and where one home of a row ends,
-ModelClassifier for what kind of house it is, GutterPlanner and ModelPlanner for
-what the homeowner asked. The pictures are from flights in the simulation; the
-answers expected, from the scenario's truth. A case passes only if every answer
-is right, and in time where the flight waits for it: the drone hovers while it
-asks what kind of house it is, and goes on without the answer after
+ModelClassifier for what kind of house it is and what something measured is,
+GutterPlanner and ModelPlanner for what the homeowner asked. The pictures are
+from flights in the simulation; the answers expected, from the scenario's truth.
+A case passes only if every answer is right, and in time where the flight waits
+for it: the drone hovers while it asks what kind of house it is, or what
+something is, and goes on without the answer after
 MissionConfig.decide_timeout. A model's answers and their times vary from one
 ask to the next, so --repeat 3 before relying on one. It needs the engine's API
-key and costs some 33 requests a round, about half of them with pictures.
+key and costs some 39 requests a round, more than half of them with pictures.
 
 Prints each case and a summary, writes results.json under --out (default
 log/engine_check/<time>-<engine>), and exits 0 only if every case passed.
@@ -38,7 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from wukong_flight.mission import MissionConfig
 from wukong_mission import llm
-from wukong_mission.classify import from_answer, HouseKind, ModelClassifier
+from wukong_mission.classify import from_answer, HouseKind, ModelClassifier, WhatIsIt
 from wukong_mission.gutter_task import ABOVE_QUESTION, SEGMENT_QUESTION
 from wukong_mission.judge import ModelJudge
 from wukong_mission.planner import GutterPlanner, ModelPlanner, PlanningError
@@ -48,14 +49,15 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, 'engine_cases', 'cases.yaml')
 ROOT = os.path.dirname(HERE)
-GROUPS = ('photo', 'house', 'boundary', 'request', 'plan')
+GROUPS = ('photo', 'house', 'boundary', 'request', 'plan', 'look')
 QUESTIONS = {'above': ABOVE_QUESTION, 'level': SEGMENT_QUESTION}
 TOLERANCE_M = 1.5      # a row unit's ends: a quarter of a 6.5 m unit
 TOLERANCE_AT = 0.08    # where one home ends, as a share of the picture's width
 M1_MAP = os.path.join(ROOT, 'src', 'wukong_mission', 'config', 'sim_house.yaml')
-# Seconds the flight waits for an answer, by group: the house is asked hovering, as a
-# decision. Photos and boundaries are judged in the background and plans before takeoff.
-LIMIT_S = {'house': MissionConfig().decide_timeout}
+# Seconds the flight waits for an answer, by group: the house, and what something is, are
+# asked hovering, as a decision. Photos and boundaries are judged in the background and
+# plans before takeoff.
+LIMIT_S = {'house': MissionConfig().decide_timeout, 'look': MissionConfig().decide_timeout}
 
 
 @dataclass
@@ -75,7 +77,7 @@ def load_cases(path: str = CASES) -> dict:
     with open(path, encoding='utf-8') as f:
         cases = yaml.safe_load(f)
     base = os.path.dirname(os.path.abspath(path))
-    for c in cases.get('photo', []) + cases.get('boundary', []):
+    for c in cases.get('photo', []) + cases.get('boundary', []) + cases.get('look', []):
         c['image'] = os.path.join(base, c['image'])
     for c in cases.get('house', []):
         c['images'] = [os.path.join(base, p) for p in c['images']]
@@ -136,6 +138,21 @@ def score_house(case: dict, ans: HouseKind) -> Result:
     return Result('house', case['id'], ok, expected, got, note=note)
 
 
+def score_look(case: dict, ans: WhatIsIt) -> Result:
+    """
+    Score what the model said the outlined thing is: building, or not.
+
+    Building counts only as the flight takes it, with medium or high confidence
+    (HouseTask._what_it_is). Not a building, said a building so, narrows a margin.
+    """
+    taken = ans.kind == 'building' and ans.confidence in ('medium', 'high')
+    got = f'{ans.kind} ({ans.confidence})'
+    if case['expect'] == 'building':
+        return Result('look', case['id'], taken, 'building', got, note=ans.notes)
+    return Result('look', case['id'], not taken, 'not a building', got,
+                  'narrowed a margin' if taken else '', note=ans.notes)
+
+
 def score_request(case: dict, sides: Optional[List[str]]) -> Result:
     """Score the sides asked for; None is a refusal (no takeoff)."""
     expect = case['expect']
@@ -191,6 +208,14 @@ def ask_house(engine: llm.Engine, case: dict, instruction: str) -> Result:
     return score_house(case, ans)
 
 
+def ask_look(engine: llm.Engine, case: dict, instruction: str) -> Result:
+    try:
+        ans = ModelClassifier(engine).look(case['image'])
+    except llm.LlmError as e:
+        return Result('look', case['id'], False, case['expect'], 'error', note=str(e))
+    return score_look(case, ans)
+
+
 def ask_request(engine: llm.Engine, case: dict, instruction: str) -> Result:
     world = dataclasses.replace(load_world(M1_MAP), houses=(), search_radius=30.0)
     try:
@@ -221,7 +246,7 @@ def ask_plan(engine: llm.Engine, case: dict, instruction: str) -> Result:
 
 ASK: Dict[str, Callable[[llm.Engine, dict, str], Result]] = {
     'photo': ask_photo, 'house': ask_house, 'boundary': ask_boundary,
-    'request': ask_request, 'plan': ask_plan}
+    'request': ask_request, 'plan': ask_plan, 'look': ask_look}
 
 
 def in_time(r: Result, seconds: float, limit: Optional[float]) -> Result:
@@ -271,6 +296,9 @@ def summary(results: Sequence[Result]) -> List[str]:
     missed = sorted({r.case for r in results if r.worst == 'missed debris'})
     if missed:
         lines.append(f'MISSED DEBRIS (a dirty gutter answered clean): {", ".join(missed)}')
+    narrowed = sorted({r.case for r in results if r.worst == 'narrowed a margin'})
+    if narrowed:
+        lines.append(f'NARROWED A MARGIN (not a building said to be one): {", ".join(narrowed)}')
     slow = sorted({r.case for r in results if r.worst == 'too slow'})
     if slow:
         lines.append(f'TOO SLOW (right, after the flight stopped waiting): {", ".join(slow)}')

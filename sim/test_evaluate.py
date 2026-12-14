@@ -295,3 +295,50 @@ def test_a_flight_off_the_owner_s_lot_is_a_problem():
     assert off == ['OFF THE LOT: 1.0 m off it at N 10.0 E 6.5 alt 8.0 (tolerance 0.5 m)']
     assert evaluate.off_lot(truth, _Poses((10.0, 9.0, 0.1))) == []   # on the ground
     assert evaluate.off_lot(TRUTH, _Poses((10.0, 9.0, 5.0))) == []     # no lot given
+
+
+def test_each_look_s_answer_is_checked_against_the_scene():
+    """Building of what lies on one, and not of what does not; wrong either way is a problem."""
+    truth = {'buildings': [{'footprints': [{'corners': [[8, 3], [8, 10], [14, 10], [14, 3]]}]}]}
+    wall = [[n, 2.7, 5.0] for n in (9.0, 10.0, 11.0)]          # 0.3 m off: under the eave
+    crown = [[n, 1.0, 6.0] for n in (9.0, 10.0)]
+    found = [{'label': 'what was measured 1', 'at': [10.0, 2.7], 'area': 1.2, 'kind': 'building',
+              'confidence': 'high', 'building': True, 'points': wall},
+             {'label': 'what was measured 2', 'at': [9.5, 1.0], 'area': 0.8, 'kind': 'tree',
+              'confidence': 'high', 'building': False, 'points': crown},
+             {'label': 'what was measured 3', 'at': [10.0, 2.7], 'area': 1.2, 'kind': 'error',
+              'confidence': '', 'building': False, 'points': wall}]
+    lines, problems = evaluate.looks(found, truth)
+    assert problems == []
+    assert [line.rsplit(': ', 1)[1] for line in lines] == ['right', 'right', 'not answered']
+    found[0].update(confidence='low', building=False)
+    lines, _ = evaluate.looks(found, truth)
+    assert lines[0].endswith('said building (low); on a building: right (not taken: low '
+                             'confidence)')
+    found[1].update(kind='building', building=True)
+    found[0].update(kind='tree')
+    _, problems = evaluate.looks(found, truth)
+    assert problems == [
+        'LOOK WRONG: what was measured 1 at N 10.0 E 2.7, 1.2 m^2: said tree (low); '
+        'on a building',
+        'LOOK WRONG: what was measured 2 at N 9.5 E 1.0, 0.8 m^2: said building (high); '
+        "2 of 2 point(s) not a building's: a margin was narrowed by it"]
+
+
+def test_a_tree_by_a_wall_is_not_the_wall_when_a_look_is_scored():
+    """Branches within reach of the footprint, or above the roof, are a tree's, not the wall's."""
+    truth = {'buildings': [{'footprints': [{'corners': [[8, 3], [8, 10], [14, 10], [14, 3]],
+                                            'top': 6.0}]}],
+             'obstacles': [{'name': 'tree_1', 'kind': 'deciduous', 'at': [10.0, 2.6],
+                            'boxes': [[2.6, 10.0, 4.0, 0, 0, 0, 0.4, 0.4, 2.0]]}]}
+    found = [{'label': 'what was measured 1', 'at': [10.0, 2.6], 'area': 0.6, 'kind': 'tree',
+              'confidence': 'high', 'building': False,
+              'points': [[10.0, 2.6, 5.0], [10.2, 2.6, 4.8]]},           # its crown's top
+             {'label': 'what was measured 2', 'at': [12.0, 4.0], 'area': 0.6, 'kind': 'tree',
+              'confidence': 'high', 'building': False,
+              'points': [[12.0, 4.0, 7.5]]},                             # 1.5 m over the roof
+             {'label': 'what was measured 3', 'at': [12.0, 3.0], 'area': 0.6, 'kind': 'building',
+              'confidence': 'high', 'building': True,
+              'points': [[12.0, 3.0, 5.0]]}]                             # the wall, 2 m on
+    lines, problems = evaluate.looks(found, truth)
+    assert problems == [] and all(line.endswith(': right') for line in lines)

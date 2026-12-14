@@ -432,6 +432,35 @@ tree crown or under a porch roof are not.
       cell higher than its roof: lower is in plain sight (a hedge, a car, a bin by a
       wall), and higher on a roof is on it (a chimney, which the lidar classes with the
       trees); neither is what was measured beside it.
+      Seen only from the side, a neighbour's wall and eave give no such support, and
+      what lay on a prior's building only at some shift stayed a bare crown: on the
+      owner's house its 4.5 m cost a survey station in many flights and held two
+      (2026-12-11 to 13). So the drone asks (2026-12-13, `HouseTask._look`). What the
+      prior would take for its building if it had that support, within 10 m and in
+      sight, is photographed with the gimbal camera from where the drone is, outlined on
+      the photo, and the model is asked what the outline holds (`classify.WhatIsIt`).
+      Pieces within 2 m of each other are one look, if they hold half a square metre
+      together: seen along it, the wall came in pieces of 0.2 to 0.8 m², 1.4 to 1.6 m
+      apart. The model is shown, and answers for, only the cells in the picture and in
+      sight from where it was taken, if they hold half a square metre, and a piece is
+      photographed only if the photo as planned would show that much; the rest is
+      looked at, not confirmed. Where the model says a building, with medium or high
+      confidence, the cells shown count as that support at any height, while each
+      cell's measured top stays within 0.3 m of the top photographed: what is measured
+      over it later, branches over the wall perhaps, was not shown, and is looked at
+      again, and a piece most
+      of whose cells it called a building holds support whatever its size. The agreement above decides as before:
+      the answer narrows nothing by itself, and a tree by a wall, or one the model takes
+      for a building, must still lie on the prior's building as a whole. Six looks at
+      most a flight, each 10 to 18 s of hovering; each answer is recorded, replayed, and
+      scored against the scene's truth (`sim/evaluate.py`, LOOK WRONG), and the question
+      is one of the engine checks; offline, the truth calls a point a building's only
+      near its footprint, no higher than its top, and clear of every tree's branches
+      (`classify.on_buildings`). Replayed with each look answered at once by the
+      scene's truth, 6 of the 10 flights that skipped a high ring station and replay as
+      flown no longer skip it, the held one among them; in two, no crown on a building
+      was in the way. Not looked at yet: what only the frames on the way saw, and
+      pieces under half a square metre standing alone.
 
     The rest of the prior, its trees above all, stays wherever it is, seen or not: of a
     bare tree the depth cameras see some branches and, between them, the ground. A tree

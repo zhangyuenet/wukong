@@ -7,10 +7,11 @@ Now and then a decision in Gazebo goes otherwise than offline (row_middle's far
 low ring once found no slope down), and what the drone knew then cannot be
 rebuilt from the points a run keeps. Recorder keeps every input of a HouseTask's
 decisions: each decision's label and pose, how many scans had come in, the
-house-type answer, and the depth behind every frame (DepthRecord, with which
-frames the voxel map took when). replay() makes a new HouseTask, gives it the
-same inputs in the same order, and lists each decision's note beside the one
-recorded. Stopped after a given decision, the task can be asked anything.
+house-type answer and the looks' (HouseTask._look), and the depth behind every
+frame (DepthRecord, with which frames the voxel map took when). replay() makes a
+new HouseTask, gives it the same inputs in the same order, and lists each
+decision's note beside the one recorded. Stopped after a given decision, the task
+can be asked anything.
 Gazebo 中偶尔有决策和离线时不一样（row_middle 远侧低圈曾找不到下降的坡道），而运行后
 保留的点无法还原飞机当时知道的东西。Recorder 记下 HouseTask 每次决策的全部输入：标签和
 位姿、当时到了几次扫描、房屋类型的回答，以及每一帧背后的深度（DepthRecord，连同体素
@@ -18,8 +19,8 @@ Gazebo 中偶尔有决策和离线时不一样（row_middle 远侧低圈曾找�
 列出每次决策的说明和记录的对比；停在某次决策之后，可以向任务查询任何东西。
 
 Photos other than the overview are not given again: they are judged after the
-flight, and steer nothing in it. 除总览照片外不重放照片：它们在飞行后才判断，不影响
-飞行中的决策。
+flight, and steer nothing in it. A look's photo (HouseTask._look) is given again for
+its pose, and the model's answer comes from the record, as the house type's does.
 """
 
 import dataclasses
@@ -34,10 +35,11 @@ from wukong_perception import geometry
 from wukong_perception.depth_record import DepthRecord, SCAN
 import yaml
 
-from .classify import Classification
+from .classify import Classification, WhatIsIt
 from .explore import ExploreConfig
 from .gutter_task import GutterRequest
-from .house_task import HouseTask, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT, SurveyConfig
+from .house_task import (HouseTask, LOOK_AT, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT,
+                         SurveyConfig)
 from .inspection import InspectionConfig
 from .judge import FakeJudge
 from .prior import save_heights, spec_of
@@ -49,10 +51,21 @@ PRIOR = 'site_prior.npz'        # the site prior's heights the flight had, if an
 
 
 class _RecordingClassifier:
-    """Passes classify_house on, and keeps each answer (or failure) among the events."""
+    """Passes classify_house and what_is_it on, and keeps each answer (or failure)."""
 
     def __init__(self, inner, events: List[dict]) -> None:
         self.inner, self.events = inner, events
+        if hasattr(inner, 'what_is_it'):
+            self.what_is_it = self._what_is_it
+
+    def _what_is_it(self, *args: object, **kwargs: object) -> WhatIsIt:
+        try:
+            a = self.inner.what_is_it(*args, **kwargs)
+        except Exception as e:  # noqa: B902 - kept, then raised again as it was
+            self.events.append({'look_error': str(e), 'error_type': type(e).__name__})
+            raise
+        self.events.append({'look': a.model_dump()})
+        return a
 
     def classify_house(self, *args: object, **kwargs: object) -> Classification:
         try:
@@ -115,10 +128,11 @@ class Recorder:
             # Whether the down camera was there for this decision: it is found
             # in flight, once its camera info comes. 这次决策时是否有下视相机：飞行中
             # 收到它的相机参数后才知道。
+            # And whether the gimbal camera was, for the same reason (HouseTask._look).
             event = {'decide': label, 'pose': [float(v) for v in pose],
                      'scans': len(depth.clouds), 'rays': len(getattr(depth, 'rays', [])),
                      'takes_before': len(record.taken) if record is not None else None,
-                     'down': bool(task.has_down_camera())}
+                     'down': bool(task.has_down_camera()), 'gimbal': bool(task.has_gimbal())}
             self.events.append(event)
             try:
                 out = decide(label, pose)
@@ -204,10 +218,19 @@ class ReplayDepth:
 
 
 class ReplayClassifier:
-    """Gives the recorded house-type answers (or failures) again, in order."""
+    """Gives the recorded answers (or failures) again, in order: house type, and looks."""
 
     def __init__(self, events: Sequence[dict]) -> None:
         self.answers = [e for e in events if 'house' in e or 'house_error' in e]
+        self.looks = [e for e in events if 'look' in e or 'look_error' in e]
+
+    def what_is_it(self, *args: object, **kwargs: object) -> WhatIsIt:
+        if not self.looks:
+            raise ReplayError('the task asked what something is more often than the flight did')
+        e = self.looks.pop(0)
+        if 'look_error' in e:
+            raise RuntimeError(e['look_error'])
+        return WhatIsIt(**e['look'])
 
     def classify_house(self, *args: object, **kwargs: object) -> Classification:
         if not self.answers:
@@ -293,12 +316,15 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
     task.plan()
     steps: List[Step] = []
     for e in meta['events']:
-        if e.get('photo') in (OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT):
+        if e.get('photo') in (OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT) \
+                or str(e.get('photo', '')).startswith(LOOK_AT):
             task.on_photo(e['photo'], e['path'], tuple(e['pose']))
         if 'decide' not in e:
             continue
         depth.begin(e['scans'], e['rays'], e['takes_before'], e['takes'])
         task.down_camera = bool(e.get('down', False))   # records before it had none
+        if 'gimbal' in e:                               # records before it had none
+            task.gimbal = bool(e['gimbal'])
         try:
             _, _, note = task.on_decide(e['decide'], tuple(e['pose']))
         except ReplayError:

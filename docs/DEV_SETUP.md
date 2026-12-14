@@ -724,17 +724,22 @@ steps, in order:
    cd src/wukong_mission && python3 -m pytest test/test_engines.py
    ```
 
-2. **The cases, live** (one to three minutes, about 33 requests a round): the questions
+2. **The cases, live** (one to three minutes, about 39 requests a round): the questions
    Wukong asks in flight, through the same code, with pictures from flights in the
    simulation and answers from the scenario's truth
    ([cases.yaml](../sim/engine_cases/cases.yaml)): 17 gutter photos (from above and level,
    with debris and clean), 6 houses (detached or a row; for a row also the end unit and
    where the unit begins and ends on the ruler), 4 walls of a row (where one home ends),
-   5 requests (sides asked for, one in Chinese, one not about gutters) and one M1 plan.
+   5 requests (sides asked for, one in Chinese, one not about gutters), one M1 plan, and
+   6 looks (what a piece the depth cameras measured is, outlined on a photo: a
+   neighbour's wall, eave or gable, a bare tree, a narrow conifer by a wall).
    It exits 0 only if every answer is right, and in time where the flight waits for it:
-   the drone hovers while it asks what kind of house it is, and goes on without the
-   answer after `MissionConfig.decide_timeout` (30 s), so a house answered later is
-   `TOO SLOW`. `MISSED DEBRIS` marks a dirty gutter answered clean, the worst failure.
+   the drone hovers while it asks what kind of house it is, or what it has just
+   photographed, and goes on without the answer after `MissionConfig.decide_timeout`
+   (30 s), so an answer later is `TOO SLOW`. `MISSED DEBRIS` marks a dirty gutter
+   answered clean, the worst failure; `NARROWED A MARGIN`, something that is not a
+   building said to be one with medium or high confidence, which would let a margin
+   narrow where the site prior agrees.
    Answers and their times vary from one ask to the next: use `--repeat 3`. Results go to
    `log/engine_check/`.
 
@@ -755,6 +760,10 @@ Measured on 2026-12-10, three rounds of the cases:
 | `claude-opus-5-5` | 99 of 99: passes | 6 s median, 16 s slowest | none |
 | `gemini-3.8-flash` | 93 of 99: fails | 16 s median, 38 s slowest; 5 right but too late | a clean gutter "unclear" once |
 | `gemini-robotics-er-2-preview` | 90 of 99: fails | 6 s median, 13 s slowest; 3 wrong | a clean gutter "unclear" 6 times |
+
+On 2026-12-13, with the six looks added, `claude-opus-5-5` answered 117 of 117 right and
+in time (the looks 2 s median, 5 s slowest; the house 6 s median, 15 s slowest). The
+Gemini models have not been asked the looks yet.
 
 `gemini-3.8-flash` answered every house right, but at its MEDIUM thinking level a row
 of houses took it 35 to 43 s, some 3800 tokens of thinking; at LOW it was fast enough,

@@ -56,7 +56,7 @@ from wukong_mission.classify import TruthClassifier  # noqa: E402
 from wukong_mission.explore import too_steep  # noqa: E402
 from wukong_mission.gutter_task import crop_box, DOWN_LABEL, GutterRequest  # noqa: E402
 from wukong_mission.house_task import (  # noqa: E402
-    HouseTask, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT)
+    HouseTask, LOOK_AT, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT)
 from wukong_mission.judge import FakeJudge  # noqa: E402
 from wukong_mission.prior import load_prior  # noqa: E402
 from wukong_mission.replay import Recorder  # noqa: E402
@@ -286,6 +286,11 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
         elif isinstance(s, TakePhoto):
             if s.label in (OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT):
                 task.on_photo(s.label, '', (*pos, heading, 0.0, 0.0))
+            elif s.label.startswith(LOOK_AT):
+                # To ask what was measured there (HouseTask._look): TruthClassifier
+                # answers from the scenario, not from the photo.
+                pitch = math.radians(s.gimbal_pitch or 0.0)
+                task.on_photo(s.label, '', (*pos, heading, 0.0, 0.0, pitch, 0.0))
             else:
                 photos.append(s.label)
                 target = task.targets.get(s.label)

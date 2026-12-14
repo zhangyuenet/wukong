@@ -424,24 +424,35 @@ Wukong runs in simulation only. What works there:
   left it holds for the pilot, then goes back the way it came and lands where it took
   off.
 - **The site prior** from the town's open lidar, placed by what the drone measures; it
-  only adds caution, and snow reported on the site means no takeoff.
-- **A switchable AI engine**: Claude by default, all 99 checks right and in time; no
+  only adds caution, and snow reported on the site means no takeoff. What the frozen
+  rules take for a crown, where the prior has a building, the drone photographs and asks
+  the model about; a building in the photo that lies on the prior's building as a whole
+  keeps a building's margin.
+- **A switchable AI engine**: Claude by default, all 117 checks right and in time; no
   Gemini model passes yet.
 - **Evidence**: 15 public scenes, each scored against its ground truth: what each photo
   really showed, debris missed, gaps left unexplained, the neighbour's gutter taken,
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   14 of the 15 scenes plan without a problem (`sim/mission_check.py`; not `tree_corner`).
-  In Gazebo 13 have passed, some not every time. The knowledge base holds 63 episodes
+  In Gazebo 13 have passed, some not every time. The knowledge base holds 64 episodes
   and 2 skills.
 - **The owner's house** (a private scene): its latest three flights all went through,
-  with 17 to 22 right of 23 to 28 reported sections (the best 22 of 28, with 7
-  problems). In all three the cross gable's gutter in the front gap was photographed
-  from above, its leaves found and nothing of it missed. Of the eleven flights flown
-  that day while that was worked on, one held where a neighbour's roof edge was taken for a bare crown, and one was
-  inspected as a townhouse unit, the model having judged the house so from the overview
-  photos. A hold no longer ends on the roof: held on purpose at three points, and held
-  once by that roof edge, it came back the way it came and landed at the takeoff point.
+  with 15 to 21 right of 23 to 27 reported sections (the best 21 of 25, with 8
+  problems), each back at the takeoff point. In two of them the cross gable's gutter in
+  the front gap was photographed from above, its leaves found and nothing of it missed;
+  in the third it was photographed from the side, and 0.75 m of its end, with leaves,
+  was missed. In each the drone photographed what the frozen rules took for a crown
+  three to five times, a neighbour's walls, eaves and shed and its own roof's edge, and
+  the model called every one a building, rightly; none cost a survey station or held
+  the flight. Before, a neighbour's wall seen from the side cost a survey station in
+  many flights and held two; replayed with the looks, 6 of the 8 such flights that
+  replay as flown keep the station, the held one among them. Twice, the latest during
+  these flights, the house was inspected as a townhouse unit, the model having judged it
+  so from the overview photos. A hold no longer ends on the roof: held on purpose at
+  three points, and held once by that wall, it came back the way it came and landed at
+  the takeoff point. A stall of the virtual machine still lands it where it is (section
+  10): once in the seventeen flights with the looks.
 
 The README's "Where the project stands" says the same for its readers, with the
 commands to see it.
@@ -450,11 +461,8 @@ commands to see it.
 
 In the order the owner chooses:
 
-- the neighbour's roof edge, seen from the side and taken for a bare crown, that held
-  two flights at the back of the house (within the frozen rules: the prior's agreement,
-  or a model);
 - the north-west wing's long gutter on the owner's house, left out of the report whole
-  in one of the latest three flights, as in earlier ones;
+  in some flights, though not in the latest three;
 - the landings in place that remain (section 10);
 - `tree_corner` and `two_storey_below_lip`, the two public scenes that do not pass;
 - the rest of M4, starting with depth noise measured on real data (M6's first item).
@@ -462,10 +470,16 @@ In the order the owner chooses:
 ## 10. Open issues and hard problems
 
 - **Telling a roof from a tree.** The hand-written rules are frozen and fit Gazebo's box
-  trees. A neighbour's gable or roof edge seen in pieces is taken for a bare crown, and
-  a gable end for an eave: it costs a survey station or a wrong section, and once held a
-  flight. A model is to take this over; until then only the site prior's agreement
-  narrows a margin.
+  trees. Where the site prior has a building, what they take for a crown is
+  photographed and the model asked: a wall seen from the side gives the prior nothing
+  to agree with, and needs the model's word. The word narrows nothing by itself: a tree
+  the model takes for a building must still lie on the prior's building as a whole.
+  Away from the prior's buildings, or with no prior, a gable seen in pieces is still
+  taken for a bare crown, and a gable end for an eave, which costs a survey station or
+  a wrong section. The model sees what the depth cameras saw only from where the drone
+  is, within 10 m, and six times a flight at most. What only the frames on the way saw,
+  and a piece under half a square metre standing alone, is not shown to it yet:
+  replayed, such pieces still cost a survey station in 2 of those 8 flights.
 - **Tight corners seen from above.** Short gutters on the pavilion and by the porch
   canopy: some ends are still missed. A survey station whose way towards the ridge a
   margin closes now moves up to 2 m along the edge; where none of those spots is free

@@ -17,6 +17,11 @@
 #           or refused.
 # plan:     a request on the M1 map (config/sim_house.yaml); expect: a plan that passes
 #           the pre-flight check, with at least one photo.
+# look:     what depth measured, drawn on a photo as the drone draws it (classify.outline);
+#           expect: building, or not building. Building said with low confidence is not
+#           taken; not a building said to be one narrows a margin, the worst failure. The
+#           pictures are overview photos (level) of public scenes, where they show a
+#           neighbour's eave or a tree; in flight the gimbal camera looks down at it.
 
 instruction: Check all the gutters on this house and tell me which sections need cleaning
 photo:
@@ -270,3 +275,34 @@ request:
 plan:
 - id: m1-south
   say: Photograph the south gutter and check whether it is blocked.
+look:
+- id: close_neighbours-east_eave
+  image: images/look_close_neighbours-east_eave.jpg
+  expect: building
+  source: "20261207-195928/close_neighbours photo_02_house_overview.jpg: the east
+    neighbour's eave on the side facing the house, 25 points"
+- id: close_neighbours-west_gable
+  image: images/look_close_neighbours-west_gable.jpg
+  expect: building
+  source: "20261207-195928/close_neighbours photo_01_house_overview_turned_left.jpg: the
+    west neighbour's front wall at its eaves' height, under its gable, 25 points"
+- id: close_neighbours-east_gable
+  image: images/look_close_neighbours-east_gable.jpg
+  expect: building
+  source: "20261207-195928/close_neighbours photo_03_house_overview_turned_right.jpg: the
+    east neighbour's front wall at its eaves' height, under its gable, 25 points"
+- id: tree_front-bare_tree
+  image: images/look_tree_front-bare_tree.jpg
+  expect: not building
+  source: "20261209-212420/tree_front photo_03_house_overview_turned_right.jpg: the bare
+    tree's crown, 12 points"
+- id: tree_front_prior-bare_tree
+  image: images/look_tree_front_prior-bare_tree.jpg
+  expect: not building
+  source: "20261208-164020/tree_front_prior photo_03_house_overview_turned_right.jpg: the
+    bare tree's crown, 11 points"
+- id: tree_corner-columnar_by_a_wall
+  image: images/look_tree_corner-columnar_by_a_wall.jpg
+  expect: not building
+  source: "20261209-183909/tree_corner photo_01_house_overview_turned_left.jpg: a columnar
+    tree by the house's wall, both in the outline, 25 points"
