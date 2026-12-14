@@ -7,9 +7,10 @@ import math
 
 import numpy as np
 import pytest
-from wukong_flight.skills import check_plan, GoTo, Land, Limits
+from wukong_flight.skills import check_plan, Decide, GoTo, Land, Limits, TakePhoto
+from wukong_mission.classify import WhatIsIt
 from wukong_mission.gutter_task import GutterRequest
-from wukong_mission.house_task import HouseTask
+from wukong_mission.house_task import HouseTask, LOOK_AT, SURVEY_STEP, WHAT_IT_IS
 from wukong_mission.judge import FakeJudge
 from wukong_mission.prior import (agreed_pieces, building_cells, building_labels, load_prior,
                                   measured_as_given, over_column, place, place_each,
@@ -337,6 +338,45 @@ def test_a_tree_missing_from_the_prior_by_a_wall_stays_a_crown_at_every_shift():
     assert not got.any()
 
 
+def _owners_case():
+    """Return the prior and placement of test_a_roof_seen_in_part_..., and the wall alone."""
+    p = _prior(offset=(0.0, 0.5))                    # shown 0.5 m east of where it is
+    n, e = p.cell_centres()
+    p = dataclasses.replace(p, buildings=np.where((e > 6.5) & (e < 8.5), np.nan, p.buildings))
+    return p, Placement((0.0, 0.0), 1.25, support=100.0), _wall(10.0, 18.0, 7.5, 7.9, 4.0)
+
+
+def test_a_wall_a_model_said_is_a_building_is_the_prior_s_where_it_lies_as_a_whole():
+    """
+    The owner's wall alone, none of its roof seen: a model's word is the support it lacks.
+
+    Said of a crown standing off the building, it makes no building: most of the crown
+    lies off it at every shift within the claim.
+    """
+    p, placed, wall = _owners_case()
+    hm = HeightMap.from_points(wall, res=0.2, ground_level=0.0)
+    ij = np.argwhere(np.nan_to_num(hm.top, nan=-1.0) >= 0.8)
+    args = (p, placed, ij, hm.origin, hm.res, hm.top[ij[:, 0], ij[:, 1]])
+    assert not agreed_pieces(*args).any()
+    assert agreed_pieces(*args, confirmed=np.ones(len(ij), dtype=bool)).all()
+    few = np.zeros(len(ij), dtype=bool)
+    few[:10] = True                                  # 0.4 m^2: less than the evidence
+    assert not agreed_pieces(*args, confirmed=few).any()
+    # A piece of it too small to hold the evidence, all of it said a building, is one.
+    bit = HeightMap.from_points(_wall(13.0, 13.6, 7.5, 7.9, 4.0), res=0.2, ground_level=0.0)
+    ij = np.argwhere(np.nan_to_num(bit.top, nan=-1.0) >= 0.8)
+    args = (p, placed, ij, bit.origin, bit.res, bit.top[ij[:, 0], ij[:, 1]])
+    assert len(ij) * 0.04 < 0.5 and not agreed_pieces(*args).any()
+    assert agreed_pieces(*args, confirmed=np.ones(len(ij), dtype=bool)).all()
+    n, e = np.meshgrid(np.arange(11.0, 17.0, 0.05), np.arange(3.5, 9.0, 0.05), indexing='ij')
+    crown = np.hypot(n - 14.0, e - 5.8) <= 2.5      # in the gap, its east side by the wall
+    hm = HeightMap.from_points(np.column_stack([n[crown], e[crown], np.full(crown.sum(), 4.5)]),
+                               res=0.2, ground_level=0.0)
+    ij = np.argwhere(np.nan_to_num(hm.top, nan=-1.0) >= 0.8)
+    assert not agreed_pieces(p, placed, ij, hm.origin, hm.res, hm.top[ij[:, 0], ij[:, 1]],
+                             confirmed=np.ones(len(ij), dtype=bool)).any()
+
+
 def test_a_chimney_or_a_hedge_in_the_prior_does_not_make_the_building_by_it_a_crown():
     """The rest on a roof, or lower than PLAIN_SIGHT, is not what was measured there."""
     p = _prior()
@@ -469,3 +509,115 @@ def test_the_prior_is_placed_as_the_survey_measures():
     t._place_prior(HeightMap.from_points(t.depth.clouds[0], res=0.2, ground_level=0.0))
     assert t.placement.shift == pytest.approx((-1.0, -1.0), abs=0.25)
     assert t.placement.error == pytest.approx(0.5)
+
+
+class _Says:
+    """Stands in for the model: says kind, with confidence, of whatever it is shown."""
+
+    def __init__(self, kind='building', confidence='high'):
+        self.kind, self.confidence, self.shown = kind, confidence, []
+
+    def what_is_it(self, photo, points, out):
+        self.shown.append(np.asarray(points))
+        return WhatIsIt(kind=self.kind, confidence=self.confidence, notes='test')
+
+
+def _surveying(said, between=False, wall=None):
+    """
+    Set up the owner's case in flight: the house's roof and, across the gap, the wall alone.
+
+    The prior placed already, the gimbal camera on; between: a tall crown stands in
+    the gap, between the drone and the wall; wall: the wall's points, if not all of it.
+    """
+    p, placed, whole = _owners_case()
+    wall = whole if wall is None else wall
+    house = _points(lambda n, e: (n > 7.0) & (n < 23.0) & (e < 7.4), step=0.1)
+    pts = [house, wall]
+    if between:
+        n, e = np.meshgrid(np.arange(13.0, 15.0, 0.1), np.arange(5.3, 7.0, 0.1), indexing='ij')
+        pts.append(np.column_stack([n.ravel(), e.ravel(), np.full(n.size, 9.0)]))
+    t = _task(p)
+    t.depth = _Scans(np.vstack(pts))
+    t.placement, t._placed_for = placed, 1
+    t.gimbal, t.classifier = True, said
+    return t
+
+
+def test_what_the_prior_would_take_for_a_building_is_photographed_and_the_model_asked():
+    """
+    The wall is photographed from where the drone is, and the answer kept.
+
+    Said a building, it is one where the prior lies (2 m margin, not a crown's); it is
+    not looked at again either way.
+    """
+    said = _Says()
+    t = _surveying(said)
+    eye = (14.0, 3.0, 10.0, 0.0)
+    hm = t._heightmap()
+    wall = t._look_candidates(hm)
+    assert len(wall) == 1 and wall[0][:, 1].min() > 7.3
+    skills, limits, note = t._look(SURVEY_STEP, eye)
+    turn, photo, decide = skills
+    assert isinstance(turn, GoTo) and (turn.north, turn.east, turn.altitude) == eye[:3]
+    assert turn.look_at[1] == pytest.approx(7.7, abs=0.2)
+    assert isinstance(photo, TakePhoto) and photo.label == f'{LOOK_AT} 1'
+    assert -60.0 < photo.gimbal_pitch < -45.0                  # 6 m down, 4.7 m across
+    assert isinstance(decide, Decide) and decide.label == WHAT_IT_IS
+    assert limits is None                       # the plan's rest is kept meanwhile
+    t.on_photo(photo.label, 'look.jpg', (*eye, 0.0, 0.0, math.radians(photo.gimbal_pitch), 0.0))
+    t._what_it_is()
+    assert len(said.shown) == 1 and t.looks[0]['building']
+    seen, built, _ = t._roofs_seen(hm)
+    agreed = t._agreed_buildings(hm, seen & ~built)
+    assert agreed[hm.cell(14.0, 7.7)]
+    assert t._look_candidates(hm) == [] and t._look(SURVEY_STEP, eye) is None
+
+
+def test_a_wall_seen_in_pieces_is_one_look():
+    """
+    Pieces of the wall 1.4 m apart, each too small to look at, are one photo and one answer.
+
+    Said a building, every piece is the prior's building (20261213-100843).
+    """
+    said = _Says()
+    t = _surveying(said, wall=np.vstack([_wall(n, n + 0.6, 7.5, 7.9, 4.0)
+                                         for n in (10.0, 12.0, 14.0, 16.0)]))
+    eye = (14.0, 3.0, 10.0, 0.0)
+    hm = t._heightmap()
+    found = t._look_candidates(hm)
+    assert len(found) == 1 and len(found[0]) * 0.04 >= t.survey.look_area
+    assert found[0][:, 0].min() < 10.6 and found[0][:, 0].max() > 16.0
+    skills, _, _ = t._look(SURVEY_STEP, eye)
+    t.on_photo(skills[1].label, 'look.jpg', (*eye, 0.0, 0.0, -0.9, 0.0))
+    t._what_it_is()
+    assert len(said.shown) == 1 and len(said.shown[0]) == len(found[0])
+    seen, built, _ = t._roofs_seen(hm)
+    agreed = t._agreed_buildings(hm, seen & ~built)
+    assert all(agreed[hm.cell(n + 0.3, 7.7)] for n in (10.0, 12.0, 14.0, 16.0))
+    t = _surveying(_Says(), wall=np.vstack([_wall(n, n + 0.6, 7.5, 7.9, 4.0)
+                                            for n in (10.0, 14.0)]))
+    t.survey = dataclasses.replace(t.survey, look_join=1.0)
+    assert t._look_candidates(t._heightmap()) == []           # apart: each too small
+
+
+@pytest.mark.parametrize('kind, confidence', [('tree', 'high'), ('building', 'low')])
+def test_what_the_model_does_not_call_a_building_stays_as_it_was(kind, confidence):
+    t = _surveying(_Says(kind, confidence))
+    eye = (14.0, 3.0, 10.0, 0.0)
+    skills, _, _ = t._look(SURVEY_STEP, eye)
+    t.on_photo(skills[1].label, 'look.jpg', (*eye, 0.0, 0.0, -0.9, 0.0))
+    t._what_it_is()
+    hm = t._heightmap()
+    seen, built, _ = t._roofs_seen(hm)
+    assert not t.looks[0]['building']
+    assert not t._agreed_buildings(hm, seen & ~built)[hm.cell(14.0, 7.7)]
+    assert t._look(SURVEY_STEP, eye) is None                    # looked at once
+
+
+def test_no_look_at_what_is_far_hidden_or_without_a_gimbal_camera():
+    eye = (14.0, 3.0, 10.0, 0.0)
+    assert _surveying(_Says(), between=True)._look(SURVEY_STEP, eye) is None
+    assert _surveying(_Says())._look(SURVEY_STEP, (14.0, -9.0, 10.0, 0.0)) is None   # 16 m
+    t = _surveying(_Says())
+    t.gimbal = False
+    assert t._look(SURVEY_STEP, eye) is None

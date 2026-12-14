@@ -493,7 +493,8 @@ def whole_pieces(candidate: np.ndarray, agree: np.ndarray, share: float = 0.9) -
 def agreed_pieces(prior: SitePrior, placement: Placement, ij: np.ndarray,
                   origin: Tuple[float, float], res: float, h: np.ndarray,
                   share: float = 0.9, evidence: float = 0.5, tolerance: float = 0.75,
-                  step: float = 0.25, above: float = 0.5) -> np.ndarray:
+                  step: float = 0.25, above: float = 0.5,
+                  confirmed: Optional[np.ndarray] = None) -> np.ndarray:
     """
     Return which measured cells are the prior's buildings, piece by piece.
 
@@ -519,6 +520,17 @@ def agreed_pieces(prior: SitePrior, placement: Placement, ij: np.ndarray,
     wall holds none, whatever shift puts the building under it: the edges are where the
     outline may be short, and a crown by a wall may stand there at the eaves' height. A
     wall seen from the side, with none of its roof seen, stays as it was.
+
+    confirmed, one per cell if given: the cells a model was shown in a photo and said
+    are part of a building (HouseTask._look). They are positive support as well, at any
+    height, and a piece most of whose cells the model has called a building holds
+    support whatever its size. A neighbour's wall and eave seen from the side, none of
+    its roof among them, lay on the prior's building as a whole at a shift within the
+    claim, and stayed a bare crown: its 4.5 m closed the way to a survey station and
+    twice the way home (Gazebo, owner_home, 2026-12-11 to 13). Seen along it, such a
+    wall comes in pieces of 0.2 to 0.8 m^2 (20261213-100843), each too small to hold
+    evidence however much of it the model confirmed. What the model says narrows
+    nothing by itself: the piece must still lie on the building as a whole.
     """
     ij = np.asarray(ij, dtype=int).reshape(-1, 2)
     h = np.asarray(h, dtype=float)
@@ -555,8 +567,11 @@ def agreed_pieces(prior: SitePrior, placement: Placement, ij: np.ndarray,
     top = np.full(len(ij), np.nan)
     top[on] = np.where(inner[a[on], b[on]], prior.buildings[a[on], b[on]], np.nan)
     roof = (h >= top - tolerance) & (h <= top + above)
-    held = np.bincount(lab, weights=roof.astype(float), minlength=count + 1) * res ** 2
-    maybe = ~good & (held >= evidence)
+    said = (np.zeros(len(ij), dtype=bool) if confirmed is None
+            else np.asarray(confirmed, dtype=bool).reshape(-1))
+    held = np.bincount(lab, weights=(roof | said).astype(float), minlength=count + 1) * res ** 2
+    told = np.bincount(lab, weights=said.astype(float), minlength=count + 1)
+    maybe = ~good & ((held >= evidence) | ((told > 0) & (2 * told >= every)))
     maybe[0] = False
     if maybe.any():
         sel = maybe[lab]

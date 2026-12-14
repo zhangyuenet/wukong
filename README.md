@@ -17,7 +17,7 @@ vehicle can go.
 
 ### Where the project stands
 
-As of **2026-12-11**, Wukong runs in simulation only. The milestones of the
+As of **2026-12-13**, Wukong runs in simulation only. The milestones of the
 [roadmap](docs/PLAN.md):
 
 | Milestone | State |
@@ -48,9 +48,11 @@ What works in simulation today:
   goes back the way it came and lands where it took off.
 - **A site prior.** The heights of buildings and trees from open airborne lidar, fetched
   before takeoff. It only adds caution: the drone places it by what it measures, keeps
-  clear of what it shows, and does not take off when snow is reported.
+  clear of what it shows, and does not take off when snow is reported. Where it shows a
+  building that the drone took for a tree, the drone photographs that spot and asks the
+  model what it is.
 - **A switchable AI engine.** Claude is the default; a Gemini adapter exists, and an
-  engine must pass a set of checks before it flies. Claude answers all 99 cases right and
+  engine must pass a set of checks before it flies. Claude answers all 117 cases right and
   in time; no Gemini model passes yet (one is too slow, one too often wrong).
 - **Testing.** 15 public test scenes, each scored against its ground truth; every
   flight's decisions can be replayed offline. 13 have passed in Gazebo, some not every
@@ -61,11 +63,11 @@ What works in simulation today:
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
 on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
-back yard. Its latest three flights all went through, with 17 to 22 right of 23 to 28
-reported sections (the best 22 of 28, with 7 problems). The flight before them held at
-the back of the house, where a neighbour's roof edge was taken for a bare crown, and
-came back the way it came; an earlier hold had landed on the roof, which a hold no
-longer ends in (below). Finding the house from the
+back yard. Its latest three flights all went through, with 15 to 21 right of 20 to 28
+reported sections (the best 21 of 28, with 7 problems), each back at the takeoff point.
+Two earlier flights held at the back of the house, where a neighbour's wall was taken
+for a bare crown; now the drone photographs such a spot and asks the model what it is
+(below). Finding the house from the
 driveway, where the drone first sees only one corner of it, no longer turns the overview
 photo away from the house. The site prior, placed again as more of the site is measured,
 moves its margins, and they no longer close the way home along legs the drone has
@@ -86,30 +88,41 @@ is still hard:
   of the wing it runs under. Now such a station moves up to 2 m along the edge, and a
   gutter that runs on under a higher roof's edge is photographed 0.7 m past that roof's
   eave line; in three flights in a row it was photographed from above and judged in need
-  of cleaning, with nothing of it missed.
+  of cleaning, with nothing of it missed. Of the latest three flights, one left 0.55 m of
+  its end, with leaves, out of the photo.
 - **A canopy by the takeoff point.** The canopy over the front door, 2.7 m up and
   under the house's gable end, was in no survey scan, and its gutter, with leaves in
   it, was never inspected. Now what the down camera saw of it, looking round from above
   the takeoff point right after takeoff, is measured too, and the way to its photo is
-  found higher up round a tall tree; in the latest two flights it was photographed and
-  judged right.
+  found higher up round a tall tree; in the latest three flights it was photographed and
+  judged in need of cleaning, though once its last metre, leaves included, and once its
+  last half metre were not in the photo.
 - **Held in a margin.** Once, at the back of the house, the 4.5 m margin of what was
   taken for a bare crown, a neighbour's roof edge seen from the side, closed every way on
   and home. The drone held for a minute, then landed where it was: on the house's roof.
   Now a hold nobody takes over goes back the way it came, along legs already flown, and
   lands where it took off. Held on purpose at three points of the owner's flight, over
   the roof among them, it came back down within 0.5 m of the takeoff point each time.
-  Why it held, the roof taken for a crown, is still open (below).
+  Why it held is the next point.
 - **Telling a roof from a tree.** Hand-written rules for this were frozen on 2026-12-04:
-  they fit the simulation's box trees, not a real depth camera's noise. Until a model
-  takes this over, a neighbour's gable seen in pieces is still taken for a bare crown,
-  and a gable end for an eave, which costs a survey station or a wrong section. Once
-  the west end of the house's own roof was taken for a crown, and the north-west gutter
-  was not found at all. A neighbour's roof seen in part, where the site prior has it but
-  may lie up to a metre off, is now taken for that building when some of its roof is
-  measured as the prior gives it; once, before, such a piece ended a survey with no
-  photo. A neighbour's wall seen only from the side, with none of its roof, is still a
-  bare crown, and it sometimes costs a survey station.
+  they fit the simulation's box trees, not a real depth camera's noise. A neighbour's
+  roof seen in part, where the site prior has it but may lie up to a metre off, is
+  taken for that building when some of its roof is measured as the prior gives it; once,
+  before, such a piece ended a survey with no photo. A neighbour's wall seen only from
+  the side, with none of its roof, gave the prior nothing to agree with and stayed a
+  bare crown: it cost a survey station in many flights and held two. Now the drone
+  points the gimbal camera at such pieces, outlines them on the photo and asks the model
+  what they are. Where the model says a building and a piece lies on the prior's
+  building as a whole, it keeps a building's 2 m; a tree the model got wrong would still
+  have to lie on that building. In the nine flights flown with it, it looked 31 times,
+  two to six times a flight, at the neighbours' walls, eaves and shed and at its own
+  roof's edge, and every answer was right. Replayed with the looks, 6 of the 8 flights
+  that had lost a survey station to such a piece, and replay as flown, keep it, the held
+  one among them; what only the frames on the way see, and a small piece standing alone,
+  are not shown to the model yet. Away from the prior's buildings, a gable seen
+  in pieces is still taken for a bare crown, and a gable end for an eave, which costs a
+  survey station or a wrong section; once the west end of the house's own roof was
+  taken for a crown, and the north-west gutter was not found at all.
 - **The cost of evidence.** A Gazebo flight takes about 10 minutes and the virtual
   machine sometimes stalls, so every finding takes several flights.
 
@@ -189,7 +202,7 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 ### 当前进度
 
-截至 **2026-12-11**，Wukong 只在仿真中运行。[路线图](docs/PLAN.md)中的里程碑：
+截至 **2026-12-13**，Wukong 只在仿真中运行。[路线图](docs/PLAN.md)中的里程碑：
 
 | 里程碑 | 状态 |
 |---|---|
@@ -214,9 +227,10 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   离建筑 2 米、离树 3 米（光枝树冠 4.5 米），不离开业主的地块，每个计划飞之前都要
   通过检查。没有安全路线时先悬停等飞手接管，之后沿原路飞回，在起飞点降落。
 - **场地先验。** 起飞前从公开的机载激光雷达数据取得建筑和树木的高度。它只增加谨慎：
-  飞行中用实测把它对齐，避开它显示的东西；报告有积雪就不起飞。
+  飞行中用实测把它对齐，避开它显示的东西；报告有积雪就不起飞。先验显示有建筑、无人机
+  却当成了树的地方，无人机会拍下来问模型那是什么。
 - **AI 引擎可切换。** 默认用 Claude，已有 Gemini 适配；换上的引擎必须先通过一组检查
-  用例才能飞。Claude 99 个用例全部答对且及时；还没有通过的 Gemini 模型（一个太慢，
+  用例才能飞。Claude 117 个用例全部答对且及时；还没有通过的 Gemini 模型（一个太慢，
   一个错得太多）。
 - **测试。** 15 个公开测试场景，每个都按真值评分；每次飞行的决策都能离线重放。其中
   13 个在 Gazebo 中通过过，有的并非每次都过（联排；背阴处槽里的阴影被当成泥沙）。
@@ -225,10 +239,10 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
-还有一个凉亭。最近三次飞行都飞完了全程，报告的 23 到 28 段中有 17 到 22 段正确
-（最好的一次 28 段中 22 段正确，7 个问题）。在它们之前的一次飞行中，邻居的屋檐被当成了
-光秃树冠，无人机在房子后面悬停，然后沿原路飞回；更早有一次悬停后降落在了屋顶上，现在
-悬停不会再这样结束（见下）。
+还有一个凉亭。最近三次飞行都飞完了全程，报告的 20 到 28 段中有 15 到 21 段正确
+（最好的一次 28 段中 21 段正确，7 个问题），每次都回到起飞点。更早有两次飞行，
+邻居的墙被当成了光枝树冠，无人机在房子后面悬停；现在遇到这样的地方，无人机会拍下来问
+模型那是什么（见下）。
 从车道起飞时一开始只看得到房子的一个角，概览照片现在不会再背对房子。
 随着测到的场地越来越多，场地先验会重新对齐，余量也跟着移动；现在它不会再封住沿已经飞过
 的路线回家的路。回到车道上方后，无人机现在先停稳再交给 PX4 降落：以前以 3 米/秒水平飞回时，
@@ -242,23 +256,30 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   落叶还拍不到，另有两个原因：一棵云杉的安全范围挡住了朝屋脊方向的空间，缝上方的测绘站
   就被放弃；量出的屋檐在伸到翼屋檐下面之前就断了。现在这样的测绘站会沿屋檐挪动最多 2 米；
   水槽伸到更高屋面边缘下面时，照片会拍过那条更高屋檐线 0.7 米。连续三次飞行中这条水槽都
-  从上方拍到了，判断需要清理，没有漏拍。
+  从上方拍到了，判断需要清理，没有漏拍；最近三次飞行中有一次，它末端 0.55 米（有落叶）
+  不在照片里。
 - **起飞点旁的雨篷。** 前门上方的雨篷高 2.7 米，在房子山墙端的下方，任何一次测绘扫描都
   没看到它，里面有落叶的水槽从来没被检查过。现在起飞后在起飞点上方环视时下视相机看到的
-  部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近两次飞行中它都拍到了，判断
-  正确。
+  部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近三次飞行中它都拍到了，判断
+  需要清理，但有一次最后一米（有落叶）、另一次最后半米不在照片里。
 - **困在余量里。** 有一次在房子后部，一段从侧面看到的邻居屋檐被当成了光枝树冠，它的
   4.5 米余量封住了所有去路和回家的路。无人机悬停一分钟后原地降落，落在了房子的屋顶上。
   现在悬停无人接管时，无人机沿飞来的原路（都是已经飞过的航段）飞回，在起飞点降落。在业主
   房子的飞行中故意在三个位置让它悬停（其中一处在屋顶上方），每次都落在离起飞点 0.5 米以内。
-  它为什么会被困，即屋顶被当成树冠，仍未解决（见下）。
+  它为什么会被困，见下一条。
 - **分辨屋顶和树。** 这类手写规则从 2026-12-04 起冻结：它们适合仿真里的方块树，不适合
-  真实深度相机的噪声。在交给模型之前，零碎看到的邻居山墙仍会被当成光枝树冠，山墙端会
-  被当成屋檐，代价是少一个测绘站点或错一段。有一次房子自己屋顶的西端被当成了树冠，
-  西北水槽完全没找到。邻居的屋顶只看到一部分时，场地先验里有这栋房子，但对齐可能偏了
-  将近一米；现在只要测到的一部分屋顶和先验给出的高度相符，这一块就按那栋建筑处理。以前
+  真实深度相机的噪声。邻居的屋顶只看到一部分时，场地先验里有这栋房子，但对齐可能偏了
+  将近一米；只要测到的一部分屋顶和先验给出的高度相符，这一块就按那栋建筑处理。以前
   有一次，这样的一块让测绘没拍照就结束了。只从侧面看到墙、一点屋顶都没看到的邻居房子，
-  仍会被当成光枝树冠，有时因此少一个测绘站点。
+  先验没有可以比对的东西，仍被当成光枝树冠：它在很多次飞行中让无人机少了一个测绘站点，
+  还有两次因此悬停。现在无人机把云台相机对准这样的几块，在照片上圈出来，问模型那是
+  什么。模型说是建筑、而且一块整体落在先验的那栋建筑上时，它按建筑保持 2 米；模型若把
+  树说成建筑，这棵树也还得整体落在那栋建筑上才算数。用上它的九次飞行共看了 31 处，每次
+  两到六处（邻居的墙、屋檐和棚屋，以及自家屋顶的边缘），模型每次都答对。按回放，曾因
+  这样的一块少了测绘站点、又能按原样回放的 8 次飞行中，有 6 次能保住站点，悬停的那次也在其中；只在
+  途中深度帧里看到的部分、单独的一小块，还不会拿去问模型。离开先验的建筑，
+  零碎看到的山墙仍会被当成光枝树冠，山墙端会被当成屋檐，代价是少一个测绘站点或错一段；
+  有一次房子自己屋顶的西端被当成了树冠，西北水槽完全没找到。
 - **验证成本。** Gazebo 每次飞行约 10 分钟，虚拟机偶尔卡顿，每个发现都要飞好几次。
 
 之后 M4 还有：在真实数据上测量深度噪声以及带噪声的回家路线、安全降落点、低电量、风、

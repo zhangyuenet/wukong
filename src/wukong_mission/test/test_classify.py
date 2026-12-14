@@ -6,10 +6,13 @@ import json
 import math
 import os
 
+from fake_engine import FakeEngine
+import numpy as np
 from PIL import Image
 import pytest
 from wukong_mission.classify import (_ClassifyHouse, annotate, from_answer, front_of,
-                                     HouseKind, TruthClassifier)
+                                     HouseKind, LOOK_PROMPT, ModelClassifier, outline,
+                                     TruthClassifier, WhatIsIt)
 from wukong_perception.heightmap import Rectangle
 
 
@@ -105,3 +108,57 @@ def test_photos_turned_aside_get_the_ruler_and_no_line_of_sight(tmp_path):
     poses[2] = (0.0, 0.0, 6.0, math.radians(120.0), 0.0, 0.0)
     _Asked().classify_house([(str(photo), p) for p in poses], 1, front, 2.5, str(tmp_path))
     assert asked['paths'][2] == str(photo)
+
+
+def _wall(e=4.0):
+    """Tops of a wall 6 m long, 5 m high, running north-south e metres east of the drone."""
+    n = np.arange(8.0, 14.0, 0.2)
+    return np.column_stack([n, np.full(n.size, e), np.full(n.size, 5.0)])
+
+
+def test_what_was_measured_is_outlined_on_a_gimbal_photo(tmp_path):
+    """
+    The points as dots in an outline, where the gimbal camera saw them; or nothing.
+
+    The drone at 10 m facing north, the gimbal 30 deg down: the wall, 8 to 14 m ahead
+    and 5 m lower, lies in the lower middle of the picture. Turned away from it, the
+    photo does not show it.
+    """
+    photo = tmp_path / 'p.jpg'
+    Image.new('RGB', (1920, 1080), (128, 128, 128)).save(photo)
+    pose = (0.0, 0.0, 10.0, 0.0, 0.0, 0.0, math.radians(-30.0), 0.0)
+    out = tmp_path / 'outlined.jpg'
+    assert outline(str(photo), _wall(), pose, str(out)) == str(out)
+    img = Image.open(out)
+    magenta = [(x, y) for x in range(0, 1920, 4) for y in range(0, 1080, 4)
+               if img.getpixel((x, y))[1] < 80 and min(img.getpixel((x, y))[::2]) > 200]
+    assert len(magenta) > 50
+    assert 960 < np.mean([x for x, _ in magenta]) < 1500        # to the right of the middle
+    away = (0.0, 0.0, 10.0, math.pi, 0.0, 0.0, math.radians(-30.0), 0.0)
+    assert outline(str(photo), _wall(), away, str(tmp_path / 'away.jpg')) is None
+
+
+def test_the_model_is_asked_what_the_outline_holds(tmp_path):
+    photo = tmp_path / 'p.jpg'
+    Image.new('RGB', (1920, 1080), (128, 128, 128)).save(photo)
+    pose = (0.0, 0.0, 10.0, 0.0, 0.0, 0.0, math.radians(-30.0), 0.0)
+    engine = FakeEngine(WhatIsIt(kind='building', confidence='high', notes='a wall'))
+    out = str(tmp_path / 'look_01_outlined.jpg')
+    a = ModelClassifier(engine).what_is_it((str(photo), pose), _wall(), out)
+    assert a.kind == 'building' and os.path.isfile(out)
+    asked = engine.asked[0]
+    assert asked['system'] == LOOK_PROMPT and asked['schema'] is WhatIsIt
+    assert len(engine.images()) == 1 and 'outlined' in engine.texts()
+    away = (0.0, 0.0, 10.0, math.pi, 0.0, 0.0, math.radians(-30.0), 0.0)
+    with pytest.raises(ValueError):
+        ModelClassifier(FakeEngine()).what_is_it((str(photo), away), _wall(), out)
+
+
+def test_offline_the_truth_says_a_building_only_of_what_lies_on_one():
+    truth = {'buildings': [{'footprints': [{'corners': [[8, 3], [8, 10], [14, 10], [14, 3]]}]}]}
+    t = TruthClassifier(truth)
+    assert t.what_is_it(('', ()), _wall(e=4.0), '').kind == 'building'
+    assert t.what_is_it(('', ()), _wall(e=2.6), '').kind == 'building'    # 0.4 m off: an eave
+    assert t.what_is_it(('', ()), _wall(e=2.0), '').kind == 'tree'
+    half = np.vstack([_wall(e=4.0), _wall(e=1.0)])
+    assert t.what_is_it(('', ()), half, '').kind == 'tree'

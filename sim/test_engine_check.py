@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import engine_check as E  # noqa: E402
 from PIL import Image  # noqa: E402
 import pytest  # noqa: E402
-from wukong_mission.classify import HouseKind  # noqa: E402
+from wukong_mission.classify import HouseKind, WhatIsIt  # noqa: E402
 from wukong_mission.judge import HomeBoundary, PhotoVerdict  # noqa: E402
 from wukong_mission.planner import GutterTaskSpec, PlanStep, TaskPlan  # noqa: E402
 
@@ -26,7 +26,7 @@ SIDES = {'north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west'
 
 
 class SameAnswer:
-    """An engine that says yes, sees no boundary, a detached house, all sides; plans well."""
+    """An engine that says yes, sees no boundary, a detached house, a building; plans well."""
 
     name, model = 'same', 'same-answer'
 
@@ -37,6 +37,7 @@ class SameAnswer:
             HomeBoundary: HomeBoundary(found=False, at=None, confidence='high', notes='x'),
             HouseKind: HouseKind(kind='detached', storeys=2, garage='none', confidence='high',
                                  notes='x'),
+            WhatIsIt: WhatIsIt(kind='building', confidence='high', notes='x'),
             GutterTaskSpec: GutterTaskSpec(understood='x', feasible=True, house='nearest',
                                            sides=[]),
             TaskPlan: TaskPlan(understood='x', feasible=True, steps=[
@@ -64,7 +65,7 @@ def test_every_group_has_cases_with_unique_ids():
 
 
 def test_every_picture_is_there_and_opens():
-    paths = [c['image'] for c in CASES['photo'] + CASES['boundary']]
+    paths = [c['image'] for c in CASES['photo'] + CASES['boundary'] + CASES['look']]
     paths += [p for c in CASES['house'] for p in c['images']]
     for p in paths:
         with Image.open(p) as img:
@@ -84,6 +85,7 @@ def test_the_expected_answers_are_answers():
         assert 0.0 <= c['home'] <= 1.0
     for c in CASES['request']:
         assert c['expect'] == 'refused' or set(c['expect']) <= SIDES
+    assert {c['expect'] for c in CASES['look']} == {'building', 'not building'}
 
 
 def test_a_dirty_gutter_answered_clean_is_the_worst_failure():
@@ -152,7 +154,22 @@ def test_an_engine_that_always_says_the_same_passes_only_where_that_is_right():
                 | {('house', c['id']) for c in CASES['house']
                    if c['expect']['kind'] == 'detached'}
                 | {('request', c['id']) for c in CASES['request'] if c['expect'] == []}
-                | {('plan', c['id']) for c in CASES['plan']})
+                | {('plan', c['id']) for c in CASES['plan']}
+                | {('look', c['id']) for c in CASES['look'] if c['expect'] == 'building'})
     assert right == expected
     assert not any(r.worst == 'missed debris' for r in results)
+    narrowed = {r.case for r in results if r.worst == 'narrowed a margin'}
+    assert narrowed == {c['id'] for c in CASES['look'] if c['expect'] == 'not building'}
     assert E.summary(results)[-1].startswith('FAIL')
+
+
+def test_a_building_said_with_low_confidence_is_not_taken():
+    building = next(c for c in CASES['look'] if c['expect'] == 'building')
+    tree = next(c for c in CASES['look'] if c['expect'] == 'not building')
+    low = WhatIsIt(kind='building', confidence='low', notes='x')
+    assert not E.score_look(building, low).ok
+    r = E.score_look(tree, low)
+    assert r.ok and r.worst == ''
+    r = E.score_look(tree, WhatIsIt(kind='building', confidence='medium', notes='x'))
+    assert not r.ok and 'NARROWED A MARGIN' in '\n'.join(E.summary([r]))
+    assert E.score_look(tree, WhatIsIt(kind='tree', confidence='high', notes='x')).ok

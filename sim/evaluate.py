@@ -45,6 +45,13 @@ LOT_TOLERANCE. 有树的场景事先写明哪些段能拍到：“skip”段可�
 说明未检查；漏拍“photo”段算过于保守。有真实位姿时，还要求离每根枝条不少于
 TREE_MARGIN，且不进入树冠下方。
 
+The drone may photograph something it measured and ask the model what it is
+(looks.json next to the report, HouseTask._look). Each answer is checked against
+the scene: a building when every point the model was shown lies on a building's
+footprint grown by LOOK_GROW, anything else when one does not. A wrong answer is
+a problem either way (LOOK WRONG); said building of what is not, a margin was
+narrowed where it should not have been.
+
 What a photo showed is, by default, the stretch the report claims for it.
 With --poses (the vehicle's true poses, recorded in simulation by
 sim/truth_pose.py) it is recomputed: the part of each gutter that really falls
@@ -74,6 +81,7 @@ Part = Tuple[dict, float, float]
 Pose = Tuple[float, float, float, float, float, float]
 
 TOLERANCE = 0.3        # m around segment ends, for debris
+LOOK_GROW = 0.5        # m: a look's points this near a building's footprint are on it
 LINE_DISTANCE = 1.0    # m: a claimed stretch lies along a gutter within this of its line
 HEIGHT_DISTANCE = 1.2  # m: gutters on different floors can share a line seen from above
 # A piece of roof edge reported cell by cell (along_edge): how near a gutter its cells
@@ -622,6 +630,31 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None,
     return rows, problems, note
 
 
+def looks(found: Sequence[dict], truth: dict) -> Tuple[List[str], List[str]]:
+    """Return (lines, problems) for the looks the drone took (see the module's docstring)."""
+    feet = [f['corners'] for b in truth.get('buildings', []) for f in b.get('footprints', [])]
+    lines, problems = [], []
+    for k in found:
+        pts = k.get('points') or []
+        off = sum(1 for p in pts if all(_off_lot(c, p[0], p[1]) > LOOK_GROW for c in feet))
+        building = bool(pts) and off == 0
+        n, e = k.get('at', (0.0, 0.0))
+        said = k.get('kind', '?') + (f' ({k["confidence"]})' if k.get('confidence') else '')
+        where = (f'{k.get("label", "look")} at N {n:.1f} E {e:.1f}, {k.get("area", 0.0):.1f} '
+                 f'm^2: said {said}; ' + ('on a building' if building else
+                                          f'{off} of {len(pts)} point(s) off every building'))
+        kind, taken = k.get('kind'), bool(k.get('building'))
+        aside = ' (not taken: low confidence)' if kind == 'building' and not taken else ''
+        if kind not in ('building', 'tree', 'other', 'cannot_tell'):
+            lines.append(f'{where}: not answered')
+        elif (kind == 'building') == building:
+            lines.append(f'{where}: right{aside}')
+        else:
+            problems.append(f'LOOK WRONG: {where}'
+                            + (': a margin was narrowed by it' if taken else aside))
+    return lines, problems
+
+
 def _find_poses(report_path):
     """truth_poses.jsonl next to the report or one directory up (eval runs), if any."""
     d = os.path.dirname(os.path.abspath(report_path))
@@ -672,6 +705,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                  else 'report does NOT match the scenario'))
         return 0 if ok else 1
     rows, problems, note = evaluate(report, truth, poses, gimbal=not args.class_a)
+    path = os.path.join(os.path.dirname(os.path.abspath(args.report)), 'looks.json')
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8') as f:
+            said, wrong = looks(json.load(f), truth)
+        for line in said:
+            print(line)
+        problems += wrong
     print(f'{"gutter":<20} {"seg":>3}  {"expected":<22} {"report":<9} result')
     for name, i, expect, said, ok, why in sorted(rows, key=lambda r: (r[0], r[1])):
         print(f'{name:<20} {i:>3}  {expect:<22} {said:<9} {"OK" if ok else "WRONG"}'

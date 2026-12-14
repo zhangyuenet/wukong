@@ -12,7 +12,7 @@ from wukong_mission.gutter_task import GutterRequest
 from wukong_mission.house_task import HouseTask, OVERVIEW, SurveyConfig
 from wukong_mission.judge import FakeJudge
 from wukong_mission.replay import (_config, DECISIONS, DEPTH, Recorder, ReplayClassifier,
-                                   ReplayDepth)
+                                   ReplayDepth, ReplayError)
 from wukong_perception.depth_record import DepthRecord, FLIGHT, SCAN
 from wukong_perception.geometry import Intrinsics
 
@@ -85,6 +85,39 @@ def test_house_answers_are_given_again_in_order_and_failures_too():
     assert events[1]['error_type'] == 'ConnectionError'
 
 
+def test_look_answers_are_given_again_in_order_and_failures_too():
+    from wukong_mission.classify import WhatIsIt
+    from wukong_mission.replay import _RecordingClassifier
+    answer = WhatIsIt(kind='building', confidence='high', notes='a wall under an eave')
+
+    class _Live:
+        def __init__(self):
+            self.calls = 0
+
+        def classify_house(self, *args):
+            raise AssertionError('not asked')
+
+        def what_is_it(self, *args):
+            self.calls += 1
+            if self.calls > 1:
+                raise ConnectionError('network down')
+            return answer
+    events = []
+    live = _RecordingClassifier(_Live(), events)
+    assert live.what_is_it(('photo', POSE), [[1.0, 2.0, 3.0]], '/tmp/x.jpg') == answer
+    with pytest.raises(ConnectionError):
+        live.what_is_it(('photo', POSE), [[1.0, 2.0, 3.0]], '/tmp/x.jpg')
+    events = json.loads(json.dumps(events))          # as saved and loaded
+    c = ReplayClassifier(events)
+    assert c.what_is_it(('photo', POSE), [[1.0, 2.0, 3.0]], '/tmp/x.jpg') == answer
+    with pytest.raises(RuntimeError, match='network down'):
+        c.what_is_it(('photo', POSE), [[1.0, 2.0, 3.0]], '/tmp/x.jpg')
+    with pytest.raises(ReplayError):
+        c.what_is_it(('photo', POSE), [[1.0, 2.0, 3.0]], '/tmp/x.jpg')
+    # A classifier that cannot look is recorded as one that cannot.
+    assert not hasattr(_RecordingClassifier(object(), []), 'what_is_it')
+
+
 def test_settings_the_code_no_longer_has_are_left_out_and_named():
     unknown = []
     s = _config(SurveyConfig, {'low_offset': 6.0, 'end_strip': [0.5, 2.0], 'gone': 1}, unknown)
@@ -130,6 +163,7 @@ def test_the_recorder_keeps_each_decision_s_inputs_and_note(tmp_path):
                      'pose': [*POSE, 0.0, 0.0]}
     assert decide['decide'] == 'discovery' and decide['note'] == 'no depth scans'
     assert decide['scans'] == 0 and decide['takes_before'] == 0
+    assert decide['gimbal'] is False
     assert saved['explore']['lead_in'] == 2.0 and saved['request']['house'] == 'nearest'
     assert saved['world_yaml'] == open(world).read() and (tmp_path / DEPTH).exists()
 
