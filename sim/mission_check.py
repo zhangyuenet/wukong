@@ -6,6 +6,7 @@ Run the M3 mission logic end to end without Gazebo: discovery, survey, inspectio
 
     python3 sim/mission_check.py two_storey row_end
 
+Several scenes are checked at once, each in a process of its own (--jobs).
 The real HouseTask code runs; the vehicle is ideal (it reaches every setpoint)
 and depth scans are ray-cast from the generated world. Decide answers are
 inserted exactly as Mission does: only if the rest of the plan passes
@@ -16,17 +17,24 @@ planned are compared with the ground truth.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import dataclasses
 from dataclasses import dataclass, field
 import json
 import math
 import os
+import subprocess
 import sys
 import tempfile
 import time
 from typing import Callable, List, Optional, Sequence, Tuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Scenes checked at once by default, and the memory one needs. On the development VM
+# (six cores on a laptop with four fast ones) the 15 public scenes took 1598 s four at a
+# time and 1964 s six at a time; a scene's process held 0.7 GB at most (2026-12-14).
+JOBS = 4
+SCENE_MEMORY_KB = 768 * 1024
 sys.path.insert(0, HERE)
 
 
@@ -42,6 +50,11 @@ def depth_range_arg(argv: Sequence[str]) -> Optional[str]:
 # the default). 有效深度距离在加载感知模块时读取，先按 main() 的规则解析并设置。
 if depth_range_arg(sys.argv[1:]) is not None:
     os.environ['WUKONG_DEPTH_RANGE'] = depth_range_arg(sys.argv[1:])
+# Left alone, OpenBLAS starts one thread per core, and here they only wait: on the
+# six-core development VM a scene took 119 s with them (368% CPU) and 100 s with one
+# (2026-12-14). Set before numpy loads; the processes of --jobs inherit it.
+for _var in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
+    os.environ.setdefault(_var, '1')
 import evaluate  # noqa: E402
 import numpy as np  # noqa: E402
 from perception_check import compare, K  # noqa: E402
@@ -468,9 +481,58 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     return good
 
 
+def default_jobs() -> int:
+    """Return how many scenes to check at once: JOBS, fewer if cores or free memory are."""
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count()
+    jobs = min(JOBS, cores or 1)
+    try:
+        with open('/proc/meminfo') as f:
+            free = next(int(line.split()[1]) for line in f if line.startswith('MemAvailable:'))
+    except (OSError, StopIteration, ValueError):
+        return jobs
+    return max(1, min(jobs, free // SCENE_MEMORY_KB))
+
+
+def child_flags(ap: argparse.ArgumentParser, args: argparse.Namespace) -> List[str]:
+    """Return the options in args that are not at their defaults, but --jobs."""
+    out: List[str] = []
+    for a in ap._actions:
+        value = getattr(args, a.dest, None)
+        if not a.option_strings or a.dest in ('help', 'jobs') or value == a.default:
+            continue
+        out += [a.option_strings[-1]] + ([] if a.nargs == 0 else [str(value)])
+    return out
+
+
+def check_apart(names: Sequence[str], flags: Sequence[str], jobs: int) -> List[bool]:
+    """
+    Check each scene in a process of its own, jobs of them at a time.
+
+    A scene's output is printed whole, in the order given, as soon as it and the
+    scenes before it are done.
+    """
+    def one(name: str) -> Tuple[bool, str, float]:
+        t0 = time.time()
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), *flags, '--jobs', '1',
+                            name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        return r.returncode == 0, r.stdout, time.time() - t0
+
+    results = []
+    with ThreadPoolExecutor(jobs) as pool:
+        for name, done in zip(names, [pool.submit(one, n) for n in names]):
+            good, text, took = done.result()
+            print(text + f'   ({name}: {took:.0f} s in its own process)', flush=True)
+            results.append(good)
+    return results
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('scenarios', nargs='+')
+    ap.add_argument('-j', '--jobs', type=int, default=default_jobs(),
+                    help=f'scenes checked at once, each in a process of its own (default '
+                         f'{JOBS}, fewer if cores or free memory are fewer; 1 checks them one '
+                         f'after another in this process)')
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--drift', type=float, default=0.0,
                     help='position-estimate error in m (random walk, like GPS noise)')
@@ -501,6 +563,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="record every decision's inputs in DIR/<scenario> for "
                          'sim/decision_replay.py, as run_task does in flight')
     args = ap.parse_args(argv)
+    t0 = time.time()
+    if args.jobs > 1 and len(args.scenarios) > 1:
+        results = check_apart(args.scenarios, child_flags(ap, args),
+                              min(args.jobs, len(args.scenarios)))
+        print(f'{sum(results)} of {len(results)} OK in {time.time() - t0:.0f} s, '
+              f'{min(args.jobs, len(args.scenarios))} at a time')
+        return 0 if all(results) else 1
     # Every scenario is checked, also after one fails. 一个场景失败后其余的照样检查。
     results = [check(n, args.verbose, args.drift, not args.no_register, not args.no_classify,
                      args.fly_unseen, args.heading_drift, args.steep_seen_free, args.record,
