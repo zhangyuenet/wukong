@@ -18,7 +18,7 @@ cleaning is needed, gives the photos to the user, then returns home and lands.
 **House inspection goal**: the gutter is only the first use case. Anything the user asks
 to check that the eye can make out from outside the house should be checkable: the
 chimney on the roof, the windows on the walls, the front door, the deck that connects the
-front and back doors, the steps, and so on. See M5.
+front and back doors, the steps, and so on. See M5, which comes after M7.
 
 **Personal goal**: use this scenario as the driver to build up the basic capabilities of
 robot software systematically, including perception, localization, planning, safety, and
@@ -191,11 +191,16 @@ Each stage has completion criteria; the next starts when they are met.
 | M1 One sentence to a report, with no intervention (simulation) | Done 2026-11-20 |
 | M2 The gutters of a simple house (simulation) | Done 2026-11-20 |
 | M3 Complex houses (simulation) | Done 2026-11-24 |
-| M4 Perception and safety (simulation) | In progress since 2026-11-25 |
-| M5 General inspection (simulation) | Not started |
-| M6 Real drone preparation | Not started; its real depth data may start before M4 ends |
-| M7 Real drone scenario (known house) | Not started |
-| M8 Extensions | Not started |
+| M4 Perception and safety (simulation) | In progress since 2026-11-25; due 2027-03-31 |
+| M6 Real drone preparation | Not started; due 2027-06-30; its real depth data starts before M4 ends |
+| M7 Real drone scenario (known house) | Not started; due 2027-08-31 |
+| M5 General inspection (simulation) | Not started; after M7 (2026-12-14) |
+| M8 Extensions | Not started; starts by 2027-11-30 |
+
+The dates are the owner's (section 13). Since 2026-12-14 M5 comes after M7: a real flight
+raises many problems of its own, so the gutter task is taken from simulation to real
+flights on the owner's house first, and other targets follow with what that teaches. The
+milestones keep their numbers.
 
 ### M0 to M3 (done)
 
@@ -227,16 +232,23 @@ The obstacle-avoidance design is in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.m
   site map and the way out from it; choose the avoidance and return strategy by the
   sensor class (first class A, the fixed forward camera, then class A+D, which also
   looks down); trees, and the viewpoint ladder; a 10 m depth range
-- Visual localization, to depend less on GPS
 - Abnormal events: low battery, lost cloud connection, lost localization, an obstacle
   that cannot be flown round
 - Wind and sensor noise in the simulation
+- Lighting in the simulation (2026-12-14): what a camera sees, and so what the model can
+  judge, depends on the light more than on anything else. The sun high and low, from
+  each side, behind the gutter (backlight), the house's and the trees' shade falling on
+  it, overcast; the photos, and the model's judgement of them, under each
+- Visual localization moved to M6 on 2026-12-14, to be tried on the real cameras' own
+  odometry
 
 **Completion criteria**: each abnormal event above is injected in simulation, and in
 every case the drone hovers safely or returns home. In the tree scenes it does not
 collide, enters no obstacle's margin, and photographs every gutter it is expected to be
 able to photograph; refusing to go anywhere does not pass
-([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5).
+([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5). Under each simulated light
+the report stays right: a section the light keeps the model from judging is reported as
+not inspected, with the reason, never as clean.
 
 **The direction of 2026-12-04** (after an external review; the decisions are the
 owner's):
@@ -296,12 +308,58 @@ owner's):
 6. Reading the lidar point clouds (done 2026-12-08), and a private scene of the owner's
    house, never committed: flown since 2026-12-08, not yet complete (section 8).
 
-Then, not started: depth noise measured on real data and the way home under it, safe
-landing spots, battery and wind, lost link and lost localization, real-time braking
-(L3), class B, visual localization, and the places where a model's judgement can be
-swapped in, with the records of section 1.
+Then, not started, in the order of section 13's dates: the injected faults (low battery,
+lost link, lost localization) and wind; lighting; depth noise measured on real data and
+the way home under it. Safe landing spots, real-time braking (L3), and the places where
+a model's judgement can be swapped in (with the records of section 1) are needed before
+M7's flights; what of them does not fit before 2027-03-31 moves to M6. Class B (an
+up-looking camera) is not planned before M7.
+
+### M6 Real drone preparation
+
+- Real depth data first (before buying the drone; a candidate camera by 2027-01-31, so
+  that M4 measures its depth noise): one or two candidate stereo cameras, carried by
+  hand around the owner's house. Measure the valid range and the missing pixels on
+  leaves, twigs, sky, white walls and snow, the plane-fit error at 8–10 m, and whether a
+  pixel with no return can count as free; replay the perception code on it. Poses come
+  from the camera's own visual-inertial odometry, which is also the first test of the
+  localization the real drone needs. The data stays in `private/`
+- A flight backend interface (by 2027-02-28): taking off, going to a point, hovering,
+  photographing and returning home behind one interface, PX4 its first implementation.
+  `px4_link.py` already keeps PX4's topics in one place
+- The pilot certificates, and the drone registered: the basic one for the first
+  flights, the advanced one before M7, for flights close to the neighbours (section 12)
+- Choose and buy the hardware (class A+D, section 5), and assemble it: the frame kit,
+  RC, batteries and charger first (by 2027-01-31); the depth camera and the onboard
+  computer chosen by 2027-03-15 (section 11); the second batch on the bench by
+  2027-05-31
+- Bench tests: communication between the flight controller and the onboard computer,
+  camera, RC takeover
+- Visual localization (moved from M4): the cameras' own visual-inertial odometry, to
+  depend less on GPS near the house
+- Manual test flights (from 2027-04), then the simplest autonomous takeoff and landing
+
+**Completion criteria**: the real drone can reliably complete autonomous takeoff, hover and
+return home in an open field, and RC takeover is reliable.
+
+### M7 Real drone scenario (known house)
+
+- The agent fetches the site prior from open data by itself; nobody collects a trajectory
+  or a map by hand (section 1). Until 2026-12-04 this read "collect the eave trajectory
+  of a known house in advance"
+- Fly autonomously, photograph from above, judge and report
+- A safety pilot is present, as the law requires, and may take over at any time; every
+  takeover is recorded
+- Record the differences between simulation and the real drone, and go back to improve the
+  simulation
+
+**Completion criteria**: in good weather, complete the full task on the owner's house
+five times in a row with no intervention (section 1), with the results of all five and
+an uncut video of one.
 
 ### M5 General inspection (simulation)
+
+After M7 since 2026-12-14 (section 7).
 
 M2 and M3 can only inspect gutters. The large model only reads the instruction and judges
 the photos; the "where to photograph" in between relies entirely on a geometry program
@@ -369,37 +427,6 @@ position error is within 1 m, and the judgements match the ground truth; no safe
 violated at any time; instructions that cannot be done are clearly refused, with the
 reason.
 
-### M6 Real drone preparation
-
-- Real depth data first (from 2026-12, before buying the drone): one or two candidate
-  stereo cameras, carried by hand around the owner's house. Measure the valid range and
-  the missing pixels on leaves, twigs, sky, white walls and snow, the plane-fit error at
-  8–10 m, and whether a pixel with no return can count as free; replay the perception
-  code on it. Poses come from the camera's own visual-inertial odometry, which is also
-  the first test of the localization the real drone needs. The data stays in `private/`
-- Get the Canadian basic operations pilot certificate, and register the drone
-- Choose and buy the hardware (class A+D, section 5), and assemble it
-- Bench tests: communication between the flight controller and the onboard computer,
-  camera, RC takeover
-- Manual test flights, then the simplest autonomous takeoff and landing
-
-**Completion criteria**: the real drone can reliably complete autonomous takeoff, hover and
-return home in an open field, and RC takeover is reliable.
-
-### M7 Real drone scenario (known house)
-
-- The agent fetches the site prior from open data by itself; nobody collects a trajectory
-  or a map by hand (section 1). Until 2026-12-04 this read "collect the eave trajectory
-  of a known house in advance"
-- Fly autonomously, photograph from above, judge and report
-- A safety pilot is present, as the law requires, and may take over at any time; every
-  takeover is recorded
-- Record the differences between simulation and the real drone, and go back to improve the
-  simulation
-
-**Completion criteria**: in good weather, complete the full task on the owner's house
-several times in a row with no intervention (section 1).
-
 ### M8 Extensions
 
 - Houses never flown before; on-site recognition by models where hand-written geometry
@@ -465,7 +492,7 @@ In the order the owner chooses:
   in some flights, though not in the latest three;
 - the landings in place that remain (section 10);
 - `tree_corner` and `two_storey_below_lip`, the two public scenes that do not pass;
-- the rest of M4, starting with depth noise measured on real data (M6's first item).
+- the rest of M4, by 2027-03-31, in the order of section 13.
 
 ## 10. Open issues and hard problems
 
@@ -520,7 +547,7 @@ In the order the owner chooses:
 - [x] Real drone sensors: class A+D, a forward and a down-looking stereo depth camera and a
   photo camera on a tilt gimbal; no lidar for now (2026-12-04)
 - [x] Site data: open data only; Google Maps Platform content is not used (2026-12-04)
-- [ ] Onboard computer and camera models (decided before M6)
+- [ ] Onboard computer and depth camera models (by 2027-03-15, section 13)
 - [x] Neighbours' lots (2026-12-04): planned routes stay over the owner's lot and roof,
   which the photos from above need anyway; today's survey rings still go round a close
   neighbour, a goal to meet from M4 on. Before the real flights the owner agrees with the
@@ -531,24 +558,41 @@ In the order the owner chooses:
 
 | Risk | Response |
 |---|---|
-| The Mac virtual machine is too slow to run simulation with cameras | Keep control development on the Mac; for vision simulation, evaluate a cloud GPU or a computer with a discrete graphics card when the time comes |
+| The Mac virtual machine is too slow to run simulation with cameras | Measured 2026-12: a Gazebo flight takes about 10 minutes, one at a time, and the virtual machine sometimes stalls. A native x86 Linux computer with an NVIDIA graphics card would fly Gazebo faster, and several flights side by side; the owner gets one if the dates of section 13 need it |
 | GPS is unreliable near houses | Visual-inertial odometry from the stereo cameras (no lidar for now), first tested on the real depth data of M6; keep a distance from buildings |
 | Priors are stale or wrong for the season (trees grow, structures change, snow, covers) | A prior only adds caution (principle 6); each item carries its date; on site the measurement wins |
 | Snow and cold: stereo depth finds nothing on smooth snow, gutters under snow, icicles, less battery | Measured in the real depth data this winter; the go or no-go before takeoff declines a gutter inspection under snow |
 | Map data whose terms forbid the use | Read each source's terms before using it (section 14) |
 | Obstacles that are hard to detect, such as power lines and thin branches | Leave enough margin in flight height and distance; in the real-drone stage, limit flights to houses that have been surveyed; for now, do not fly at sites with overhead power lines near the house (see [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md)) |
-| In a residential area, the distance from bystanders does not meet the basic certificate requirements | Check the regulations and airspace before test flights; if needed, get the advanced certificate or change sites |
-| Large differences between simulation and the real drone | Keep recording the differences in M7 and go back to correct the simulation |
+| In a residential area, the distance from bystanders does not meet the basic certificate requirements | Check the regulations and airspace before test flights; the advanced certificate before M7 |
+| Large differences between simulation and the real drone | Keep recording the differences in M7 and go back to correct the simulation; the gutter task flies for real before other targets are added (M5 after M7) |
+| The light: low sun, backlight, shade and overcast change what the photos show, and so the model's judgement | Simulate each (M4); measure it on the real flights (M7) |
 | Private information committed to the public repository by mistake | See section 14 |
 
 ## 13. Pace
 
 Work proceeds in spare time, with an AI coding agent writing most of the code. M0 to M3
-took eight days (2026-11-17 to 2026-11-24). M4 started on 2026-11-25 and has no
-estimate: its pace is set by Gazebo runs and by finding the causes of failures more than
-by writing code. M6's certificate, hardware and real depth data can run in parallel with
-M4 and M5. Since 2026-12-12 each pull request has one goal, stated first and judged at
-the end.
+took eight days (2026-11-17 to 2026-11-24). M4 started on 2026-11-25; its pace is set by
+Gazebo runs and by finding the causes of failures more than by writing code. M6's
+certificates, hardware and real depth data run in parallel with M4. Since 2026-12-12
+each pull request has one goal, stated first and judged at the end.
+
+**Dates** (2026-12-14): the owner's, with M4's months up to 2027-03-31 filled in.
+
+| By | What | Done when |
+|---|---|---|
+| 2026-12-31 | The owner's house in simulation | The gutter problems and the landings in place of section 9 |
+| 2027-01-31 | Injected faults and wind (M4); a candidate depth camera (M6) | Low battery, lost link and lost localization each end in a safe hover or return; the camera's first real data |
+| 2027-02-28 | Lighting (M4); flight backend interface (M6); README | The photos and judgements under each light; take off, go to, hover, photograph and return home behind one interface, PX4 its first implementation; a demo video under a minute, the status as in this plan, setup in English |
+| 2027-03-15 | Depth camera and onboard computer chosen | Section 11's open item decided |
+| 2027-03-31 | M4 done; a first small release | M4's completion criteria; announced in the PX4 and ROS communities |
+| 2027-05-31 | The second hardware batch on the bench | The onboard computer and the flight controller talk; cameras; RC takeover |
+| 2027-06-30 | M6 done; a first change merged upstream (PX4 or ROS) | M6's completion criteria |
+| 2027-08-31 | M7 done | M7's completion criteria: five whole missions in a row on the owner's house in good weather with no takeover, an uncut video of one |
+| 2027-09-15 | Release | |
+| 2027-11-30 | M8 started | Houses never flown before |
+
+If the development computer holds a date back (section 12), the owner gets a faster one.
 
 ## 14. Repository and privacy rules
 

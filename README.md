@@ -26,9 +26,9 @@ As of **2026-12-13**, Wukong runs in simulation only. The milestones of the
 | M1 One sentence to a report, with no intervention | Done (2026-11-20) |
 | M2 The gutters of a simple house | Done (2026-11-20) |
 | M3 Complex houses: two storeys, garages and porches, townhouse rows | Done (2026-11-24) |
-| M4 Perception and safety: trees, close neighbours, the site prior, failures | In progress since 2026-11-25 |
-| M5 General inspection: the model finds what to inspect, not only gutters | Not started |
-| M6–M7 The real drone, then the owner's house | Not started |
+| M4 Perception and safety: trees, close neighbours, the site prior, failures, light | In progress since 2026-11-25; due 2027-03-31 |
+| M6–M7 The real drone, then the owner's house | Not started; due 2027-06-30 and 2027-08-31 |
+| M5 General inspection: the model finds what to inspect, not only gutters | Not started; after M7, once the gutter task has flown for real |
 | M8 Extensions | Not started |
 
 What works in simulation today:
@@ -126,8 +126,10 @@ is still hard:
 - **The cost of evidence.** A Gazebo flight takes about 10 minutes and the virtual
   machine sometimes stalls, so every finding takes several flights.
 
-After this, M4 goes on with depth noise measured on real data and the way home under
-it, safe landing spots, low battery, wind, a lost link and lost localization.
+After this, M4 goes on with low battery, a lost link and lost localization, wind, the
+light (low sun, backlight, shade, overcast), and depth noise measured on real data and
+the way home under it; before the real flights, also safe landing spots and real-time
+braking. The dates are in the [roadmap](docs/PLAN.md) section 13.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the evidence
 behind these results and how to reproduce or diagnose them. The
@@ -210,9 +212,9 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 | M1 一句话到报告，全程无人干预 | 完成（2026-11-20） |
 | M2 简单房屋的水槽 | 完成（2026-11-20） |
 | M3 复杂房屋：两层、车库和门廊、联排 | 完成（2026-11-24） |
-| M4 感知与安全：树木、近邻、场地先验、异常处理 | 进行中（2026-11-25 起） |
-| M5 通用巡检：由模型找出要检查的东西，不限于水槽 | 未开始 |
-| M6–M7 真机准备，然后在业主的房子上实飞 | 未开始 |
+| M4 感知与安全：树木、近邻、场地先验、异常处理、光照 | 进行中（2026-11-25 起），计划 2027-03-31 完成 |
+| M6–M7 真机准备，然后在业主的房子上实飞 | 未开始，计划 2027-06-30 和 2027-08-31 完成 |
+| M5 通用巡检：由模型找出要检查的东西，不限于水槽 | 未开始；排在 M7 之后，先让水槽任务真机跑通 |
 | M8 扩展 | 未开始 |
 
 仿真中现在能做到：
@@ -282,8 +284,9 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   有一次房子自己屋顶的西端被当成了树冠，西北水槽完全没找到。
 - **验证成本。** Gazebo 每次飞行约 10 分钟，虚拟机偶尔卡顿，每个发现都要飞好几次。
 
-之后 M4 还有：在真实数据上测量深度噪声以及带噪声的回家路线、安全降落点、低电量、风、
-通信中断和定位丢失。
+之后 M4 还有：低电量、通信中断和定位丢失、风、光照（低角度阳光、逆光、阴影、阴天），
+以及在真实数据上测量深度噪声和带噪声的回家路线；真机飞行之前还要有安全降落点和实时制动。
+日期见[路线图](docs/PLAN.md)第 13 节。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
 更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和
