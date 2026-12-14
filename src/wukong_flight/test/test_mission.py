@@ -63,12 +63,14 @@ class FakeVehicle:
         self.s = replace(s, t=s.t + DT)
 
 
-def run(mission, vehicle, max_ticks=20000, on_tick=None, on_photo=None):
+def run(mission, vehicle, max_ticks=20000, on_tick=None, on_photo=None, events=None):
     phases = [mission.phase]
     for i in range(max_ticks):
         if on_tick:
             on_tick(i, mission, vehicle)
         out = mission.step(vehicle.s)
+        if events is not None:
+            events.extend((vehicle.s.t, e) for e in out.events)
         if phases[-1] != mission.phase:
             phases.append(mission.phase)
         if out.photo is not None and on_photo is not None:
@@ -904,18 +906,25 @@ def test_decide_with_own_way_home_replaces_the_rest():
 
 def test_losing_contact_in_flight_is_not_taken_for_a_disarm():
     # Px4Link reports connected=False with armed/offboard False when messages stop.
-    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()])
+    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()], MissionConfig(lost_wait=3.0))
     v = FakeVehicle()
+    since = []
 
     def silence(i, mission, vehicle):
         if mission.index == 1 and mission.phase == Phase.RUNNING:
+            since.append(vehicle.s.t)
             vehicle.s = VehicleState(t=vehicle.s.t, connected=False, position_valid=False)
-    phases = run(m, v, max_ticks=200, on_tick=silence)
+    events = []
+    phases = run(m, v, max_ticks=300, on_tick=silence, events=events)
     # Handled as lost contact (the landing path), not as a disarm (giving up),
     # and the defaults of a silent link (disarmed, landed) are not taken for a landing.
     assert Phase.ABORTED not in phases and Phase.DONE not in phases
     assert m.phase == Phase.LAND and 'lost vehicle state' in m.failure
     assert v.commands.count(Command.LAND) >= 5      # keeps asking PX4 to land
+    # Only after lost_wait: until then it holds the last setpoint.
+    landed_at = next(t for t, e in events if 'lost vehicle state' in e)
+    assert landed_at - since[0] == pytest.approx(3.0, abs=0.1)
+    assert Phase.BRAKE not in phases
 
 
 def test_landing_completes_when_contact_returns():
@@ -937,7 +946,8 @@ def test_landing_completes_when_contact_returns():
 
 
 def test_silent_landing_gives_up_after_lost_timeout():
-    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()], MissionConfig(lost_timeout=3.0))
+    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()],
+                MissionConfig(lost_wait=1.0, lost_timeout=3.0))
     v = FakeVehicle()
 
     def silence(i, mission, vehicle):
@@ -962,6 +972,122 @@ def test_short_gap_in_messages_holds_and_flies_on():
     assert len(gap) == 5
     assert m.phase == Phase.DONE and m.failure is None and Phase.BRAKE not in phases
     assert v.s.x == pytest.approx(45, abs=1.0)
+
+
+def _pause(seconds, when, resume=None):
+    """
+    Pause the simulation, as an on_tick for run().
+
+    Once when(mission, vehicle), PX4 falls silent and the vehicle stays where it was
+    for this long, as when the whole simulation pauses; then the state it had comes
+    back, changed by resume(state) if given.
+    """
+    held = []
+
+    def tick(i, mission, vehicle):
+        if not held and when(mission, vehicle):
+            held.append(vehicle.s)
+        if held and vehicle.s.t - held[0].t < seconds - 1e-9:
+            vehicle.s = VehicleState(t=vehicle.s.t, connected=False, position_valid=False)
+        elif held and not vehicle.s.connected:
+            back = replace(held[0], t=vehicle.s.t)
+            vehicle.s = resume(back) if resume else back
+    tick.held = held
+    return tick
+
+
+def test_a_paused_simulation_is_waited_out_and_the_flight_goes_on():
+    # 2026-12-13: the virtual machine stalled, PX4 and Gazebo with it, the node
+    # heard nothing for 3.3 s and landed on a roof. Hover on the last setpoint and
+    # fly on; the pause is off the leg's clock (10 s here, the leg's limit 20 s).
+    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()], MissionConfig(leg_timeout=5.0))
+    v = FakeVehicle()
+    pause = _pause(10.0, lambda m, v: m.index == 1 and v.s.x > 10)
+    events = []
+    phases = run(m, v, on_tick=pause, events=events)
+    assert pause.held
+    assert m.phase == Phase.DONE and m.failure is None
+    assert phases == [Phase.WAIT_READY, Phase.PRESTREAM, Phase.ARMING, Phase.RUNNING,
+                      Phase.LAND, Phase.DONE]
+    assert v.s.x == pytest.approx(45, abs=1.0)
+    assert any(e == 'vehicle state back after 10.0 s' for _, e in events)
+
+
+def test_the_setpoint_stays_put_while_px4_is_silent():
+    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()])
+    v = FakeVehicle()
+    pause = _pause(5.0, lambda m, v: m.index == 1 and v.s.x > 10)
+    seen = []
+
+    def watch(i, mission, vehicle):
+        pause(i, mission, vehicle)
+        if not vehicle.s.connected:
+            seen.append(len(vehicle.setpoints))
+    run(m, v, on_tick=watch)
+    during = v.setpoints[seen[0]:seen[-1] + 1]
+    assert len(during) > 90 and len(set(during)) == 1
+
+
+def test_a_photo_asked_before_a_pause_does_not_time_out_for_it():
+    m = Mission([Takeoff(5), GoTo(10, 0, 5), TakePhoto('p'), Land()])
+    v = FakeVehicle()
+    asked = []
+    pause = _pause(8.0, lambda m, v: bool(asked))         # photo_timeout is 5 s
+
+    def shoot(label, mission, vehicle):
+        asked.append(vehicle.s.t)
+
+    def tick(i, mission, vehicle):
+        pause(i, mission, vehicle)
+        if asked and vehicle.s.connected and vehicle.s.t - asked[0] > 9.0:
+            mission.photo_done(True)
+    events = []
+    run(m, v, on_tick=tick, on_photo=shoot, events=events)
+    assert m.phase == Phase.DONE and m.photos == [('p', True)]
+    assert len(asked) == 1                                # not asked again
+    assert not any('asking again' in e or 'timed out' in e for _, e in events)
+
+
+def test_a_pause_past_lost_wait_lands_once_px4_runs_again():
+    # Gazebo, 2026-12-14: paused 40 s, the mission went to land at 30 s; PX4,
+    # heard again at 40 s still in offboard, was given up on within 0.1 s, its
+    # 10 s to switch to landing counted from 30 s. They count from 40 s now.
+    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()], MissionConfig(lost_wait=3.0))
+    v = FakeVehicle()
+    pause = _pause(15.0, lambda m, v: m.index == 1 and v.s.x > 10)  # land at 3 s
+    events = []
+    phases = run(m, v, on_tick=pause, events=events)
+    assert Phase.LAND in phases and Phase.ABORTED not in phases
+    assert m.phase == Phase.DONE and 'lost vehicle state' in m.failure
+    assert v.s.x == pytest.approx(pause.held[0].x, abs=0.5)        # where it was
+    assert any(e == 'vehicle state back after 15.0 s' for _, e in events)
+
+
+def test_px4_in_charge_after_a_pause_is_left_in_charge():
+    # Heard again out of offboard (its failsafe, or a pilot, took over meanwhile):
+    # never fight it. 恢复后已不在 offboard：不要抢回控制权。
+    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()])
+    v = FakeVehicle()
+    pause = _pause(5.0, lambda m, v: m.index == 1 and v.s.x > 10,
+                   resume=lambda s: replace(s, offboard=False))
+    run(m, v, on_tick=pause)
+    assert m.phase == Phase.ABORTED and 'left offboard' in m.failure
+
+
+def test_no_valid_position_still_lands_after_the_grace():
+    # PX4 heard, but with no position: nothing to hover on, land.
+    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()])
+    v = FakeVehicle()
+    since = []
+
+    def lose(i, mission, vehicle):
+        if mission.index == 1 and vehicle.s.x > 10:
+            since.append(vehicle.s.t)
+            vehicle.s = replace(vehicle.s, position_valid=False)
+    events = []
+    run(m, v, max_ticks=600, on_tick=lose, events=events)
+    landed_at = next(t for t, e in events if 'lost vehicle state' in e)
+    assert landed_at - since[0] == pytest.approx(1.0, abs=0.1)
 
 
 def test_hold_position_is_the_target_not_the_hovering_vehicle():

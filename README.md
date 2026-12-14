@@ -63,8 +63,9 @@ What works in simulation today:
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
 on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
-back yard. Its latest three flights all went through, with 21 or 22 right of 26 or 27
-reported sections (5 to 9 problems), each back at the takeoff point.
+back yard. Its latest three full flights, each with the whole simulation paused twice
+on purpose (below), all went through, with 22 right of 26 to 29 reported sections (6 or
+7 problems), each back at the takeoff point.
 Two earlier flights held at the back of the house, where a neighbour's wall was taken
 for a bare crown; now the drone photographs such a spot and asks the model what it is
 (below). Finding the house from the
@@ -95,8 +96,8 @@ is still hard:
   it, was never inspected. Now what the down camera saw of it, looking round from above
   the takeoff point right after takeoff, is measured too, and the way to its photo is
   found higher up round a tall tree; in the latest three flights it was photographed and
-  judged in need of cleaning, though twice its last metre, leaves included, was not in
-  the photo.
+  judged in need of cleaning, though each time 0.5 m to 0.75 m of it, once with leaves,
+  was not in the photo.
 - **A long gutter beside a neighbour.** The north-west wing's side runs 17.5 m, 2.3 m
   from a neighbour, with a spruce at its front corner. No drone fits outside it, so its
   roof is seen only from above, and often only in part: its eave was measured anywhere
@@ -105,7 +106,7 @@ is still hard:
   the eave's height, the eave is carried on as the prior has it: what can be
   photographed is, and the rest is reported as not inspected. In the latest three
   flights the whole gutter was in the report, every segment right, its eave measured
-  10 m to 14.6 m long.
+  10.1 m to 14.4 m long.
 - **Held in a margin.** Once, at the back of the house, the 4.5 m margin of what was
   taken for a bare crown, a neighbour's roof edge seen from the side, closed every way on
   and home. The drone held for a minute, then landed where it was: on the house's roof.
@@ -132,6 +133,15 @@ is still hard:
   in pieces is still taken for a bare crown, and a gable end for an eave, which costs a
   survey station or a wrong section; once the west end of the house's own roof was
   taken for a crown, and the north-west gutter was not found at all.
+- **A stalled virtual machine.** Now and then the virtual machine stalls, and the whole
+  simulation, PX4 with it, stops for a few seconds. After 1 s without word from PX4 the
+  drone landed where it was: 27 of the 418 flights kept were cut short so, one onto the
+  house's roof. On a real drone PX4 does not stop with the onboard computer, and its own
+  failsafe answers a computer gone silent. Now the drone hovers on its last setpoint for
+  up to 30 s and flies on once PX4 is heard again; no leg, photo or decision times out
+  for the wait. With the simulation paused on purpose for 15 s twice in each of three
+  flights, it flew on every time and landed where it took off. Paused for 40 s, it
+  still lands where it is.
 - **The cost of evidence.** A Gazebo flight takes about 10 minutes and the virtual
   machine sometimes stalls, so every finding takes several flights.
 
@@ -250,8 +260,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
-还有一个凉亭。最近三次飞行都飞完了全程，报告的 26 或 27 段中有 21 或 22 段正确
-（5 到 9 个问题），每次都回到起飞点。更早有两次飞行，
+还有一个凉亭。最近三次完整飞行（每次都故意让整个仿真暂停两次，见下）都飞完了全程，
+报告的 26 到 29 段中有 22 段正确（6 或 7 个问题），每次都回到起飞点。更早有两次飞行，
 邻居的墙被当成了光枝树冠，无人机在房子后面悬停；现在遇到这样的地方，无人机会拍下来问
 模型那是什么（见下）。
 从车道起飞时一开始只看得到房子的一个角，概览照片现在不会再背对房子。
@@ -271,12 +281,12 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 - **起飞点旁的雨篷。** 前门上方的雨篷高 2.7 米，在房子山墙端的下方，任何一次测绘扫描都
   没看到它，里面有落叶的水槽从来没被检查过。现在起飞后在起飞点上方环视时下视相机看到的
   部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近三次飞行中它都拍到了，判断
-  需要清理，但有两次最后一米左右（有落叶）不在照片里。
+  需要清理，但每次都有 0.5 到 0.75 米不在照片里，其中一次那里有落叶。
 - **紧挨邻居的长水槽。** 西北翼的长边有 17.5 米，离邻居 2.3 米，前角有一棵云杉。外侧
   容不下无人机，这段屋面只能从上方看到，而且常常只看到一部分：量出的屋檐从 5 米到 14 米
   不等，24 次飞行中有 12 次，这条水槽最多有 12 米没出现在报告里。现在屋面没看到、而场地
   先验在那里有房子且边缘与屋檐同高时，屋檐按先验延续下去：能拍的拍，拍不到的写明未检查。
-  最近三次飞行中整条水槽都在报告里，每一段都对，量出的屋檐长 10 到 14.6 米。
+  最近三次飞行中整条水槽都在报告里，每一段都对，量出的屋檐长 10.1 到 14.4 米。
 - **困在余量里。** 有一次在房子后部，一段从侧面看到的邻居屋檐被当成了光枝树冠，它的
   4.5 米余量封住了所有去路和回家的路。无人机悬停一分钟后原地降落，落在了房子的屋顶上。
   现在悬停无人接管时，无人机沿飞来的原路（都是已经飞过的航段）飞回，在起飞点降落。在业主
@@ -295,6 +305,12 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   途中深度帧里看到的部分、单独的一小块，还不会拿去问模型。离开先验的建筑，
   零碎看到的山墙仍会被当成光枝树冠，山墙端会被当成屋檐，代价是少一个测绘站点或错一段；
   有一次房子自己屋顶的西端被当成了树冠，西北水槽完全没找到。
+- **虚拟机卡顿。** 虚拟机偶尔会卡住，整个仿真（包括 PX4）停下几秒。以前 1 秒收不到 PX4
+  的消息，无人机就原地降落：保留的 418 次飞行中有 27 次因此中途结束，有一次落在了房子的
+  屋顶上。真机上 PX4 不会跟着机载电脑一起停下，机载电脑没了声音由 PX4 自己的失效保护处置。
+  现在无人机在最后的设定点悬停，最多等 30 秒，一收到 PX4 的消息就继续飞；等待的时间不算进
+  任何航段、照片或决策的超时。三次飞行中每次故意让仿真暂停两次、每次 15 秒，它每次都继续
+  飞完，并在起飞点降落。暂停 40 秒时，它仍然原地降落。
 - **验证成本。** Gazebo 每次飞行约 10 分钟，虚拟机偶尔卡顿，每个发现都要飞好几次。
 
 之后 M4 还有：低电量、通信中断和定位丢失、风、光照（低角度阳光、逆光、阴影、阴天），

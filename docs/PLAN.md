@@ -462,29 +462,30 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   14 of the 15 scenes plan without a problem (`sim/mission_check.py`; not `tree_corner`).
-  In Gazebo 13 have passed, some not every time. The knowledge base holds 66 episodes
+  In Gazebo 13 have passed, some not every time. The knowledge base holds 67 episodes
   and 2 skills.
-- **The owner's house** (a private scene): its latest three flights all went through,
-  with 21 or 22 right of 26 or 27 reported sections (5 to 9 problems), each back at the
-  takeoff point. In each, the north-west wing's long gutter, 2.3 m from a neighbour, is
-  in the report from end to end: four segments photographed and judged right, the three
-  no viewpoint can see reported as not inspected. Its eave was measured 10 m to 14.6 m
-  long; where the survey saw no more of that roof, it is carried on as the site prior
-  has the house. Before, in 12 of 24 flights, up to 12 m of that gutter was in no
-  report. In each, too, the cross gable's gutters in the front gap were judged right
-  with nothing of them missed, and the porch canopy's gutter was photographed and
-  judged in need of cleaning, though twice its last metre, with leaves, was not in the
-  photo. Still missed: the pavilion's south-east gutter, for which no viewpoint is
-  found, and a 2 m gutter of the south-east wing in two of the three. The drone
-  photographed what the frozen rules took for a crown two to four times a flight, and
-  the model called each a building, rightly. Before, a neighbour's wall seen from the
-  side cost a survey station in many flights and held two; replayed with the looks, 6
-  of the 8 such flights that replay as flown keep the station, the held one among
-  them. Twice in earlier flights the house was inspected as a townhouse unit, the model
-  having judged it so from the overview photos. A hold no longer ends on the roof: held on purpose at
+- **The owner's house** (a private scene): its latest three full flights, each with the
+  simulation paused twice on purpose, all went through, with 22 right of 26 to 29
+  reported sections (6 or 7 problems), each back at the takeoff point. In each, the
+  north-west wing's long gutter, 2.3 m from a neighbour, is in the report from end to
+  end: four segments photographed and judged right, the three no viewpoint can see
+  reported as not inspected. Its eave was measured 10.1 m to 14.4 m long; where the
+  survey saw no more of that roof, it is carried on as the site prior has the house.
+  Before, in 12 of 24 flights, up to 12 m of that gutter was in no report. In each, too,
+  the cross gable's gutters in the front gap were judged right with nothing of them
+  missed, and the porch canopy's gutter was photographed and judged in need of cleaning,
+  though each time 0.5 m to 0.75 m of it, once with leaves, was not in the photo. Still
+  missed: the pavilion's south-east gutter, for which no viewpoint is found, and a 2 m
+  gutter of the south-east wing in each (in one only 0.56 m of it). The drone
+  photographed what the frozen rules took for a crown two to four times a flight, and the
+  model called each a building, rightly. Before, a neighbour's wall seen from the side
+  cost a survey station in many flights and held two; replayed with the looks, 6 of the 8
+  such flights that replay as flown keep the station, the held one among them. Twice in
+  earlier flights the house was inspected as a townhouse unit, the model having judged it
+  so from the overview photos. A hold no longer ends on the roof: held on purpose at
   three points, and held once by that wall, it came back the way it came and landed at
-  the takeoff point. A stall of the virtual machine still lands it where it is (section
-  10): once in the seventeen flights with the looks.
+  the takeoff point. A stall of the virtual machine no longer lands it where it is: it
+  hovers for up to 30 s and flies on, as it did after each of the six pauses of 15 s.
 
 The README's "Where the project stands" says the same for its readers, with the
 commands to see it.
@@ -522,10 +523,12 @@ In the order the owner chooses:
   south end within the spruce's margin; on the owner's house, once in six flights
   (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
   the margins of the crowns beside the driveway.
-- **Landings in place that remain.** When PX4 loses the position (in Gazebo, when the
-  virtual machine stalls), when its estimate resets, and when a leg times out, the drone
-  still comes down where it is. No nearer safe spot exists yet for a battery that cannot
-  reach home.
+- **Landings in place that remain.** When PX4 reports no valid position, when its
+  estimate resets in a way that cannot be followed (not seen in simulation), and when a
+  leg times out (once, 2026-11-21), the drone still comes down where it is. PX4 falling
+  silent (in Gazebo, the virtual machine stalling) is waited out for up to 30 s since
+  2026-12-14; it had cut 27 of the 418 flights kept short. No nearer safe spot exists
+  yet for a battery that cannot reach home.
 - **Ideal sensors.** Depth without noise, no wind, PX4's position from simulation. Every
   rule rests on them until real depth data are measured (M6); the real error at 8 m is
   several times the frozen thresholds.

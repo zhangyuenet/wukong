@@ -164,10 +164,18 @@ class MissionConfig:
     # Simulation only, to fly the hold and what follows it: hold at this decision
     # (counted from 1) as if its plan had failed the check. 0: never.
     hold_at_decision: int = 0
-    # A busy computer can delay PX4's messages for a moment: hold the last
-    # setpoint that long before treating it as lost contact.
-    # 机载电脑偶尔会晚一点处理 PX4 的消息：这段时间内保持最后的设定点，之后才算失联。
+    # PX4 reporting no valid position (its estimator lost it): hold the last
+    # setpoint this long, then land where it is; without a position nothing better
+    # can be flown.
     contact_grace: float = 1.0             # s
+    # No fresh vehicle state at all: hover on the last setpoint this long, and fly
+    # on if PX4 is heard again still armed and in offboard; only then land where it
+    # is. In Gazebo the whole simulation pauses when the virtual machine stalls (up
+    # to 13.8 s seen): landing after 1 s cut 27 of the flights kept by 2026-12-13
+    # short, one onto a roof. On a drone, PX4 not hearing the setpoints either is
+    # left to its offboard-loss failsafe; hearing them, it holds the last one. The
+    # wait is taken off the mission's clock: no timer counts it.
+    lost_wait: float = 30.0                # s
     # Landing without any word from PX4 for this long: stop, PX4's failsafe is in charge.
     # 降落阶段持续这么久收不到 PX4 的消息：结束任务，由 PX4 的失效保护处置。
     lost_timeout: float = 60.0             # s
@@ -276,6 +284,7 @@ class Mission:
         self._answer: object = None
         self._land_requested = False
         self._lost_since: Optional[float] = None     # no fresh, valid vehicle state since
+        self._waited = 0.0       # s waited for PX4 and flown on from: off the mission's clock
         self._landing_since: Optional[float] = None  # PX4 first seen in its land mode
 
     # -- public -------------------------------------------------------------
@@ -574,14 +583,31 @@ class Mission:
 
     def step(self, s: VehicleState) -> Output:
         out = Output()
-        if self._phase_start is None:
-            self._phase_start = s.t
         cfg = self.config
+        gap = 0.0           # PX4 heard again, this step, after this long without
         if s.connected and s.position_valid:
+            if self._lost_since is not None:
+                gap = s.t - self._lost_since
+                if self.phase in FLYING_PHASES:
+                    # Heard again while holding for it (below): the wait is taken off
+                    # the mission's clock, so that no leg, photo or decision times
+                    # out for it. Not once gone to land: times kept since would lie
+                    # ahead.
+                    self._waited += gap
             self._lost_since = None
         elif self._lost_since is None:
             self._lost_since = s.t
         lost_for = 0.0 if self._lost_since is None else s.t - self._lost_since
+        s = replace(s, t=s.t - self._waited)       # the mission's clock from here
+        if self._phase_start is None:
+            self._phase_start = s.t
+        if gap >= cfg.contact_grace and self.phase in FLYING_PHASES + (Phase.LAND,):
+            out.events.append(f'vehicle state back after {gap:.1f} s')
+            if self.phase == Phase.LAND and self._landing_since is None:
+                # Gone to land while PX4 was silent: the land commands may reach it
+                # only now (in Gazebo it was paused), so its time to switch starts
+                # now. Once, heard again after 40 s, it was given up on at once.
+                self._phase_start = s.t
         holding = False
 
         # Safety checks while we are the one flying. 飞行中的安全检查。
@@ -590,7 +616,8 @@ class Mission:
             # False and must not be taken for a disarm or a pilot takeover.
             # 先判断是否失去通信：收不到消息时“已解锁”“offboard”都读作 False，
             # 不能当成上锁或遥控接管。
-            if self._lost_since is not None and lost_for < cfg.contact_grace:
+            wait = cfg.lost_wait if not s.connected else cfg.contact_grace
+            if self._lost_since is not None and lost_for < wait:
                 holding = True       # keep streaming the last setpoint, wait
             elif self._lost_since is not None:
                 # Cannot brake without a position: let PX4 land where it is.
