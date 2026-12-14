@@ -494,7 +494,12 @@ python3 sim/mission_check.py --depth-range 18.5 basic two_storey   # the range b
 
 `mission_check.py` uses ray casting in place of the depth camera and, as in flight, adds a
 depth frame to the voxel map every 1 metre along each leg (simulating mapping while flying);
-each scenario takes a minute or two. `--heading-drift 4` starts the heading estimate 4
+on the development VM a scenario takes 2 to 15 minutes. Several scenarios are checked at
+once, each in a process of its own (`--jobs`, by default one a core, as many as the free
+memory holds; `--jobs 1` checks them one after another in one process), and each process
+does its linear algebra on one thread: numpy's OpenBLAS otherwise starts a thread per
+core, which here only wait (`OPENBLAS_NUM_THREADS` set in the environment wins).
+`--heading-drift 4` starts the heading estimate 4
 degrees off, after which it random-walks within plus or minus 4 degrees from scan to scan
 (measured in Gazebo: about plus or minus 2.5 degrees, and -6 degrees just after takeoff);
 `--drift` is a random walk of the position (metres); `--no-register` does not align the

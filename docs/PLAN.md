@@ -462,7 +462,7 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   14 of the 15 scenes plan without a problem (`sim/mission_check.py`; not `tree_corner`).
-  In Gazebo 13 have passed, some not every time. The knowledge base holds 64 episodes
+  In Gazebo 13 have passed, some not every time. The knowledge base holds 65 episodes
   and 2 skills.
 - **The owner's house** (a private scene): its latest three flights all went through,
   with 15 to 21 right of 23 to 27 reported sections (the best 21 of 25, with 8
