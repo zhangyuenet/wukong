@@ -643,6 +643,40 @@ def test_the_answer_holds_only_for_what_the_photo_shows():
     assert not t._agreed_buildings(hm, seen & ~built)[hm.cell(16.3, 7.7)]
 
 
+def test_what_is_measured_over_a_cell_since_its_look_was_not_shown():
+    """
+    Branches over two pieces of the wall, measured after the look: not what the model saw.
+
+    Those pieces lose the answer and are looked at again; the rest keeps it.
+    """
+    said = _Says()
+    pieces = [_wall(n, n + 0.6, 7.5, 7.9, 4.0) for n in (10.0, 12.0, 14.0, 16.0)]
+    t = _surveying(said, wall=np.vstack(pieces))
+    eye = (14.0, 3.0, 10.0, 0.0)
+    skills, _, _ = t._look(SURVEY_STEP, eye)
+    t.on_photo(skills[1].label, 'look.jpg', (*eye[:3], _facing(skills[0], eye), 0.0, 0.0,
+                                             -0.9, 0.0))
+    t._what_it_is()
+    hm = t._heightmap()
+    seen, built, _ = t._roofs_seen(hm)
+    assert t._agreed_buildings(hm, seen & ~built)[hm.cell(10.3, 7.7)]
+    base = t.depth.clouds[0]
+    over = [_wall(n, n + 0.6, 7.5, 7.9, 5.0) for n in (10.0, 12.0)]
+    t.depth = _Scans(np.vstack([base] + over))
+    hm = t._heightmap()
+    seen, built, _ = t._roofs_seen(hm)
+    agreed = t._agreed_buildings(hm, seen & ~built)
+    assert [bool(agreed[hm.cell(n + 0.3, 7.7)]) for n in (10.0, 12.0, 14.0, 16.0)] == \
+        [False, False, True, True]
+    again = t._look_candidates(hm)
+    assert len(again) == 1 and again[0][:, 0].max() < 13.0 and again[0][:, 2].min() == 5.0
+    # Within look_same of the top photographed, it is the same.
+    t.depth = _Scans(np.vstack([base, _wall(10.0, 10.6, 7.5, 7.9, 4.2)]))
+    hm = t._heightmap()
+    seen, built, _ = t._roofs_seen(hm)
+    assert t._agreed_buildings(hm, seen & ~built)[hm.cell(10.3, 7.7)]
+
+
 @pytest.mark.parametrize('kind, confidence', [('tree', 'high'), ('building', 'low')])
 def test_what_the_model_does_not_call_a_building_stays_as_it_was(kind, confidence):
     t = _surveying(_Says(kind, confidence))

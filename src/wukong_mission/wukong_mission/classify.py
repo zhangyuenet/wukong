@@ -400,22 +400,64 @@ class TruthClassifier:
         return Classification('detached', 1, 'none', None, None, 'high', 'from the truth',
                               'truth')
 
-    def what_is_it(self, photo: Photo, points: np.ndarray, out: str,
-                   grow: float = 0.5) -> WhatIsIt:
+    def what_is_it(self, photo: Photo, points: np.ndarray, out: str) -> WhatIsIt:
         """
-        Answer building if every point lies on a building's footprint grown by grow metres.
+        Answer building if every point is a building's (on_buildings), tree if not.
 
-        Grown for what the depth camera measures under an eave and beside a wall.
-        Anything else is a tree: offline, a look never makes a margin smaller than
-        it ought to be.
+        Offline, a look never makes a margin smaller than it ought to be.
         """
         pts = np.asarray(points, dtype=float).reshape(-1, 3)
-        feet = [np.asarray(f['corners'], dtype=float)
-                for b in self.truth.get('buildings', []) for f in b.get('footprints', [])]
-        on = [any(_on_footprint(p[:2], c, grow) for c in feet) for p in pts]
-        if len(on) and all(on):
+        if len(pts) and on_buildings(pts, self.truth).all():
             return WhatIsIt(kind='building', confidence='high', notes='from the truth')
         return WhatIsIt(kind='tree', confidence='high', notes='from the truth')
+
+
+def on_buildings(points: np.ndarray, truth: dict, grow: float = 0.5,
+                 branch: float = 0.3) -> np.ndarray:
+    """
+    Return which points (north, east, height) are a building's, by a sim scene's truth.
+
+    A building's: within grow of one of its footprints and no higher than grow above
+    that footprint's top (what the depth camera measures under an eave and beside a
+    wall), and farther than branch from every box of the scene's trees and poles
+    (truth "obstacles"): a tree's branches by a wall, or over it, are not the wall.
+    Heights above the scene's ground, as the takeoff point's. The evaluator scores the
+    model's answers by the same (sim/evaluate.py).
+    """
+    pts = np.asarray(points, dtype=float).reshape(-1, 3)
+    out = np.zeros(len(pts), dtype=bool)
+    if not len(pts):
+        return out
+    for b in truth.get('buildings', []):
+        for f in b.get('footprints', []):
+            top = float(f.get('top', b.get('height', math.inf)))
+            corners = np.asarray(f['corners'], dtype=float)
+            low = pts[:, 2] <= top + grow
+            out |= low & np.array([_on_footprint(p[:2], corners, grow) for p in pts])
+    rows = [r for o in truth.get('obstacles', []) for r in o.get('boxes', [])]
+    if rows and out.any():
+        out &= _box_distance(pts, np.asarray(rows, dtype=float).reshape(-1, 9)) > branch
+    return out
+
+
+def _box_distance(points: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    """
+    Return each point's (north, east, height) distance to the nearest box (0 inside one).
+
+    rows: (x, y, z, roll, pitch, yaw, size x, y, z), SDF style, x east, y north, as the
+    scene's truth keeps its trees (sim/raycast.py reads them the same).
+    """
+    def rot(roll: float, pitch: float, yaw: float) -> np.ndarray:
+        cr, sr, cp, sp = math.cos(roll), math.sin(roll), math.cos(pitch), math.sin(pitch)
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                         [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                         [-sp, cp * sr, cp * cr]])
+    enu = points[:, [1, 0, 2]]
+    r = np.array([rot(*q[3:6]) for q in rows])
+    local = np.einsum('bkj,pbk->pbj', r, enu[:, None, :] - rows[None, :, :3])
+    q = np.maximum(np.abs(local) - rows[None, :, 6:9] / 2.0, 0.0)
+    return np.linalg.norm(q, axis=2).min(axis=1)
 
 
 def _on_footprint(p: np.ndarray, corners: np.ndarray, grow: float) -> bool:

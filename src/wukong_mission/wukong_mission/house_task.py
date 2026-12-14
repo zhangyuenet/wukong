@@ -186,6 +186,10 @@ class SurveyConfig:
     look_area: float = 0.5              # m^2, as much as prior.agreed_pieces' evidence
     look_max: int = 6
     look_join: float = 2.0              # m
+    # A cell keeps a look's answer while its measured top stays within look_same of the
+    # top photographed: past it, something else was measured there since (branches over
+    # the wall), not what the model was shown, and it may be looked at again.
+    look_same: float = 0.3              # m
     # Townhouse rows: survey only this far either side of the takeoff point's
     # position along the row (the target unit and its neighbours' boundaries).
     # 联排：只扫描起飞点沿房屋长轴的投影前后各这么远。
@@ -570,7 +574,7 @@ class HouseTask(GutterTask):
         # What was photographed for the model to say what it is (_look): each piece's
         # cells (north, east) and whether it said a building; the piece being looked at,
         # its photo, and the decision the look came before; each look, as saved.
-        self._looked_at: List[Tuple[np.ndarray, bool]] = []
+        self._looked_at: List[Tuple[np.ndarray, bool]] = []    # (cells n, e, h; building)
         # The piece being looked at: (cells, m^2, which cells are in sight).
         self._look_points: Optional[Tuple[np.ndarray, float, np.ndarray]] = None
         self._look_photo: Optional[Tuple[str, tuple]] = None
@@ -2252,27 +2256,32 @@ class HouseTask(GutterTask):
         n, e = hm.origin[0] + (ij[:, 0] + 0.5) * hm.res, hm.origin[1] + (ij[:, 1] + 0.5) * hm.res
         ok = agreed_pieces(p, self.placement, ij, hm.origin, hm.res,
                            hm.top[ij[:, 0], ij[:, 1]] + hm.ground_level,
-                           confirmed=self._said(n, e, hm.res))
+                           confirmed=self._said(n, e, hm.top[ij[:, 0], ij[:, 1]]
+                                                + hm.ground_level, hm.res))
         out[ij[ok, 0], ij[ok, 1]] = True
         return out
 
-    def _said(self, n: np.ndarray, e: np.ndarray, res: float,
+    def _said(self, n: np.ndarray, e: np.ndarray, h: np.ndarray, res: float,
               building: bool = True) -> Optional[np.ndarray]:
         """
-        Return which cells (centres n, e) lie within res of a cell looked at (_look).
+        Return which cells (centres n, e, tops h) are cells looked at (_look), still.
 
-        building: only those the model said are part of a building. None if there are
-        none of those.
+        Within res of one across, and within look_same of its top as photographed:
+        what has been measured over it since was not shown to the model. building:
+        only those the model said are part of a building. None if there are none of
+        those. Heights above the takeoff point's ground.
         """
         mine = [cells for cells, yes in self._looked_at if yes or not building]
         if not mine:
             return None
         p = np.vstack(mine)
-        q = np.column_stack([np.asarray(n, float).reshape(-1), np.asarray(e, float).reshape(-1)])
+        q = np.column_stack([np.asarray(n, float).reshape(-1), np.asarray(e, float).reshape(-1),
+                             np.asarray(h, float).reshape(-1)])
         out = np.zeros(len(q), dtype=bool)
         for k in range(0, len(q), 1000):
-            d = np.linalg.norm(q[k:k + 1000, None, :] - p[None, :, :], axis=2)
-            out[k:k + 1000] = d.min(axis=1) <= res + 1e-9
+            d = np.linalg.norm(q[k:k + 1000, None, :2] - p[None, :, :2], axis=2)
+            same = np.abs(q[k:k + 1000, None, 2] - p[None, :, 2]) <= self.survey.look_same + 1e-9
+            out[k:k + 1000] = ((d <= res + 1e-9) & same).any(axis=1)
         return out
 
     def _look_candidates(self, hm: HeightMap) -> List[np.ndarray]:
@@ -2297,14 +2306,14 @@ class HouseTask(GutterTask):
         n, e = hm.origin[0] + (ij[:, 0] + 0.5) * hm.res, hm.origin[1] + (ij[:, 1] + 0.5) * hm.res
         args = (p, self.placement, ij, hm.origin, hm.res, h)
         could = agreed_pieces(*args, confirmed=np.ones(len(ij), dtype=bool))
-        want = could & ~agreed_pieces(*args, confirmed=self._said(n, e, hm.res))
+        want = could & ~agreed_pieces(*args, confirmed=self._said(n, e, h, hm.res))
         if not want.any():
             return []
         grid = np.zeros(hm.top.shape, dtype=bool)
         grid[ij[want, 0], ij[want, 1]] = True
         labels, count = _label(grid)
         lab = labels[ij[:, 0], ij[:, 1]]
-        looked = self._said(n, e, hm.res, building=False)
+        looked = self._said(n, e, h, hm.res, building=False)
         pieces = []
         for k in range(1, count + 1):
             mine = lab == k
@@ -2456,9 +2465,9 @@ class HouseTask(GutterTask):
                     kind, notes = 'error', str(e)
         building = kind == 'building' and confidence in ('medium', 'high')
         if shown.any():
-            self._looked_at.append((piece[shown, :2].copy(), building))
+            self._looked_at.append((piece[shown].copy(), building))
         if not shown.all():
-            self._looked_at.append((piece[~shown, :2].copy(), False))
+            self._looked_at.append((piece[~shown].copy(), False))
         c = piece.mean(axis=0)
         asked = piece[shown] if shown.any() else piece
         self.looks.append({
@@ -2669,12 +2678,12 @@ class HouseTask(GutterTask):
         if self.prior is not None and self.placement is not None and self.placement.support:
             # Piece by piece, as the scans' (prior.agreed_pieces).
             ij = np.array(cols)
+            high = np.array([tops[c] for c in cols]) - v.res / 2
             whole = agreed_pieces(self.prior, self.placement, ij,
-                                  (float(v.origin[0]), float(v.origin[1])), v.res,
-                                  np.array([tops[c] for c in cols]) - v.res / 2,
+                                  (float(v.origin[0]), float(v.origin[1])), v.res, high,
                                   confirmed=self._said(v.origin[0] + (ij[:, 0] + 0.5) * v.res,
                                                        v.origin[1] + (ij[:, 1] + 0.5) * v.res,
-                                                       v.res))
+                                                       high, v.res))
             agreed = {c for c, w in zip(cols, whole) if w}
         groups: dict = {}
         for c, top in tops.items():

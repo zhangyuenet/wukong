@@ -118,6 +118,26 @@ nothing, and a big piece near the drone may not fit in the picture (in the repla
 `20261213-005405`, half of an 8.2 m² piece 2.5 m off). Replayed with this, every
 decision of the six flights is as flown, and the 20 replays below give the same result.
 
+The second review found two more holes. The answer was kept for a cell's place, not for
+what stood there: branches measured over the wall after its look would have taken the
+wall's answer. Now each cell keeps the height it was photographed at, and the answer
+holds while the cell's measured top stays within 0.3 m of it; past that, the cell is
+looked at again. Measured across the six flights, most confirmed cells kept their top,
+but about one in eight moved more than 0.3 m, up or down: the same cell measured higher
+as more of the wall came in, or the next cell over, taken in by the 0.2 m reach across
+that the grid, moving by some centimetres between decisions, needs. What the frames on
+the way measured over looked-at cells stood 1.5 m to 5 m higher, every time. In `20261213-183124` the wall of
+its second look later measured 4 m to 5.6 m where it had been photographed at 2.2 m to
+3.1 m, and the drone would have looked at it again at decision 18: replayed, that
+flight goes otherwise from there, so it no longer stands for this code, and three
+flights were flown again (below). Changed cells still joined to confirmed ones and under
+a tenth of the piece are taken with it, as with roof support (`agreed_pieces`' 90%).
+The other hole was the truth offline and in the evaluator: a point within 0.5 m of a
+footprint was a building's whatever its height, and a tree's branches by a wall were
+the wall. Now a building's point is also no higher than 0.5 m over its top and more
+than 0.3 m from every tree's box (`classify.on_buildings`), and the evaluator uses the
+same. Rescored by it, the 31 looks of the nine flights are still right.
+
 ## Evidence
 
 - **Replays of the 20 flights that skipped a high ring station**, each piece the look

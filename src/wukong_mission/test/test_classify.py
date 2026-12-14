@@ -11,8 +11,8 @@ import numpy as np
 from PIL import Image
 import pytest
 from wukong_mission.classify import (_ClassifyHouse, annotate, from_answer, front_of,
-                                     HouseKind, in_photo, LOOK_PROMPT, ModelClassifier, outline,
-                                     TruthClassifier, WhatIsIt)
+                                     HouseKind, in_photo, LOOK_PROMPT, ModelClassifier,
+                                     on_buildings, outline, TruthClassifier, WhatIsIt)
 from wukong_perception.heightmap import Rectangle
 
 
@@ -175,3 +175,26 @@ def test_offline_the_truth_says_a_building_only_of_what_lies_on_one():
     assert t.what_is_it(('', ()), _wall(e=2.0), '').kind == 'tree'
     half = np.vstack([_wall(e=4.0), _wall(e=1.0)])
     assert t.what_is_it(('', ()), half, '').kind == 'tree'
+
+
+def test_offline_the_truth_tells_a_tree_by_a_wall_or_over_a_roof_from_the_wall():
+    """
+    Near a footprint is not enough: above its top, or near a tree's branch, is not a building's.
+
+    The tree stands by the wall's middle, its crown 3 to 5 m up (a box, as the truth keeps
+    them: x east, y north); the roof's top is 6 m.
+    """
+    truth = {'buildings': [{'footprints': [{'corners': [[8, 3], [8, 10], [14, 10], [14, 3]],
+                                            'top': 6.0}]}],
+             'obstacles': [{'name': 'tree_1', 'kind': 'deciduous', 'at': [11.0, 3.6],
+                            'boxes': [[3.6, 11.0, 4.0, 0, 0, 0, 1.0, 1.0, 2.0]]}]}
+    pts = np.array([[9.0, 4.0, 5.0],        # the wall's top, away from the tree: a building's
+                    [11.0, 3.6, 5.0],       # the crown's top, inside the footprint's reach
+                    [11.0, 2.9, 4.0],       # 0.2 m from the crown's side
+                    [9.0, 4.0, 6.6],        # 0.6 m over the roof's top
+                    [9.0, 4.0, 6.4]])       # 0.4 m over it: what the roof's edge measures
+    assert on_buildings(pts, truth).tolist() == [True, False, False, False, True]
+    t = TruthClassifier(truth)
+    assert t.what_is_it(('', ()), pts[[0, 4]], '').kind == 'building'
+    assert t.what_is_it(('', ()), pts[:2], '').kind == 'tree'
+    assert on_buildings(np.zeros((0, 3)), truth).shape == (0,)

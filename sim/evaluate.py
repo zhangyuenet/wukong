@@ -47,8 +47,10 @@ TREE_MARGIN，且不进入树冠下方。
 
 The drone may photograph something it measured and ask the model what it is
 (looks.json next to the report, HouseTask._look). Each answer is checked against
-the scene: a building when every point the model was shown lies on a building's
-footprint grown by LOOK_GROW, anything else when one does not. A wrong answer is
+the scene: a building when every point the model was shown is a building's, near its
+footprint (LOOK_GROW), no higher than its top and clear of every tree's branches
+(wukong_mission.classify.on_buildings, as the offline stand-in for the model
+answers), anything else when one is not. A wrong answer is
 a problem either way (LOOK WRONG); said building of what is not, a margin was
 narrowed where it should not have been.
 
@@ -81,7 +83,7 @@ Part = Tuple[dict, float, float]
 Pose = Tuple[float, float, float, float, float, float]
 
 TOLERANCE = 0.3        # m around segment ends, for debris
-LOOK_GROW = 0.5        # m: a look's points this near a building's footprint are on it
+LOOK_GROW = 0.5        # m: a look's points this near a building's footprint can be its
 LINE_DISTANCE = 1.0    # m: a claimed stretch lies along a gutter within this of its line
 HEIGHT_DISTANCE = 1.2  # m: gutters on different floors can share a line seen from above
 # A piece of roof edge reported cell by cell (along_edge): how near a gutter its cells
@@ -632,17 +634,19 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None,
 
 def looks(found: Sequence[dict], truth: dict) -> Tuple[List[str], List[str]]:
     """Return (lines, problems) for the looks the drone took (see the module's docstring)."""
-    feet = [f['corners'] for b in truth.get('buildings', []) for f in b.get('footprints', [])]
+    import numpy as np
+    from wukong_mission.classify import on_buildings
     lines, problems = [], []
     for k in found:
         pts = k.get('points') or []
-        off = sum(1 for p in pts if all(_off_lot(c, p[0], p[1]) > LOOK_GROW for c in feet))
+        on = on_buildings(np.asarray(pts, dtype=float).reshape(-1, 3), truth, LOOK_GROW)
+        off = int((~on).sum())
         building = bool(pts) and off == 0
         n, e = k.get('at', (0.0, 0.0))
         said = k.get('kind', '?') + (f' ({k["confidence"]})' if k.get('confidence') else '')
         where = (f'{k.get("label", "look")} at N {n:.1f} E {e:.1f}, {k.get("area", 0.0):.1f} '
                  f'm^2: said {said}; ' + ('on a building' if building else
-                                          f'{off} of {len(pts)} point(s) off every building'))
+                                          f"{off} of {len(pts)} point(s) not a building's"))
         kind, taken = k.get('kind'), bool(k.get('building'))
         aside = ' (not taken: low confidence)' if kind == 'building' and not taken else ''
         if kind not in ('building', 'tree', 'other', 'cannot_tell'):
