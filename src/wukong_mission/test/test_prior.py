@@ -643,6 +643,26 @@ def test_the_answer_holds_only_for_what_the_photo_shows():
     assert not t._agreed_buildings(hm, seen & ~built)[hm.cell(16.3, 7.7)]
 
 
+def test_no_look_at_what_the_photo_would_show_too_little_of(monkeypatch):
+    """
+    Half of a small piece hidden: what the photo would show is under look_area, so no photo.
+
+    In sight whole, the same piece is photographed (20261213-225523 photographed 0.56 m^2
+    half hidden, and could not ask).
+    """
+    eye = (14.0, 3.0, 10.0, 0.0)
+    t = _surveying(_Says(), wall=_wall(13.0, 14.0, 7.5, 7.9, 4.0))
+    found = t._look_candidates(t._heightmap())
+    assert len(found) == 1 and 0.5 <= len(found[0]) * 0.04 < 1.0
+    assert t._look(SURVEY_STEP, eye) is not None
+    t = _surveying(_Says(), wall=_wall(13.0, 14.0, 7.5, 7.9, 4.0))
+
+    def half(hm, eye, piece, **kw):
+        return np.arange(len(piece)) < (len(piece) + 1) // 2
+    monkeypatch.setattr(HouseTask, '_sight', staticmethod(half))
+    assert t._look(SURVEY_STEP, eye) is None
+
+
 def test_what_is_measured_over_a_cell_since_its_look_was_not_shown():
     """
     Branches over two pieces of the wall, measured after the look: not what the model saw.

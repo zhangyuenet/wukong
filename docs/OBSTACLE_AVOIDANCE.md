@@ -442,7 +442,8 @@ tree crown or under a porch roof are not.
       Pieces within 2 m of each other are one look, if they hold half a square metre
       together: seen along it, the wall came in pieces of 0.2 to 0.8 m², 1.4 to 1.6 m
       apart. The model is shown, and answers for, only the cells in the picture and in
-      sight from where it was taken, if they hold half a square metre; the rest is
+      sight from where it was taken, if they hold half a square metre, and a piece is
+      photographed only if the photo as planned would show that much; the rest is
       looked at, not confirmed. Where the model says a building, with medium or high
       confidence, the cells shown count as that support at any height, while each
       cell's measured top stays within 0.3 m of the top photographed: what is measured

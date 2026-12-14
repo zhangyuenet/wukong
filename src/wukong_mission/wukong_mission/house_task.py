@@ -2368,12 +2368,6 @@ class HouseTask(GutterTask):
                 out[m] = not np.any(above > eye[2] + t * (h - eye[2]) + clear)
         return out
 
-    @staticmethod
-    def _in_sight(hm: HeightMap, eye: Sequence[float], piece: np.ndarray,
-                  share: float = 0.5) -> bool:
-        """Return whether share of the piece's cells are in sight from eye (_sight)."""
-        return int(HouseTask._sight(hm, eye, piece).sum()) >= share * len(piece)
-
     def _look(self, label: str, pose) -> Optional[tuple]:
         """
         Before deciding, photograph a piece worth a look and ask what it is; None if none.
@@ -2384,8 +2378,10 @@ class HouseTask(GutterTask):
         measure: only roof cells where the prior has its roof count, and a crown by a
         wall stands where its edges are (prior.agreed_pieces). A model looking at it
         can tell. While surveying, the drone turns to the nearest piece worth a look
-        (_look_candidates) within look_range, the line to it clear (_in_sight), points
-        the gimbal camera at it and takes a photo; the decision asked comes after the
+        (_look_candidates) within look_range, the line to half of it clear (_sight), and
+        look_area of it in sight and in the photo as planned (what _what_it_is will ask
+        about), points the gimbal camera at it and takes a photo; the decision asked
+        comes after the
         answer (WHAT_IT_IS, _what_it_is). Nothing moves but the heading and the gimbal,
         and the plan's rest, checked already, is kept meanwhile: the skills end without
         a way home and with no new limits (Mission.decide_done).
@@ -2400,21 +2396,28 @@ class HouseTask(GutterTask):
         if hm is None:
             return None
         self._place_prior(hm)
+        from .classify import in_photo
         eye = (float(pose[0]), float(pose[1]), float(pose[2]))
         best = None
         for piece in self._look_candidates(hm):
             d = float(np.min(np.hypot(piece[:, 0] - eye[0], piece[:, 1] - eye[1])))
-            if d <= s.look_range and (best is None or d < best[0]) \
-                    and self._in_sight(hm, eye, piece):
-                best = (d, piece)
+            if d > s.look_range or (best is not None and d >= best[0]):
+                continue
+            sight = self._sight(hm, eye, piece)
+            if 2 * int(sight.sum()) < len(piece):
+                continue
+            # What the photo will show (_what_it_is), taken as planned: worth a look only
+            # if it holds look_area. 20261213-225523 photographed 0.56 m^2 half hidden.
+            pitch, heading = self._aim(eye, piece)
+            planned = (*eye, heading, 0.0, 0.0, math.radians(pitch), 0.0)
+            if (sight & in_photo(piece, planned)).sum() * hm.res ** 2 >= s.look_area - 1e-9:
+                best = (d, piece, sight, pitch)
         if best is None:
             return None
-        d, piece = best
+        d, piece, sight, pitch = best
         c = piece.mean(axis=0)
-        level = math.hypot(c[0] - eye[0], c[1] - eye[1])
-        pitch = max(-90.0, min(0.0, -math.degrees(math.atan2(eye[2] - c[2], level))))
         area = len(piece) * hm.res ** 2
-        self._look_points = (piece, area, self._sight(hm, eye, piece))
+        self._look_points = (piece, area, sight)
         self._look_photo, self._after_look = None, label
         cur = tuple(round(v, 2) for v in eye)
         note = (f'photographing what was taken for a crown, {area:.1f} m^2 '
@@ -2425,6 +2428,14 @@ class HouseTask(GutterTask):
                  TakePhoto(f'{LOOK_AT} {len(self.looks) + 1}', gimbal_pitch=round(pitch, 1),
                            steady=True),
                  Decide(WHAT_IT_IS)], None, note)
+
+    @staticmethod
+    def _aim(eye: Sequence[float], piece: np.ndarray) -> Tuple[float, float]:
+        """Return the gimbal's pitch (deg) and the heading (rad) that face a piece's middle."""
+        c = piece.mean(axis=0)
+        level = math.hypot(c[0] - eye[0], c[1] - eye[1])
+        pitch = max(-90.0, min(0.0, -math.degrees(math.atan2(eye[2] - c[2], level))))
+        return pitch, math.atan2(c[1] - eye[1], c[0] - eye[0])
 
     def _what_it_is(self) -> None:
         """
@@ -2451,8 +2462,10 @@ class HouseTask(GutterTask):
         k = len(self.looks) + 1
         kind, confidence, notes = 'not asked', '', 'no photo came'
         shown = np.zeros(len(piece), dtype=bool)
+        share = 0.0
         if photo is not None:
             shown = sight & in_photo(piece, photo[1])
+            share = float(shown.mean())
             if shown.sum() * area / len(piece) < self.survey.look_area - 1e-9:
                 shown[:] = False
                 notes = 'too little of it in the photo and in sight'
@@ -2473,10 +2486,10 @@ class HouseTask(GutterTask):
         self.looks.append({
             'label': f'{LOOK_AT} {k}', 'photo': os.path.basename(photo[0]) if photo else None,
             'at': [round(float(c[0]), 2), round(float(c[1]), 2)],
-            'area': round(area, 2), 'shown': round(float(shown.mean()), 2),
+            'area': round(area, 2), 'shown': round(share, 2),
             'kind': kind, 'confidence': confidence, 'notes': notes, 'building': building,
             'points': [[round(float(v), 2) for v in q] for q in asked]})
-        part = '' if shown.all() else f' ({shown.mean():.0%} of it shown)'
+        part = '' if share >= 1.0 else f' ({share:.0%} of it shown)'
         self.log(f'[house] look {k} at N {c[0]:.1f} E {c[1]:.1f}{part}: {kind}'
                  + (f' ({confidence})' if confidence else '') + f': {notes}'
                  + ('; a building where the site prior has one' if building else

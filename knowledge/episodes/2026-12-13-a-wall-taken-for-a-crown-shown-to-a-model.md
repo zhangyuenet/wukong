@@ -138,6 +138,12 @@ the wall. Now a building's point is also no higher than 0.5 m over its top and m
 than 0.3 m from every tree's box (`classify.on_buildings`), and the evaluator uses the
 same. Rescored by it, the 31 looks of the nine flights are still right.
 
+Flown with these fixes, two of five flights hovered for a photo they could not ask
+about: a piece was chosen with half of it in sight, as before, but the half was under
+0.5 m² (`20261213-225523`: 0.56 m², 14 cells, 7 in sight). Now a piece is chosen only if
+the photo as planned, aimed at its middle, would show 0.5 m² of it in sight and in the
+picture, what the question then needs.
+
 ## Evidence
 
 - **Replays of the 20 flights that skipped a high ring station**, each piece the look
