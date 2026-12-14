@@ -13,6 +13,9 @@
 #                                           # the house type as once answered, not asked again
 #   HOLD_AT=12 ./scripts/eval_m2.sh owner_home  # hold at the 12th decision as if refused:
 #                                           # flies the hold for the pilot and what follows it
+#   PAUSE_AT="150 400" ./scripts/eval_m2.sh owner_home  # pause the whole simulation 150
+#                                           # and 400 s after takeoff, PAUSE_FOR s each
+#                                           # (default 15), as the virtual machine stalls
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:
@@ -96,6 +99,29 @@ disk_stalls() {  # disk_stalls <scenario> <start, s since the epoch>
     note[$sc]="${note[$sc]:-} (the disk stalled $n time(s): environment)"
 }
 
+# PAUSE_AT: pause Gazebo, and PX4 in lockstep with it, these many seconds after
+# takeoff, PAUSE_FOR s each, as the virtual machine stalling does: the mission node,
+# still running, hears nothing meanwhile (MissionConfig.lost_wait). The pauses are
+# logged to pauses.txt.
+world_control() {  # world_control <scenario> true|false
+    gz service -s "/world/wukong_$1/control" --reqtype gz.msgs.WorldControl \
+        --reptype gz.msgs.Boolean --timeout 5000 --req "pause: $2" > /dev/null
+}
+pause_sim() {  # pause_sim <scenario> <log dir>
+    local sc=$1 log=$2 at up
+    for _ in $(seq 1 900); do
+        grep -q -- '-> running' "$log/run_task.log" 2>/dev/null && break
+        sleep 1
+    done
+    up=$(date +%s)
+    for at in $PAUSE_AT; do
+        while [ $(( $(date +%s) - up )) -lt "$at" ]; do sleep 1; done
+        world_control "$sc" true && echo "paused $(date +%s.%N)" >> "$log/pauses.txt"
+        sleep "${PAUSE_FOR:-15}"
+        world_control "$sc" false && echo "resumed $(date +%s.%N)" >> "$log/pauses.txt"
+    done
+}
+
 declare -A result note
 for sc in "${scenarios[@]}"; do
     echo "[eval] === $sc ==="
@@ -122,10 +148,15 @@ for sc in "${scenarios[@]}"; do
     python3 "$ROOT/sim/system_sampler.py" "$log/system.jsonl" > "$log/system.log" 2>&1 &
     sampler=$!
     started=$(date +%s)
+    pauser=
+    if [ -n "${PAUSE_AT:-}" ]; then
+        pause_sim "$sc" "$log" &
+        pauser=$!
+    fi
     ros2 run wukong_mission run_task "${flags[@]}" --scenario "$sc" --out "$log/mission" \
         "$INSTRUCTION" > "$log/run_task.log" 2>&1 || true
-    kill -TERM "$recorder" "$sampler" 2>/dev/null || true
-    wait "$recorder" "$sampler" 2>/dev/null || true
+    kill -TERM "$recorder" "$sampler" $pauser 2>/dev/null || true
+    wait "$recorder" "$sampler" $pauser 2>/dev/null || true
     disk_stalls "$sc" "$started"
     grep -E '^\[run_task\] (Needs|No |Could)' "$log/run_task.log" || true
     # Class A (SIM_MODEL=gz_x500_depth, no gimbal camera) is excused what only a view

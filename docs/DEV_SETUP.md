@@ -609,16 +609,27 @@ If `run_task` receives no position message from PX4 for more than 0.5 seconds, o
 message for more than 2 seconds of PX4's own time (since 2026-12-07; see below), it
 considers the contact lost. This happened once in M3: PX4's log shows the aircraft hovering
 normally in offboard mode the whole time; it was the `run_task` side that briefly received
-no messages, and the cause has not been found yet. Current handling:
+no messages, and the cause has not been found yet. Current handling (since 2026-12-14):
 
-- An interruption of under 1 second: hold the last setpoint and continue the flight once
-  messages are back.
-- Over 1 second: ask PX4 to land in place, and keep resending the land command until
-  messages arrive again and landing and disarm are confirmed; if there are still no messages
-  after 60 seconds, end the task and leave it to PX4's failsafe. The report states that the
-  flight was not completed, and the sections not photographed are marked "not inspected".
+- No messages for up to 30 seconds (`MissionConfig.lost_wait`): hold the last setpoint,
+  and continue the flight once messages are back, if PX4 is still armed and in offboard
+  (`vehicle state back after ... s` in the log). The wait does not count against any of
+  the mission's timers (a leg, a photo, a decision). Until then it landed after 1 second:
+  27 of the flights kept by 2026-12-13 were cut short so, every one by a stall of a few
+  seconds, and one came down on a roof.
+- Over 30 seconds: ask PX4 to land in place, and keep resending the land command until
+  messages arrive again and landing and disarm are confirmed. PX4 has 10 seconds to
+  switch to landing from when it is heard again (a paused PX4 cannot act on the commands
+  sent meanwhile; once it was given up on 0.1 s after it ran again). If there are still
+  no messages after 60 seconds, end the task and leave it to PX4's failsafe. The report
+  states that the flight was not completed, and the sections not photographed are marked
+  "not inspected".
+- Messages that come but say PX4 has no valid position: land in place after 1 second.
 - The log line `no fresh vehicle state: status ... position ... old` records which messages
   stopped and for how long; if this happens again, use it to find the cause.
+- To fly through such a stall on purpose: `PAUSE_AT="150 400" ./scripts/eval_m2.sh
+  owner_home` pauses Gazebo (and PX4 with it) 150 and 400 s after takeoff, for
+  `PAUSE_FOR` seconds each (default 15); the pauses are logged in `pauses.txt`.
 
 What is known (2026-12-01): every run logs that line about once a minute, many of them on
 the wall clock's minute, with position 0.5 s and status up to 2 s old. The truth-pose
