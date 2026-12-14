@@ -438,20 +438,21 @@ Wukong runs in simulation only. What works there:
   In Gazebo 13 have passed, some not every time. The knowledge base holds 64 episodes
   and 2 skills.
 - **The owner's house** (a private scene): its latest three flights all went through,
-  with 15 to 21 right of 20 to 28 reported sections (the best 21 of 28, with 7
+  with 15 to 21 right of 23 to 27 reported sections (the best 21 of 25, with 8
   problems), each back at the takeoff point. In two of them the cross gable's gutter in
   the front gap was photographed from above, its leaves found and nothing of it missed;
-  in the third 0.55 m of its end, with a pile of leaves, was not in the photo. In each
-  the drone photographed what the frozen rules took for a crown two to six times, a
-  neighbour's walls, eaves and shed and its own roof's edge, and the model called every
-  one a building, rightly; none cost a survey station or held the flight. Before, a
-  neighbour's wall seen from the side cost a survey station in many flights and held
-  two; replayed with the looks, 6 of the 8 such flights that replay as flown keep the
-  station, the held one among them. Once, earlier, the house was inspected as a townhouse unit, the model
-  having judged it so from the overview photos. A hold no longer ends on the roof: held
-  on purpose at three points, and held once by that wall, it came back the way it came
-  and landed at the takeoff point. A stall of the virtual machine still lands it where
-  it is (section 10): once in the nine flights with the looks.
+  in the third it was photographed from the side, and 0.75 m of its end, with leaves,
+  was missed. In each the drone photographed what the frozen rules took for a crown
+  three to five times, a neighbour's walls, eaves and shed and its own roof's edge, and
+  the model called every one a building, rightly; none cost a survey station or held
+  the flight. Before, a neighbour's wall seen from the side cost a survey station in
+  many flights and held two; replayed with the looks, 6 of the 8 such flights that
+  replay as flown keep the station, the held one among them. Twice, the latest during
+  these flights, the house was inspected as a townhouse unit, the model having judged it
+  so from the overview photos. A hold no longer ends on the roof: held on purpose at
+  three points, and held once by that wall, it came back the way it came and landed at
+  the takeoff point. A stall of the virtual machine still lands it where it is (section
+  10): once in the seventeen flights with the looks.
 
 The README's "Where the project stands" says the same for its readers, with the
 commands to see it.

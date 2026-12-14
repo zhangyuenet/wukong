@@ -26,7 +26,10 @@ sources:
     log/eval_m2/20261213-155315/owner_home, log/eval_m2/20261213-173855/owner_home,
     log/eval_m2/20261213-175136/owner_home, log/eval_m2/20261213-180252/owner_home,
     log/eval_m2/20261213-181249/owner_home, log/eval_m2/20261213-183124/owner_home,
-    log/eval_m2/20261213-184558/owner_home,
+    log/eval_m2/20261213-184558/owner_home, log/eval_m2/20261213-222237/owner_home,
+    log/eval_m2/20261213-224113/owner_home, log/eval_m2/20261213-225523/owner_home,
+    log/eval_m2/20261213-232223/owner_home, log/eval_m2/20261213-233419/owner_home,
+    log/eval_m2/20261213-234453/owner_home,
     log/engine_check/20261213-145316-claude-claude-opus-5-5]
   cases: []
 ---
@@ -225,6 +228,32 @@ picture, what the question then needs.
       known ones: the pavilion, the canopy's end, the small gutters at the gap, a gable
       end taken for an eave; in `-183124` 0.55 m of the front gap's gutter end, with a
       pile of leaves.
+- **In Gazebo, after the second review** (heights kept, the truth telling trees by a
+  wall), every flight in order:
+  - `20261213-220311`: 5 looks, all right; no station skipped; at its last two
+    decisions 62 cells of a neighbour's corner were a bare crown, which the prior could
+    not take whole even with every cell confirmed, so no look; it cost nothing. 19 of 25
+    right. Its record was removed by the log cleanup before it was marked to keep.
+  - `-221801`: the model judged the house a townhouse unit, with low confidence, and the
+    survey stood nowhere; 1 look, right. It tests nothing here and is not counted; its
+    record went the same way.
+  - `-222237`: 6 looks, all right; no station skipped; 17 of 24.
+  - `-224113` and `-225523`: 5 and 2 looks right, and one each photographed but not
+    asked, too little of it in sight (above); 18 of 23 and 23 of 29. The fix that
+    followed makes them go otherwise from those looks on.
+  - Then, with that fix, three in a row, each back at the takeoff point, with no margin
+    broken (`20261213-232223`, `-233419`, `-234453`):
+    - 3, 3 and 5 looks, all 11 answered building, and all on buildings; one said with
+      low confidence was not taken;
+    - replayed decision by decision, every one as flown. In `-232223` the high ring had
+      no station to fly to, and no bare crown lay on a building at any decision. In
+      `-233419` high ring station 1 was skipped: its spot lay in the margin of the
+      prior's trees. In `-234453`, at one decision, 29 cells of the back neighbour's
+      wall were a bare crown; the drone backed out of that margin and went on, nothing
+      skipped;
+    - 21 of 25, 20 of 27 and 15 of 23 reported sections right; in `-234453` the front
+      gap's gutter was photographed from the side and 0.75 m of its end, with leaves,
+      was missed.
 - New tests:
   - `test_prior.py`: the owner's wall, with the model's word, is the prior's building
     where it lies as a whole, and so is a piece of it too small to hold the evidence.
@@ -237,6 +266,11 @@ picture, what the question then needs.
   - `sim/test_evaluate.py`: each look scored against the scene.
   - `sim/test_engine_check.py`: the look cases, and a building said with low confidence
     not taken.
+  - After review: the answer holds only for the cells the photo shows; no photo when
+    the photo as planned would show too little; branches measured over two pieces of
+    the wall after the look take them out of it and make them asked again; the truth,
+    and the evaluator, call a tree by a wall, or what stands over the roof, not a
+    building's; `classify.in_photo`.
 
 ## Lesson
 
@@ -245,7 +279,9 @@ model can supply the one piece of evidence missing, while a geometric test that 
 exists still makes the call. Choose what to show it from the geometry: only what that
 test would accept with the evidence. Show it from the robot's own camera, with the
 thing outlined. Record and score every answer against the truth, so that its error is
-measured, not assumed.
+measured, not assumed. Keep an answer for exactly what was shown: the cells in the
+picture, in sight, at the heights photographed. What is measured there later is a new
+question.
 
 A fix that removes a blocker must be shown where the blocker would have acted. Flights
 in which the old code would also have passed show that the fix does no harm, not that it

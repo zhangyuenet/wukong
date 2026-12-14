@@ -63,8 +63,8 @@ What works in simulation today:
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
 on both long sides, the steep roof sloping towards them, woods behind, a pavilion in the
-back yard. Its latest three flights all went through, with 15 to 21 right of 20 to 28
-reported sections (the best 21 of 28, with 7 problems), each back at the takeoff point.
+back yard. Its latest three flights all went through, with 15 to 21 right of 23 to 27
+reported sections (the best 21 of 25, with 8 problems), each back at the takeoff point.
 Two earlier flights held at the back of the house, where a neighbour's wall was taken
 for a bare crown; now the drone photographs such a spot and asks the model what it is
 (below). Finding the house from the
@@ -88,15 +88,15 @@ is still hard:
   of the wing it runs under. Now such a station moves up to 2 m along the edge, and a
   gutter that runs on under a higher roof's edge is photographed 0.7 m past that roof's
   eave line; in three flights in a row it was photographed from above and judged in need
-  of cleaning, with nothing of it missed. Of the latest three flights, one left 0.55 m of
-  its end, with leaves, out of the photo.
+  of cleaning, with nothing of it missed. Of the latest three flights, one photographed
+  it from the side and missed 0.75 m of its end, with leaves.
 - **A canopy by the takeoff point.** The canopy over the front door, 2.7 m up and
   under the house's gable end, was in no survey scan, and its gutter, with leaves in
   it, was never inspected. Now what the down camera saw of it, looking round from above
   the takeoff point right after takeoff, is measured too, and the way to its photo is
   found higher up round a tall tree; in the latest three flights it was photographed and
-  judged in need of cleaning, though once its last metre, leaves included, and once its
-  last half metre were not in the photo.
+  judged in need of cleaning, though twice its last 0.7 m to 1.3 m, leaves included,
+  was not in the photo.
 - **Held in a margin.** Once, at the back of the house, the 4.5 m margin of what was
   taken for a bare crown, a neighbour's roof edge seen from the side, closed every way on
   and home. The drone held for a minute, then landed where it was: on the house's roof.
@@ -114,9 +114,9 @@ is still hard:
   points the gimbal camera at such pieces, outlines them on the photo and asks the model
   what they are. Where the model says a building and a piece lies on the prior's
   building as a whole, it keeps a building's 2 m; a tree the model got wrong would still
-  have to lie on that building. In the nine flights flown with it, it looked 31 times,
-  two to six times a flight, at the neighbours' walls, eaves and shed and at its own
-  roof's edge, and every answer was right. Replayed with the looks, 6 of the 8 flights
+  have to lie on that building. In the 17 flights flown with it, the model was asked 61
+  times, one to six times a flight, about the neighbours' walls, eaves and shed and the
+  house's own roof edge, and every answer was right. Replayed with the looks, 6 of the 8 flights
   that had lost a survey station to such a piece, and replay as flown, keep it, the held
   one among them; what only the frames on the way see, and a small piece standing alone,
   are not shown to the model yet. Away from the prior's buildings, a gable seen
@@ -239,8 +239,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院
-还有一个凉亭。最近三次飞行都飞完了全程，报告的 20 到 28 段中有 15 到 21 段正确
-（最好的一次 28 段中 21 段正确，7 个问题），每次都回到起飞点。更早有两次飞行，
+还有一个凉亭。最近三次飞行都飞完了全程，报告的 23 到 27 段中有 15 到 21 段正确
+（最好的一次 25 段中 21 段正确，8 个问题），每次都回到起飞点。更早有两次飞行，
 邻居的墙被当成了光枝树冠，无人机在房子后面悬停；现在遇到这样的地方，无人机会拍下来问
 模型那是什么（见下）。
 从车道起飞时一开始只看得到房子的一个角，概览照片现在不会再背对房子。
@@ -256,12 +256,12 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   落叶还拍不到，另有两个原因：一棵云杉的安全范围挡住了朝屋脊方向的空间，缝上方的测绘站
   就被放弃；量出的屋檐在伸到翼屋檐下面之前就断了。现在这样的测绘站会沿屋檐挪动最多 2 米；
   水槽伸到更高屋面边缘下面时，照片会拍过那条更高屋檐线 0.7 米。连续三次飞行中这条水槽都
-  从上方拍到了，判断需要清理，没有漏拍；最近三次飞行中有一次，它末端 0.55 米（有落叶）
-  不在照片里。
+  从上方拍到了，判断需要清理，没有漏拍；最近三次飞行中有一次是从侧面拍的，末端 0.75 米
+  （有落叶）漏拍了。
 - **起飞点旁的雨篷。** 前门上方的雨篷高 2.7 米，在房子山墙端的下方，任何一次测绘扫描都
   没看到它，里面有落叶的水槽从来没被检查过。现在起飞后在起飞点上方环视时下视相机看到的
   部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近三次飞行中它都拍到了，判断
-  需要清理，但有一次最后一米（有落叶）、另一次最后半米不在照片里。
+  需要清理，但有两次最后 0.7 到 1.3 米（有落叶）不在照片里。
 - **困在余量里。** 有一次在房子后部，一段从侧面看到的邻居屋檐被当成了光枝树冠，它的
   4.5 米余量封住了所有去路和回家的路。无人机悬停一分钟后原地降落，落在了房子的屋顶上。
   现在悬停无人接管时，无人机沿飞来的原路（都是已经飞过的航段）飞回，在起飞点降落。在业主
@@ -274,8 +274,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   先验没有可以比对的东西，仍被当成光枝树冠：它在很多次飞行中让无人机少了一个测绘站点，
   还有两次因此悬停。现在无人机把云台相机对准这样的几块，在照片上圈出来，问模型那是
   什么。模型说是建筑、而且一块整体落在先验的那栋建筑上时，它按建筑保持 2 米；模型若把
-  树说成建筑，这棵树也还得整体落在那栋建筑上才算数。用上它的九次飞行共看了 31 处，每次
-  两到六处（邻居的墙、屋檐和棚屋，以及自家屋顶的边缘），模型每次都答对。按回放，曾因
+  树说成建筑，这棵树也还得整体落在那栋建筑上才算数。用上它的 17 次飞行共问了模型 61 次，
+  每次飞行一到六次（邻居的墙、屋檐和棚屋，以及自家屋顶的边缘），模型每次都答对。按回放，曾因
   这样的一块少了测绘站点、又能按原样回放的 8 次飞行中，有 6 次能保住站点，悬停的那次也在其中；只在
   途中深度帧里看到的部分、单独的一小块，还不会拿去问模型。离开先验的建筑，
   零碎看到的山墙仍会被当成光枝树冠，山墙端会被当成屋檐，代价是少一个测绘站点或错一段；
