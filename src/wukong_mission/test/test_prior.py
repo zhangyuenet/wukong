@@ -498,6 +498,25 @@ def test_survey_plans_keep_clear_of_what_the_prior_shows_once_it_is_placed():
     assert check_plan(leg, t.world.limits, initial=(0.0, 0.0, 6.0)).ok
 
 
+def test_the_prior_gives_its_house_and_the_rest_where_it_lies_on_a_measured_grid():
+    """Where an eave's roof was not seen, its gutter may go on along these (runs_on)."""
+    t = _task(_prior())
+    hm = HeightMap((-5.0, -20.0), 0.2, np.full((175, 200), np.nan), ground_level=0.5)
+    assert t._prior_on(hm) == (None, None, 0.0)                       # not placed yet
+    t.placement = Placement((0.0, -3.0), 0.5, support=100.0)
+    house, rest, error = t._prior_on(hm)
+    assert house.shape == rest.shape == hm.top.shape and error == 0.5
+
+    def at(grid, n, e):
+        return grid[hm.cell(n, e)]
+    ridge = 5.0 + 4.5 * math.tan(math.radians(40))
+    assert at(house, 15.0, -3.0) == pytest.approx(ridge - 0.5, abs=0.3)  # above hm's ground
+    assert np.isnan(at(house, 15.0, 3.0))                             # where it no longer lies
+    assert np.isnan(at(house, 14.0, 8.5))                             # the neighbour's
+    assert at(rest, 28.0, 3.0) == pytest.approx(15.0 - 0.5)            # the tree behind
+    assert np.isnan(at(rest, 15.0, -3.0))
+
+
 class _Scans:
     def __init__(self, *clouds):
         self.clouds = list(clouds)

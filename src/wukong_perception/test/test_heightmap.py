@@ -681,15 +681,17 @@ def test_an_eave_whose_edge_is_seen_past_its_end_but_not_the_roof_behind_runs_on
     assert runs_on(hm, e, at_end=True) < 0.5
 
 
-def _wing_by_a_spruce(end=17.5, ground=None, top=12.0):
+def _wing_by_a_spruce(end=17.5, ground=None, top=12.0, seen_to=14.0, filled=False):
     """
     Return a wing's roof as seen with a spruce at its front corner, and the crown's heights.
 
     The wing (north 0..`end`, east 0..5), its west eave 6 m high at east 0; a
     spruce 0.9 m west of that eave at north 17.5, its crown 2.5 m round and
     `top` high, seen from above over everything it covers. The roof is seen up
-    to north 14; past that, under no crown, nothing is (ground: (north, north)
-    where the ground past the wing's end was seen instead).
+    to north `seen_to`; past that, under no crown, nothing is (ground: (north,
+    north) where the ground past the wing's end was seen instead). The crown's
+    heights fall to 4 m at its edge, or, filled, are its top's to its outline, as
+    HouseTask._over gives them.
     """
     res = 0.2
     north, east = np.arange(-2.0, 24.0, res) + res / 2, np.arange(-6.0, 8.0, res) + res / 2
@@ -697,12 +699,14 @@ def _wing_by_a_spruce(end=17.5, ground=None, top=12.0):
     hm_top = np.zeros_like(nn)
     wing = (nn > 0.0) & (nn < end) & (ee > 0.0) & (ee < 5.0)
     hm_top[wing] = (6.0 + 0.5 * ee)[wing]
-    hm_top[(nn > 14.0) & (ee > -3.0) & (ee < 5.0)] = np.nan
+    hm_top[(nn > seen_to) & (ee > -3.0) & (ee < 5.0)] = np.nan
     if ground is not None:
         hm_top[(nn > ground[0]) & (nn < ground[1]) & (ee > -3.0) & (ee < 5.0)] = 0.0
     d = np.hypot(nn - 17.5, ee + 0.9)
     over = np.where(d < 2.5, top - (top - 4.0) * d / 2.5, np.nan)
     hm_top = np.where(np.isfinite(over), over, hm_top)
+    if filled:
+        over = np.where(d < 2.5, top, np.nan)
     return HeightMap((-2.0, -6.0), res, hm_top, ground_level=0.0), over
 
 
@@ -734,6 +738,91 @@ def test_an_eave_that_runs_under_a_crown_may_run_on_to_the_end_of_the_house():
     assert runs_on(hm, e, at_end=True, over=over, within=house) < 0.5
     # The other end, past which the ground is seen: as before.
     assert runs_on(hm, e, at_end=False, over=over, within=house) < 0.5
+
+
+def _wing_as_the_prior_has_it(hm, inward=0.0, past=None, end=17.5):
+    """
+    Return the wing's roof heights as a site prior has them, on hm's grid.
+
+    Lying `inward` metres east of where it is; past: (north, height) from where the
+    prior has another roof there instead (a porch, a taller block).
+    """
+    n = hm.origin[0] + (np.arange(hm.top.shape[0]) + 0.5) * hm.res
+    e = hm.origin[1] + (np.arange(hm.top.shape[1]) + 0.5) * hm.res
+    nn, ee = np.meshgrid(n, e, indexing='ij')
+    ee = ee - inward
+    h = np.where((nn > 0.0) & (nn < end) & (ee > 0.0) & (ee < 5.0), 6.0 + 0.5 * ee, np.nan)
+    if past is not None:
+        h[np.isfinite(h) & (nn > past[0])] = past[1]
+    return h
+
+
+def test_an_eave_whose_roof_was_not_seen_runs_on_where_the_prior_has_the_house():
+    # Gazebo, the owner's scene (2026-12-13): the north-west wing's side was seen from
+    # above in some flights only; its eave was measured 5 m to 14 m long, and past it the
+    # roof was not seen for more than 2 m: the rest of the gutter was in no report.
+    hm, over = _wing_by_a_spruce(seen_to=9.0, filled=True)
+    e = Eave('upper west gutter', (0.0, 0.0), (9.0, 0.0), 6.0, 270.0)
+
+    def house(p):
+        return 0.0 <= p[0] <= 17.5 and 0.0 <= p[1] <= 5.0
+
+    kw = {'over': over, 'within': house}
+    # 6 m not seen before the crown: it stops.
+    assert runs_on(hm, e, at_end=True, **kw) < 0.5
+    # Where the prior has the wing, at the eave's height, the roof goes on: then under
+    # the crown, to the house's end as measured.
+    prior = _wing_as_the_prior_has_it(hm)
+    assert runs_on(hm, e, at_end=True, house=prior, **kw) == pytest.approx(8.5, abs=0.3)
+    # The prior lying 1 m in: its edge within its error of the line, or not.
+    prior = _wing_as_the_prior_has_it(hm, inward=1.0)
+    assert runs_on(hm, e, at_end=True, house=prior, house_in=0.5, **kw) < 0.5
+    assert runs_on(hm, e, at_end=True, house=prior, house_in=1.2,
+                   **kw) == pytest.approx(8.5, abs=0.3)
+    # Where the prior has a lower roof there, or a taller block, it is not this eave's.
+    for past in ((10.0, 3.0), (10.0, 9.0)):
+        prior = _wing_as_the_prior_has_it(hm, past=past)
+        assert runs_on(hm, e, at_end=True, house=prior, **kw) < 0.5 + 10.0 - 9.0
+    # As far as the prior has the house: with no crown, the wing ending at north 12.
+    prior = _wing_as_the_prior_has_it(hm, end=12.0)
+    assert runs_on(hm, e, at_end=True, house=prior) == pytest.approx(3.0, abs=0.3)
+    # Measured to 5 m, the rest more than 10 m on: as far as it is asked to look.
+    short = Eave(e.name, (0.0, 0.0), (5.0, 0.0), 6.0, 270.0)
+    hm, over = _wing_by_a_spruce(seen_to=5.0, filled=True)
+    prior = _wing_as_the_prior_has_it(hm)
+    assert runs_on(hm, short, at_end=True, house=prior, over=over,
+                   within=house) == pytest.approx(10.0, abs=0.3)
+    assert runs_on(hm, short, at_end=True, house=prior, over=over, within=house,
+                   reach=25.0) == pytest.approx(12.5, abs=0.3)
+
+
+def test_an_eave_measured_askew_runs_on_over_the_steep_roof_it_drifts_onto():
+    # Gazebo, the owner's scene (2026-12-14): the north-west wing's eave, measured to
+    # 5.6 m and 1.3 deg askew, was carried on where the prior has the house. 7.6 m on,
+    # its line 0.24 m inside the edge, it met the roof seen there, 0.6 to 0.7 m above
+    # the eave on the steep roof, took it for a higher roof ahead and stopped.
+    res = 0.2
+    north, east = np.arange(-2.0, 24.0, res) + res / 2, np.arange(-6.0, 8.0, res) + res / 2
+    nn, ee = np.meshgrid(north, east, indexing='ij')
+    wing = (nn > 0.0) & (nn < 17.5) & (ee > 0.0) & (ee < 5.0)
+    hm_top = np.where(wing, 6.0 + 1.5 * ee, 0.0)
+    # Seen to north 5.6, and again from 13.4 to 14.4; between them and past, not.
+    hm_top[(((nn > 5.6) & (nn < 13.4)) | (nn > 14.4)) & (ee > -3.0) & (ee < 5.0)] = np.nan
+    hm = HeightMap((-2.0, -6.0), res, hm_top, ground_level=0.0)
+    e = Eave('upper west gutter', (0.0, 0.0), (5.6, 0.17), 6.0, 270.0)
+
+    def house(p):
+        return 0.0 <= p[0] <= 17.5 and 0.0 <= p[1] <= 5.0
+
+    kw = {'within': house, 'reach': 25.0, 'house_in': 0.6}
+    # Without the prior: not seen for more than 2 m, it stops.
+    assert runs_on(hm, e, at_end=True, within=house, reach=25.0) < 0.5
+    # With it: over the roof seen higher than the eave, on to the house's end.
+    prior = _wing_as_the_prior_has_it(hm)
+    assert runs_on(hm, e, at_end=True, house=prior, **kw) == pytest.approx(11.9, abs=0.3)
+    # Where the prior has a taller block there instead, it stops at the block.
+    prior = _wing_as_the_prior_has_it(hm, past=(13.0, 9.0))
+    assert runs_on(hm, e, at_end=True, house=prior, **kw) < 13.4 - 5.6 + 0.3
 
 
 def test_the_outline_past_which_nothing_was_seen_is_found_and_cut_into_stretches():
