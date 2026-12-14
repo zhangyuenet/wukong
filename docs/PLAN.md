@@ -434,7 +434,7 @@ reason.
 - Evaluate moving some of the models onboard
 - Explore a second scenario beyond houses, to verify that the platform is general
 
-## 8. Where it stands (2026-12-13)
+## 8. Where it stands (2026-12-14)
 
 Wukong runs in simulation only. What works there:
 
@@ -465,18 +465,23 @@ Wukong runs in simulation only. What works there:
   In Gazebo 13 have passed, some not every time. The knowledge base holds 65 episodes
   and 2 skills.
 - **The owner's house** (a private scene): its latest three flights all went through,
-  with 15 to 21 right of 23 to 27 reported sections (the best 21 of 25, with 8
-  problems), each back at the takeoff point. In two of them the cross gable's gutter in
-  the front gap was photographed from above, its leaves found and nothing of it missed;
-  in the third it was photographed from the side, and 0.75 m of its end, with leaves,
-  was missed. In each the drone photographed what the frozen rules took for a crown
-  three to five times, a neighbour's walls, eaves and shed and its own roof's edge, and
-  the model called every one a building, rightly; none cost a survey station or held
-  the flight. Before, a neighbour's wall seen from the side cost a survey station in
-  many flights and held two; replayed with the looks, 6 of the 8 such flights that
-  replay as flown keep the station, the held one among them. Twice, the latest during
-  these flights, the house was inspected as a townhouse unit, the model having judged it
-  so from the overview photos. A hold no longer ends on the roof: held on purpose at
+  with 21 or 22 right of 26 or 27 reported sections (5 to 9 problems), each back at the
+  takeoff point. In each, the north-west wing's long gutter, 2.3 m from a neighbour, is
+  in the report from end to end: four segments photographed and judged right, the three
+  no viewpoint can see reported as not inspected. Its eave was measured 10 m to 14.6 m
+  long; where the survey saw no more of that roof, it is carried on as the site prior
+  has the house. Before, in 12 of 24 flights, up to 12 m of that gutter was in no
+  report. In each, too, the cross gable's gutters in the front gap were judged right
+  with nothing of them missed, and the porch canopy's gutter was photographed and
+  judged in need of cleaning, though twice its last metre, with leaves, was not in the
+  photo. Still missed: the pavilion's south-east gutter, for which no viewpoint is
+  found, and a 2 m gutter of the south-east wing in two of the three. The drone
+  photographed what the frozen rules took for a crown two to four times a flight, and
+  the model called each a building, rightly. Before, a neighbour's wall seen from the
+  side cost a survey station in many flights and held two; replayed with the looks, 6
+  of the 8 such flights that replay as flown keep the station, the held one among
+  them. Twice in earlier flights the house was inspected as a townhouse unit, the model
+  having judged it so from the overview photos. A hold no longer ends on the roof: held on purpose at
   three points, and held once by that wall, it came back the way it came and landed at
   the takeoff point. A stall of the virtual machine still lands it where it is (section
   10): once in the seventeen flights with the looks.
@@ -488,8 +493,6 @@ commands to see it.
 
 In the order the owner chooses:
 
-- the north-west wing's long gutter on the owner's house, left out of the report whole
-  in some flights, though not in the latest three;
 - the landings in place that remain (section 10);
 - `tree_corner` and `two_storey_below_lip`, the two public scenes that do not pass;
 - the rest of M4, by 2027-03-31, in the order of section 13.
@@ -516,7 +519,9 @@ In the order the owner chooses:
   owner's detached house taken once for a townhouse's middle unit, in 38 flights); in shade, the lip's shadow on a clean gutter's bottom judged as
   silt (3 of 7 flights of one house); eaves measured short (`two_storey_below_lip`'s
   porch); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap, its
-  south end within the spruce's margin.
+  south end within the spruce's margin; on the owner's house, once in six flights
+  (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
+  the margins of the crowns beside the driveway.
 - **Landings in place that remain.** When PX4 loses the position (in Gazebo, when the
   virtual machine stalls), when its estimate resets, and when a leg times out, the drone
   still comes down where it is. No nearer safe spot exists yet for a battery that cannot

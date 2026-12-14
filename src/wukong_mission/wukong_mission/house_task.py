@@ -55,8 +55,9 @@ from .inspection import (EAVE_PIECES, InspectionConfig, lengthened, plan_inspect
                          surfaces_from_heightmap)
 from .judge import Judge
 from .pathplan import CAMERA_ABOVE_BODY, Planner, PointSight, route_home
-from .prior import (agreed_pieces, building_labels, measured_as_given, over_column, place,
-                    place_each, PLAIN_SIGHT, target_mask, unplaced, zones as prior_zones)
+from .prior import (agreed_pieces, building_labels, heights_at, measured_as_given,
+                    over_column, place, place_each, PLAIN_SIGHT, target_mask, unplaced,
+                    zones as prior_zones)
 from .world import RoughHouse, WorldMap
 
 DISCOVERY = 'discovery'
@@ -2236,6 +2237,28 @@ class HouseTask(GutterTask):
         return target_mask(self.prior, self.world.limits.lot, near, self.placement.shift,
                            around=self.full_rect)
 
+    def _prior_on(self, hm: HeightMap
+                  ) -> Tuple[Optional[np.ndarray], Optional[np.ndarray], float]:
+        """
+        Return, on hm's grid, the placed site prior's house and the rest, and its error.
+
+        How high the prior has the house, and what is not a building, above hm's ground
+        (nan where it has none); (None, None, 0) with no prior placed. Where an eave's
+        roof was not seen, its gutter may go on along the prior's house at its height,
+        and under what of the rest stands over it (heightmap.runs_on).
+        """
+        p = self.prior
+        if p is None or not p.has_heights or not self.placement.support:
+            return None, None, 0.0
+        rows, cols = hm.top.shape
+        n = hm.origin[0] + (np.arange(rows) + 0.5) * hm.res
+        e = hm.origin[1] + (np.arange(cols) + 0.5) * hm.res
+        nn, ee = np.meshgrid(n, e, indexing='ij')
+        house = np.where(self._prior_target(), np.asarray(p.buildings, dtype=float), np.nan)
+        return (heights_at(p, self.placement, house, nn, ee) - hm.ground_level,
+                heights_at(p, self.placement, np.asarray(p.other, dtype=float), nn, ee)
+                - hm.ground_level, self.placement.error)
+
     def _agreed_buildings(self, hm: HeightMap, candidate: np.ndarray) -> np.ndarray:
         """
         Return the cells of candidate the placed site prior and the scans agree are buildings.
@@ -3446,11 +3469,20 @@ class HouseTask(GutterTask):
             # So it may where a crown stands over its line, hiding it, within the
             # house's outline as measured (heightmap.runs_on).
             # In a row the eaves end at the party walls on purpose.
+            # And where the placed site prior has the house, the roof not seen there
+            # goes on as it has it, and under the prior's crowns as under those seen
+            # (_prior_on).
             apart = np.any(others, axis=0) if others else None
             seen_on = {e.name: e for e in lengthened(hm, eaves, apart)}
+            prior_house, prior_rest, house_in = self._prior_on(hm)
+            over = self._over(hm, seen)
+            if prior_rest is not None:
+                over = np.fmax(over, prior_rest)
             longer = seen_on if self.full_rect is None else {e.name: e for e in lengthened(
-                hm, eaves, apart, over=self._over(hm, seen),
-                within=lambda p: self._outside(self.full_rect, p) <= 0.0)}
+                hm, eaves, apart, over=over,
+                within=lambda p: self._outside(self.full_rect, p) <= 0.0,
+                house=prior_house, house_in=house_in,
+                farthest=10.0 if prior_house is None else max(10.0, self.full_rect.length))}
             for e in chosen:
                 f, g = longer[e.name], seen_on[e.name]
                 ends = []
@@ -3459,9 +3491,11 @@ class HouseTask(GutterTask):
                         continue
                     side = compass(math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])))
                     hid = math.dist(p, q) - math.dist(p, r)
+                    why = ('hidden under what stands over it' if prior_house is None else
+                           'hidden under what stands over it, or not seen where the site '
+                           'prior has the house')
                     ends.append(f'{math.dist(p, q):.1f} m past its {side} end'
-                                + (f' ({hid:.1f} m of it hidden under what stands over it)'
-                                   if hid > 0.05 else ''))
+                                + (f' ({hid:.1f} m of it {why})' if hid > 0.05 else ''))
                 if ends:
                     self.log(f'[house] {e.name}: the roof runs on ' + ' and '.join(ends)
                              + ', beyond where the eave was measured; photographed as far')

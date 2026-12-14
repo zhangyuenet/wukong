@@ -415,6 +415,25 @@ def as_built(prior: SitePrior, placement: Placement, n: np.ndarray, e: np.ndarra
     return _as_built_at(prior, placement.shift, _near_grids(prior, placement), n, e, h, above)
 
 
+def heights_at(prior: SitePrior, placement: Placement, grid: np.ndarray, n: np.ndarray,
+               e: np.ndarray) -> np.ndarray:
+    """
+    Return the heights of grid, on the prior's grid, at points (n, e), where the prior lies.
+
+    nan where grid has none, or the point is off it.
+    """
+    n, e = np.asarray(n, float), np.asarray(e, float)
+    rows, cols = grid.shape
+    out = np.full(n.shape, np.nan)
+    if not n.size:
+        return out
+    a = np.floor((n - prior.origin[0] - placement.shift[0]) / prior.res).astype(int)
+    b = np.floor((e - prior.origin[1] - placement.shift[1]) / prior.res).astype(int)
+    ok = (a >= 0) & (a < rows) & (b >= 0) & (b < cols)
+    out[ok] = grid[a[ok], b[ok]]
+    return out
+
+
 def _near_grids(prior: SitePrior, placement: Placement) -> Tuple[np.ndarray, np.ndarray]:
     """
     Return, for as_built, the highest building near each prior cell and whether the rest is near.

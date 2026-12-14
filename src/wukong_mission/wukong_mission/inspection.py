@@ -210,7 +210,9 @@ RUN_ON_MIN = 1.0
 def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarray'] = None,
                min_length: float = RUN_ON_MIN, height_tol: float = 0.4, reach: float = 1.5,
                offset: float = 0.7, over: Optional['np.ndarray'] = None,
-               within: Optional[Callable[['np.ndarray'], bool]] = None) -> List[Eave]:
+               within: Optional[Callable[['np.ndarray'], bool]] = None,
+               house: Optional['np.ndarray'] = None, house_in: float = 0.0,
+               farthest: float = 10.0) -> List[Eave]:
     """
     Return the eaves carried on past their measured ends as far as the roof runs on.
 
@@ -227,7 +229,9 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
     further: offline, tree_corner's west eave, measured to its corner, ran on
     2.4 m past it under the spruce. apart: cells of other buildings; over: the
     heights of what is not of the building, under which the gutter may run on
-    hidden, within `within` (runs_on).
+    hidden, within `within`; house: how high the site prior has the house, along
+    which the roof not seen may go on, the prior within house_in of where it lies
+    (runs_on). It looks up to farthest past each end.
     """
     from wukong_perception.heightmap import runs_on
     out = []
@@ -237,7 +241,8 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
             continue
         runs = []
         for at_end in (False, True):
-            run = runs_on(hm, e, at_end, apart=apart, over=over, within=within)
+            run = runs_on(hm, e, at_end, reach=farthest, apart=apart, over=over,
+                          within=within, house=house, house_in=house_in)
             if run < min_length:
                 runs.append(0.0)
                 continue

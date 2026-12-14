@@ -1510,7 +1510,9 @@ def _extend(hm: HeightMap, e: Eave, max_extend: float = 3.0) -> Eave:
 def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float = 10.0,
             apart: Optional[np.ndarray] = None, under: float = 0.6,
             over: Optional[np.ndarray] = None,
-            within: Optional[Callable[[np.ndarray], bool]] = None) -> float:
+            within: Optional[Callable[[np.ndarray], bool]] = None,
+            house: Optional[np.ndarray] = None, house_in: float = 0.0,
+            house_tol: float = 0.75) -> float:
     """
     How far past one end the roof runs on at the eave's height, where its edge was not measured.
 
@@ -1552,6 +1554,22 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
     of a wing, 0.9 m off its side: the side's eave was measured to 3.5 m short of
     the corner, 1.8 m not seen past it, then the crown over the line to past the
     corner, and the report said nothing of the rest of that gutter.
+
+    house, on hm's grid: how high the site prior, as it lies, has the house (nan
+    where it has none). Where nothing is seen on the line or just inside it, and the
+    prior's edge there, the first of its house's cells inward within house_in (its
+    error: wherever it really lies, its edge is that near the line), stands at the
+    eave's height (within house_tol: the prior's edge is the gutter's, not the ridge's
+    or a lower roof's), the roof goes on as the prior has it: the walk goes on, however
+    far, and the run reaches as far as that. There, too, what is seen higher than the
+    eave is the roof rising inward of a line measured a little askew, not a higher
+    roof ahead. On the owner's scene in Gazebo (2026-12-13) the north-west wing's long
+    side, between a neighbour 2.3 m off and a spruce at its front corner, was seen
+    from above in some flights only: its eave was measured 5 m to 14 m long, and
+    where the roof past it was not seen for more than `gap`, the rest of the gutter
+    was in no report. Carried on so (2026-12-14), an eave measured to 5.6 m and
+    1.3 deg askew met the roof seen 7.6 m on, its line 0.24 m inside the edge there,
+    0.6 to 0.7 m above the eave on the steep roof, and had stopped.
     """
     o = np.array(e.outward)
     h = e.height - hm.ground_level
@@ -1568,6 +1586,14 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
 
     def hides(c: Optional[Cell]) -> bool:
         return over is not None and c is not None and bool(over[c] > h)
+
+    def prior_edge(q) -> float:
+        # The prior's house height at its first cell inward of q, within house_in.
+        for k in range(int(round(house_in / hm.res)) + 1):
+            i, j = hm.cell(*(q - o * k * hm.res))
+            if 0 <= i < rows and 0 <= j < cols and math.isfinite(house[i, j]):
+                return float(house[i, j])
+        return math.nan
 
     last = unseen = lower = s = 0.0
     while s < reach:
@@ -1587,11 +1613,22 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
             unseen, lower, last = 0.0, 0.0, s
             continue
         if not seen:
+            if house is not None and abs(prior_edge(p) - h) <= house_tol:
+                # Not seen where the prior has the house's edge at the eave's height:
+                # the roof may go on.
+                unseen, lower, last = 0.0, 0.0, s
+                continue
             unseen += hm.res
             if unseen > gap:
                 break
             continue
         roof = [c for t, c in seen if abs(t - h) < 0.5]
+        if (not roof and house is not None and all(t > h for t, _ in seen)
+                and abs(prior_edge(p) - h) <= house_tol):
+            # Higher, where the prior has the house's edge at the eave's height: the
+            # roof rising inward of a line measured a little askew, not a higher roof.
+            unseen, lower, last = 0.0, 0.0, s
+            continue
         if not roof:
             # Lower, for a short way: what is under the overhang. 较低且不长：屋檐下面的东西。
             lower += hm.res
