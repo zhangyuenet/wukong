@@ -441,9 +441,11 @@ tree crown or under a porch roof are not.
       the photo, and the model is asked what the outline holds (`classify.WhatIsIt`).
       Pieces within 2 m of each other are one look, if they hold half a square metre
       together: seen along it, the wall came in pieces of 0.2 to 0.8 m², 1.4 to 1.6 m
-      apart. Where the model says a building, with medium or high confidence, the cells
-      count as that support at any height, and a piece most of whose cells it called a
-      building holds support whatever its size. The agreement above decides as before:
+      apart. The model is shown, and answers for, only the cells in the picture and in
+      sight from where it was taken, if they hold half a square metre; the rest is
+      looked at, not confirmed. Where the model says a building, with medium or high
+      confidence, the cells shown count as that support at any height, and a piece most
+      of whose cells it called a building holds support whatever its size. The agreement above decides as before:
       the answer narrows nothing by itself, and a tree by a wall, or one the model takes
       for a building, must still lie on the prior's building as a whole. Six looks at
       most a flight, each 10 to 18 s of hovering; each answer is recorded, replayed, and

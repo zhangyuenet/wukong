@@ -522,6 +522,11 @@ class _Says:
         return WhatIsIt(kind=self.kind, confidence=self.confidence, notes='test')
 
 
+def _facing(turn, eye):
+    """Return the heading of a turn towards its look_at, from eye (north, east, ...)."""
+    return math.atan2(turn.look_at[1] - eye[1], turn.look_at[0] - eye[0])
+
+
 def _surveying(said, between=False, wall=None):
     """
     Set up the owner's case in flight: the house's roof and, across the gap, the wall alone.
@@ -564,7 +569,8 @@ def test_what_the_prior_would_take_for_a_building_is_photographed_and_the_model_
     assert -60.0 < photo.gimbal_pitch < -45.0                  # 6 m down, 4.7 m across
     assert isinstance(decide, Decide) and decide.label == WHAT_IT_IS
     assert limits is None                       # the plan's rest is kept meanwhile
-    t.on_photo(photo.label, 'look.jpg', (*eye, 0.0, 0.0, math.radians(photo.gimbal_pitch), 0.0))
+    t.on_photo(photo.label, 'look.jpg', (*eye[:3], _facing(turn, eye), 0.0, 0.0,
+                                         math.radians(photo.gimbal_pitch), 0.0))
     t._what_it_is()
     assert len(said.shown) == 1 and t.looks[0]['building']
     seen, built, _ = t._roofs_seen(hm)
@@ -588,7 +594,8 @@ def test_a_wall_seen_in_pieces_is_one_look():
     assert len(found) == 1 and len(found[0]) * 0.04 >= t.survey.look_area
     assert found[0][:, 0].min() < 10.6 and found[0][:, 0].max() > 16.0
     skills, _, _ = t._look(SURVEY_STEP, eye)
-    t.on_photo(skills[1].label, 'look.jpg', (*eye, 0.0, 0.0, -0.9, 0.0))
+    t.on_photo(skills[1].label, 'look.jpg', (*eye[:3], _facing(skills[0], eye), 0.0, 0.0,
+                                             -0.9, 0.0))
     t._what_it_is()
     assert len(said.shown) == 1 and len(said.shown[0]) == len(found[0])
     seen, built, _ = t._roofs_seen(hm)
@@ -600,12 +607,49 @@ def test_a_wall_seen_in_pieces_is_one_look():
     assert t._look_candidates(t._heightmap()) == []           # apart: each too small
 
 
+def test_the_answer_holds_only_for_what_the_photo_shows():
+    """
+    Pieces joined into one look but outside the picture are not confirmed by the answer.
+
+    The photo turned away from the two southern pieces of the wall: the model is shown,
+    and answers for, the two northern ones; the others are looked at, not confirmed,
+    and need support of their own (here, a wall's, they have none).
+    """
+    said = _Says()
+    t = _surveying(said, wall=np.vstack([_wall(n, n + 0.6, 7.5, 7.9, 4.0)
+                                         for n in (10.0, 12.0, 14.0, 16.0)]))
+    eye = (14.0, 3.0, 10.0, 0.0)
+    hm = t._heightmap()
+    skills, _, _ = t._look(SURVEY_STEP, eye)
+    t.on_photo(skills[1].label, 'look.jpg', (*eye[:3], math.radians(40.0), 0.0, 0.0,
+                                             -0.9, 0.0))
+    t._what_it_is()
+    assert len(said.shown) == 1 and said.shown[0][:, 0].min() > 13.9
+    assert t.looks[0]['building'] and t.looks[0]['shown'] == pytest.approx(0.5, abs=0.05)
+    seen, built, _ = t._roofs_seen(hm)
+    agreed = t._agreed_buildings(hm, seen & ~built)
+    assert agreed[hm.cell(14.3, 7.7)] and agreed[hm.cell(16.3, 7.7)]
+    assert not agreed[hm.cell(10.3, 7.7)] and not agreed[hm.cell(12.3, 7.7)]
+    assert t._look_candidates(hm) == []                       # not looked at again
+    # Turned further, less than a look's area is in the picture: nothing asked or confirmed.
+    said = _Says()
+    t = _surveying(said, wall=np.vstack([_wall(n, n + 0.6, 7.5, 7.9, 4.0)
+                                         for n in (10.0, 12.0, 14.0, 16.0)]))
+    skills, _, _ = t._look(SURVEY_STEP, eye)
+    t.on_photo(skills[1].label, 'look.jpg', (*eye[:3], math.radians(15.0), 0.0, 0.0,
+                                             -0.9, 0.0))
+    t._what_it_is()
+    assert said.shown == [] and t.looks[0]['kind'] == 'not asked'
+    assert not t._agreed_buildings(hm, seen & ~built)[hm.cell(16.3, 7.7)]
+
+
 @pytest.mark.parametrize('kind, confidence', [('tree', 'high'), ('building', 'low')])
 def test_what_the_model_does_not_call_a_building_stays_as_it_was(kind, confidence):
     t = _surveying(_Says(kind, confidence))
     eye = (14.0, 3.0, 10.0, 0.0)
     skills, _, _ = t._look(SURVEY_STEP, eye)
-    t.on_photo(skills[1].label, 'look.jpg', (*eye, 0.0, 0.0, -0.9, 0.0))
+    t.on_photo(skills[1].label, 'look.jpg', (*eye[:3], _facing(skills[0], eye), 0.0, 0.0,
+                                             -0.9, 0.0))
     t._what_it_is()
     hm = t._heightmap()
     seen, built, _ = t._roofs_seen(hm)

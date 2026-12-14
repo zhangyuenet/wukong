@@ -78,13 +78,15 @@ The drone asks a model, and the model's word is only the missing support:
   that is, with nothing in the height map above the line to half its cells. The drone
   turns to it where it hovers, takes a gimbal photo pitched at its centre, and decides
   after the answer. Six looks at most a flight.
-- **How to ask** (`classify.outline`, `WhatIsIt`): the cells are projected into the
-  photo with the gimbal pose. The photo gets their outline, grown 14 pixels, and a dot
+- **How to ask** (`classify.outline`, `WhatIsIt`): the cells in the picture
+  (`classify.in_photo`) and in sight from where it was taken are projected into the
+  photo with the gimbal pose; if they hold 0.5 m², the photo gets their outline, grown 14 pixels, and a dot
   on each cell. The model answers building, tree, other or cannot tell, with a
   confidence. The prompt says to answer building only if all of what the dots mark is
   part of a building, and tree if any of it is a tree or shrub.
 - **What it counts for** (`agreed_pieces(confirmed=...)`): only building, said with
-  medium or high confidence, counts. Then the cells count as positive support, at any
+  medium or high confidence, counts, and only for the cells shown; the rest of the
+  group is looked at, not confirmed. Then the cells count as positive support, at any
   height, and a piece most of whose cells the model called a building holds support
   whatever its size. The 90% whole-piece test still decides, so the answer narrows
   nothing by itself: a tree the model took for a building must still lie on the prior's
@@ -104,6 +106,17 @@ hold the support, however much of them the model confirmed. The one big enough w
 in sight. The upper bound had hidden this: waiving the support waived its size too.
 Joining the pieces and letting the model's word stand for the support whatever the size
 is the second version.
+
+Review of the second version found that the answer counted for the whole group, though
+the model sees only what is drawn in the picture: a piece joined from 2 m away but
+outside the picture, or hidden, a tree by the wall perhaps, was confirmed with the rest.
+In the six flights flown with it, 7 of the 20 looks had 10% to 37% of their cells out of
+the picture or out of sight, and confirmed them all; every answer was still right. Now
+the answer counts only for the cells shown, and the model is asked when those hold
+0.5 m², not when they are half of the group: once only shown cells count, half protects
+nothing, and a big piece near the drone may not fit in the picture (in the replay of
+`20261213-005405`, half of an 8.2 m² piece 2.5 m off). Replayed with this, every
+decision of the six flights is as flown, and the 20 replays below give the same result.
 
 ## Evidence
 

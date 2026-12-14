@@ -167,6 +167,28 @@ def annotate(photo: str, front: Tuple[Tuple[float, float], Tuple[float, float]],
     return out
 
 
+def in_photo(points: np.ndarray, pose: Sequence[float],
+             size: Optional[Tuple[float, float]] = None) -> np.ndarray:
+    """
+    Return which points (north, east, height) fall in the picture of a photo taken at pose.
+
+    pose: as photo_project takes it (with the gimbal's pitch and roll for a gimbal
+    photo). size: the picture's width and height in pixels; the camera's own if not
+    given. A point counts only more than 0.5 m in front of the camera.
+    """
+    from wukong_perception.geometry import photo_project, RGB_GIMBAL, RGB_X500_DEPTH
+    pts = np.asarray(points, dtype=float).reshape(-1, 3)
+    if not len(pts):
+        return np.zeros(0, dtype=bool)
+    if size is None:
+        k = RGB_GIMBAL if len(pose) >= 8 else RGB_X500_DEPTH
+        size = (2 * k.cx, 2 * k.cy)
+    w, h = size
+    uvd = photo_project(pts, pose)
+    return ((uvd[:, 2] > 0.5) & (uvd[:, 0] >= 0) & (uvd[:, 0] < w)
+            & (uvd[:, 1] >= 0) & (uvd[:, 1] < h))
+
+
 def outline(photo: str, points: np.ndarray, pose: Sequence[float], out: str,
             pad: int = 14) -> Optional[str]:
     """
@@ -174,7 +196,7 @@ def outline(photo: str, points: np.ndarray, pose: Sequence[float], out: str,
 
     pose: as photo_project takes it (with the gimbal's pitch and roll for a gimbal
     photo). The outline is the points' convex hull grown by pad pixels. None if
-    fewer than half of the points fall in the picture.
+    fewer than half of the points fall in the picture (in_photo).
     """
     from PIL import Image, ImageDraw
     from wukong_perception.geometry import photo_project
@@ -185,8 +207,7 @@ def outline(photo: str, points: np.ndarray, pose: Sequence[float], out: str,
         img = img.convert('RGB')
     w, h = img.size
     uvd = photo_project(pts, pose)
-    inside = ((uvd[:, 2] > 0.5) & (uvd[:, 0] >= 0) & (uvd[:, 0] < w)
-              & (uvd[:, 1] >= 0) & (uvd[:, 1] < h))
+    inside = in_photo(pts, pose, (w, h))
     if 2 * int(inside.sum()) < len(pts):
         return None
     uv = uvd[inside, :2]

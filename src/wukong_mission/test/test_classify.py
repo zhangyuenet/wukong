@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 import pytest
 from wukong_mission.classify import (_ClassifyHouse, annotate, from_answer, front_of,
-                                     HouseKind, LOOK_PROMPT, ModelClassifier, outline,
+                                     HouseKind, in_photo, LOOK_PROMPT, ModelClassifier, outline,
                                      TruthClassifier, WhatIsIt)
 from wukong_perception.heightmap import Rectangle
 
@@ -136,6 +136,19 @@ def test_what_was_measured_is_outlined_on_a_gimbal_photo(tmp_path):
     assert 960 < np.mean([x for x, _ in magenta]) < 1500        # to the right of the middle
     away = (0.0, 0.0, 10.0, math.pi, 0.0, 0.0, math.radians(-30.0), 0.0)
     assert outline(str(photo), _wall(), away, str(tmp_path / 'away.jpg')) is None
+
+
+def test_which_points_a_photo_shows():
+    """In the picture and in front of the camera; the camera's own size when none is given."""
+    pose = (0.0, 0.0, 10.0, 0.0, 0.0, 0.0, math.radians(-30.0), 0.0)
+    assert in_photo(_wall(), pose).all()
+    assert not in_photo(_wall(), (0.0, 0.0, 10.0, math.pi, 0.0, 0.0, math.radians(-30.0),
+                                  0.0)).any()                  # behind it
+    half = (0.0, 0.0, 10.0, math.radians(85.0), 0.0, 0.0, math.radians(-30.0), 0.0)
+    shown = in_photo(_wall(e=12.0), half)
+    assert 0 < shown.sum() < len(shown)                       # its far end out of the side
+    assert in_photo(_wall(), pose, (10.0, 10.0)).sum() == 0   # a tiny picture
+    assert in_photo(np.zeros((0, 3)), pose).shape == (0,)
 
 
 def test_the_model_is_asked_what_the_outline_holds(tmp_path):

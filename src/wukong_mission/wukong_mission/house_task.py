@@ -571,7 +571,8 @@ class HouseTask(GutterTask):
         # cells (north, east) and whether it said a building; the piece being looked at,
         # its photo, and the decision the look came before; each look, as saved.
         self._looked_at: List[Tuple[np.ndarray, bool]] = []
-        self._look_points: Optional[Tuple[np.ndarray, float]] = None   # (cells, m^2)
+        # The piece being looked at: (cells, m^2, which cells are in sight).
+        self._look_points: Optional[Tuple[np.ndarray, float, np.ndarray]] = None
         self._look_photo: Optional[Tuple[str, tuple]] = None
         self._after_look = SURVEY_STEP
         self.looks: List[dict] = []
@@ -2332,10 +2333,10 @@ class HouseTask(GutterTask):
         return out
 
     @staticmethod
-    def _in_sight(hm: HeightMap, eye: Sequence[float], piece: np.ndarray, share: float = 0.5,
-                  clear: float = 0.3, near: float = 0.6) -> bool:
+    def _sight(hm: HeightMap, eye: Sequence[float], piece: np.ndarray, clear: float = 0.3,
+               near: float = 0.6) -> np.ndarray:
         """
-        Return whether share of the piece's cells are in sight from eye (north, east, height).
+        Return which of the piece's cells are in sight from eye (north, east, height).
 
         In sight: nothing measured stands more than clear above the straight line from
         eye to the cell's top, but within near of the cell (a crown or a roof hides its
@@ -2344,8 +2345,8 @@ class HouseTask(GutterTask):
         top = hm.top + hm.ground_level
         rows, cols = top.shape
         step = hm.res / 2
-        good = 0
-        for n, e, h in piece:
+        out = np.ones(len(piece), dtype=bool)
+        for m, (n, e, h) in enumerate(piece):
             dist = math.hypot(n - eye[0], e - eye[1])
             k = int(max(0.0, dist - near) / step)
             if k > 0:
@@ -2355,10 +2356,14 @@ class HouseTask(GutterTask):
                 ok = (i >= 0) & (i < rows) & (j >= 0) & (j < cols)
                 above = np.full(k, -np.inf)
                 above[ok] = np.nan_to_num(top[i[ok], j[ok]], nan=-np.inf)
-                if np.any(above > eye[2] + t * (h - eye[2]) + clear):
-                    continue
-            good += 1
-        return good >= share * len(piece)
+                out[m] = not np.any(above > eye[2] + t * (h - eye[2]) + clear)
+        return out
+
+    @staticmethod
+    def _in_sight(hm: HeightMap, eye: Sequence[float], piece: np.ndarray,
+                  share: float = 0.5) -> bool:
+        """Return whether share of the piece's cells are in sight from eye (_sight)."""
+        return int(HouseTask._sight(hm, eye, piece).sum()) >= share * len(piece)
 
     def _look(self, label: str, pose) -> Optional[tuple]:
         """
@@ -2400,7 +2405,8 @@ class HouseTask(GutterTask):
         level = math.hypot(c[0] - eye[0], c[1] - eye[1])
         pitch = max(-90.0, min(0.0, -math.degrees(math.atan2(eye[2] - c[2], level))))
         area = len(piece) * hm.res ** 2
-        self._look_points, self._look_photo, self._after_look = (piece, area), None, label
+        self._look_points = (piece, area, self._sight(hm, eye, piece))
+        self._look_photo, self._after_look = None, label
         cur = tuple(round(v, 2) for v in eye)
         note = (f'photographing what was taken for a crown, {area:.1f} m^2 '
                 f'{d:.1f} m off, to ask what it is')
@@ -2415,35 +2421,54 @@ class HouseTask(GutterTask):
         """
         Ask the model what the piece just photographed is (_look), and keep the answer.
 
-        Only building, said with medium or high confidence, is positive support for
-        the site prior's agreement (prior.agreed_pieces); anything else, a failure
-        included, leaves the piece as it was. Each look is saved in looks.json, for
-        the evaluator to check against the truth (sim/evaluate.py).
+        The model is shown, and answers for, only the cells in the photo's picture
+        (classify.in_photo) and in sight from where it was taken (_sight): what the
+        dots mark. It is asked if those hold look_area or more, what a look needs; a
+        piece near and spread wide may not fit in the picture whole. Only building,
+        said with medium or high confidence, is positive support for the site prior's
+        agreement (prior.agreed_pieces), and only for the cells shown; anything else,
+        a failure included, leaves them as they were. The cells not shown are looked
+        at, not confirmed: a piece joined to the rest from 2 m away but outside the
+        picture, a tree by the wall perhaps, still needs support of its own. Each look
+        is saved in looks.json, for the evaluator to check against the truth
+        (sim/evaluate.py).
         """
+        from .classify import in_photo
         looking, photo = self._look_points, self._look_photo
         self._look_points = self._look_photo = None
         if looking is None:
             return
-        piece, area = looking
+        piece, area, sight = looking
         k = len(self.looks) + 1
         kind, confidence, notes = 'not asked', '', 'no photo came'
+        shown = np.zeros(len(piece), dtype=bool)
         if photo is not None:
-            out = os.path.join(self.out_dir, f'look_{k:02d}_outlined.jpg')
-            try:
-                a = self.classifier.what_is_it(photo, piece, out)
-                kind, confidence, notes = a.kind, a.confidence, a.notes
-            except Exception as e:   # noqa: B902 - network, model, image: left as it was
-                kind, notes = 'error', str(e)
+            shown = sight & in_photo(piece, photo[1])
+            if shown.sum() * area / len(piece) < self.survey.look_area - 1e-9:
+                shown[:] = False
+                notes = 'too little of it in the photo and in sight'
+            else:
+                out = os.path.join(self.out_dir, f'look_{k:02d}_outlined.jpg')
+                try:
+                    a = self.classifier.what_is_it(photo, piece[shown], out)
+                    kind, confidence, notes = a.kind, a.confidence, a.notes
+                except Exception as e:   # noqa: B902 - network, model, image: left as it was
+                    kind, notes = 'error', str(e)
         building = kind == 'building' and confidence in ('medium', 'high')
-        self._looked_at.append((piece[:, :2].copy(), building))
+        if shown.any():
+            self._looked_at.append((piece[shown, :2].copy(), building))
+        if not shown.all():
+            self._looked_at.append((piece[~shown, :2].copy(), False))
         c = piece.mean(axis=0)
+        asked = piece[shown] if shown.any() else piece
         self.looks.append({
             'label': f'{LOOK_AT} {k}', 'photo': os.path.basename(photo[0]) if photo else None,
             'at': [round(float(c[0]), 2), round(float(c[1]), 2)],
-            'area': round(area, 2), 'kind': kind, 'confidence': confidence,
-            'notes': notes, 'building': building,
-            'points': [[round(float(v), 2) for v in q] for q in piece]})
-        self.log(f'[house] look {k} at N {c[0]:.1f} E {c[1]:.1f}: {kind}'
+            'area': round(area, 2), 'shown': round(float(shown.mean()), 2),
+            'kind': kind, 'confidence': confidence, 'notes': notes, 'building': building,
+            'points': [[round(float(v), 2) for v in q] for q in asked]})
+        part = '' if shown.all() else f' ({shown.mean():.0%} of it shown)'
+        self.log(f'[house] look {k} at N {c[0]:.1f} E {c[1]:.1f}{part}: {kind}'
                  + (f' ({confidence})' if confidence else '') + f': {notes}'
                  + ('; a building where the site prior has one' if building else
                     '; it stays as it was'))
