@@ -496,7 +496,6 @@ commands to see it.
 
 In the order the owner chooses:
 
-- the landings in place that remain (section 10);
 - `tree_corner` and `two_storey_below_lip`, the two public scenes that do not pass;
 - the rest of M4, by 2027-03-31, in the order of section 13.
 
@@ -592,7 +591,7 @@ each pull request has one goal, stated first and judged at the end.
 
 | By | What | Done when |
 |---|---|---|
-| 2026-12-31 | The owner's house in simulation | The gutter problems and the landings in place of section 9 |
+| 2026-12-31 | The owner's house in simulation | The gutter problems (section 10) and the landings in place |
 | 2027-01-31 | Injected faults and wind (M4); a candidate depth camera (M6) | Low battery, lost link and lost localization each end in a safe hover or return; the camera's first real data |
 | 2027-02-28 | Lighting (M4); flight backend interface (M6); README | The photos and judgements under each light; take off, go to, hover, photograph and return home behind one interface, PX4 its first implementation; a demo video under a minute, the status as in this plan, setup in English |
 | 2027-03-15 | Depth camera and onboard computer chosen | Section 11's open item decided |
