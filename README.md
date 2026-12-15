@@ -44,8 +44,8 @@ What works in simulation today:
 - **Safety from geometry.** A forward and a down-looking depth camera map the site. The
   drone flies only through space its cameras have seen free, keeps 2 m from buildings
   and 3 m from trees (4.5 m from a bare crown), stays over the owner's lot, and checks
-  every plan before flying it. When no safe way is left, it holds for the pilot, then
-  goes back the way it came and lands where it took off.
+  every plan before flying it. When no safe way is left, or a leg does not get there, it
+  holds for the pilot, then goes back the way it came and lands where it took off.
 - **A site prior.** The heights of buildings and trees from open airborne lidar, fetched
   before takeoff. It only adds caution: the drone places it by what it measures, keeps
   clear of what it shows, and does not take off when snow is reported. Where it shows a
@@ -142,6 +142,14 @@ is still hard:
   for the wait. With the simulation paused on purpose for 15 s twice in each of three
   flights, it flew on every time and landed where it took off. Paused for 40 s, it
   still lands where it is.
+- **A leg that does not get there.** A leg 30 s past its time means something keeps the
+  drone from getting there. Once, in an early townhouse flight, it had flown into the
+  corner of a roof and sat on it, and it was landed there. Now it holds where it is, as
+  for the pilot, then goes back the way it came, along the unfinished leg first, and
+  lands where it took off. With a leg timed out on purpose halfway along in three
+  flights of the owner's house, twice over its roof, it held a minute and came back 46 m
+  to 97 m, never more than 0.8 m off the way it had flown in, and landed within 0.35 m of
+  the takeoff point. A leg of the way back that times out still lands where it is.
 - **The cost of evidence.** A Gazebo flight takes about 10 minutes and the virtual
   machine sometimes stalls, so every finding takes several flights.
 
@@ -246,7 +254,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   段报告为"部分检查"或"未检查"，绝不报"干净"。
 - **安全靠几何。** 前视和下视两个深度相机给场地建图。无人机只飞相机确认为空的空间，
   离建筑 2 米、离树 3 米（光枝树冠 4.5 米），不离开业主的地块，每个计划飞之前都要
-  通过检查。没有安全路线时先悬停等飞手接管，之后沿原路飞回，在起飞点降落。
+  通过检查。没有安全路线、或某个航段飞不到时，先悬停等飞手接管，之后沿原路飞回，在起飞点
+  降落。
 - **场地先验。** 起飞前从公开的机载激光雷达数据取得建筑和树木的高度。它只增加谨慎：
   飞行中用实测把它对齐，避开它显示的东西；报告有积雪就不起飞。先验显示有建筑、无人机
   却当成了树的地方，无人机会拍下来问模型那是什么。
@@ -311,6 +320,12 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   现在无人机在最后的设定点悬停，最多等 30 秒，一收到 PX4 的消息就继续飞；等待的时间不算进
   任何航段、照片或决策的超时。三次飞行中每次故意让仿真暂停两次、每次 15 秒，它每次都继续
   飞完，并在起飞点降落。暂停 40 秒时，它仍然原地降落。
+- **航段飞不到。** 一个航段超出预计时间 30 秒还没飞到，说明有东西挡住了无人机。早期一次
+  联排房屋的飞行中，它飞进了一处屋顶的角上，停在那里，随后就在那里降落。现在它原地悬停
+  （和等飞手接管时一样），之后沿原路飞回，先退回这个没飞完的航段，在起飞点降落。在业主
+  房子的三次飞行中故意让一个航段飞到一半时超时（其中两次在屋顶上方），它每次悬停一分钟后
+  飞回 46 到 97 米，离飞来时的路线从未超过 0.8 米，落在离起飞点 0.35 米以内。返程中的航段
+  超时，仍然原地降落。
 - **验证成本。** Gazebo 每次飞行约 10 分钟，虚拟机偶尔卡顿，每个发现都要飞好几次。
 
 之后 M4 还有：低电量、通信中断和定位丢失、风、光照（低角度阳光、逆光、阴影、阴天），

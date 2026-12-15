@@ -133,6 +133,9 @@ def _parse_args(argv):
     p.add_argument('--hold-at-decision', type=int, default=0, metavar='N',
                    help='sim: hold at the N-th decision as if its plan had failed the check, '
                         'to fly the hold and what follows it (default: never)')
+    p.add_argument('--time-out-at-leg', type=int, default=0, metavar='N',
+                   help='sim: time the N-th go-to leg of 2 m or more out once halfway '
+                        'along, to fly what follows a leg that times out (default: never)')
     p.add_argument('--depth-clock', default=PX4_CLOCK, choices=CLOCKS,
                    help=f'clock the depth images are stamped with: {PX4_CLOCK} for Gazebo '
                         f'(the simulation clock PX4 runs on), {COMPANION_CLOCK} for a real '
@@ -222,7 +225,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     for i, s in enumerate(skills, 1):
         say(f'           {i:2d}. {describe(s)}')
     try:
-        node = MissionNode(skills, MissionConfig(hold_at_decision=args.hold_at_decision),
+        node = MissionNode(skills, MissionConfig(hold_at_decision=args.hold_at_decision,
+                                                 time_out_at_leg=args.time_out_at_leg),
                            task.world.limits, out_dir,
                            name='run_task', frame='local', start=start)
     except PlanRejected as e:
