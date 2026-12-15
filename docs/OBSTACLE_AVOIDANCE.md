@@ -558,7 +558,12 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
      lot's line just past the gutter, a neighbour's roof or chimney within its margin),
      nearly straight above the gutter, 0.2 or 0.45 m out, and higher, up to 7.7 m above
      the lip, lowest first (2026-12-09, a narrow lot; knowledge episode "a long side on
-     a narrow lot").
+     a narrow lot"). Where a tree's margin closes part of a gutter to every viewpoint
+     above, the segments are laid out round that stretch, not in equal parts
+     (2026-12-14, `inspection._around_blocked`): the one next to it is 3 m long, its
+     middle the first spot with a viewpoint, so its photo reaches as far into the stretch
+     as a photo can, and only what no photo reaches is skipped. On tree_corner's west
+     gutter, by the spruce, 0.75 m more is photographed than with equal parts.
   1. **Front, camera level**: the standard viewpoint until 2026-12-04, 4.5 m from the
      eave. It shows the gutter's outer face and what stands above the lip; a section seen
      only this way is reported as partly inspected, never as clean.
@@ -908,7 +913,12 @@ Add to M2's scene generator:
   `tree_front`, a bare deciduous tree 9 m in front of the wall and a street light 12 m in
   front. Each scene states in advance which gutters are expected to be photographed and
   which are expected to be skipped (see the completion rate below), computed from the
-  scene (`trees.expectation`).
+  scene (`trees.expectation`). A gutter can be expected seen through the gaps of a bare
+  deciduous crown, never through a conifer's (spruce, columnar): its whorls of boxes
+  leave gaps a ray passes through, a real one's needles do not (the owner, 2026-12-14).
+  Through the spruce's gaps 86% of the south end of tree_corner's west gutter showed
+  from 8 m beyond the tree, a view the drone never takes, and the scene expected it
+  photographed from there.
 - **A scene nearer the owner's house** (2026-12-04, generic, no real dimensions): close
   neighbours on both long sides, the steep roof faces sloping down towards them; tall
   woods behind the back yard; a small pavilion with its own gutters at the back; a pool.

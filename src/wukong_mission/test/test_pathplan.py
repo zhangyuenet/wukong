@@ -394,6 +394,64 @@ def test_with_a_gimbal_each_segment_is_photographed_from_above_first():
     assert all(s.gimbal_pitch is None for s in skills if isinstance(s, TakePhoto))
 
 
+def test_parts_around_where_a_gutter_cannot_be_photographed():
+    from wukong_mission.inspection import _around_blocked
+
+    def check(parts, length):
+        assert parts[0][0] == pytest.approx(0.0) and parts[-1][1] == pytest.approx(length)
+        assert all(b[0] <= a[1] + 1e-9 for a, b in zip(parts, parts[1:]))     # no gaps
+        assert all(0.0 < b - a <= 3.0 + 1e-9 for a, b in parts)
+
+    # Closed for the first 4.7 m (a tree's margin): the part next to that is 3 m
+    # long, its middle the first ok one; only the parts before it are not ok.
+    parts = _around_blocked(10.4, lambda x: x >= 4.7, 3.0)
+    check(parts, 10.4)
+    mids = [(a + b) / 2 for a, b in parts]
+    first = next(k for k, x in enumerate(mids) if x >= 4.7)
+    assert parts[first][1] - parts[first][0] == pytest.approx(3.0)
+    assert mids[first] == pytest.approx(4.7, abs=0.25) and parts[first][0] < 3.5
+    assert all(x >= 4.7 for x in mids[first:])
+    # A short stretch closed in the middle: the parts either side reach over it.
+    parts = _around_blocked(12.0, lambda x: not 4.0 < x < 6.0, 3.0)
+    check(parts, 12.0)
+    assert all(not 4.0 < (a + b) / 2 < 6.0 for a, b in parts)
+    # Nothing to do where every middle is ok, or none.
+    assert _around_blocked(12.0, lambda x: True, 3.0) is None
+    assert _around_blocked(12.0, lambda x: False, 3.0) is None
+    # Only an end of it ok besides: no part of no length there (review of #52).
+    check(_around_blocked(10.0, lambda x: x <= 0.1 or x >= 4.7, 3.0), 10.0)
+    check(_around_blocked(10.0, lambda x: x >= 9.9 or x <= 5.3, 3.0), 10.0)
+    assert _around_blocked(10.0, lambda x: x <= 0.1, 3.0) is None
+    assert _around_blocked(10.0, lambda x: x >= 9.9, 3.0) is None
+
+
+def test_a_gutter_partly_under_a_tree_s_margin_is_photographed_as_far_as_it_can_be():
+    # tree_corner (2026-12-14): a 15 m tree by the gutter's west end, its margin
+    # over the viewpoints for the first equal part's middle. With the gimbal the
+    # part next to it is photographed from just past the margin, 3 m long, and
+    # less of the gutter is skipped; without one the parts are as before.
+    house = _hip(10.0, 18.0, -5.0, 5.0, 5.8, 'house')
+    tree = HeightField((0.0, 0.0), 0.5, {(i, j): 15.0 for i in range(6, 18)
+                                         for j in range(-14, -10)}, 'tree')
+    lim = Limits(max_altitude=18, max_distance=45, max_skills=300, no_fly=(house, tree))
+    eave = Eave('south gutter', (10.0, -5.0), (10.0, 5.0), 5.8, 180.0)
+    skills, targets, skipped = plan_inspection([eave], [house, tree], (4.0, 0.0, 6.4),
+                                               (0.0, 0.0), lim, gimbal=True)
+    assert len(skipped) == 1 and skipped[0].segment == 1
+    assert -4.0 < skipped[0].end[1] < -3.5                  # equal parts: -2.65
+    parts = sorted(targets.values(), key=lambda t: t.segment)
+    assert parts[0].start[1] == pytest.approx(skipped[0].end[1])
+    assert parts[0].end[1] - parts[0].start[1] == pytest.approx(3.0)
+    assert all(t.gimbal_pitch is not None and t.end[1] - t.start[1] <= 3.0 + 1e-9
+               for t in parts)
+    assert all(b.start[1] == pytest.approx(a.end[1]) for a, b in zip(parts, parts[1:]))
+    assert parts[-1].end[1] == pytest.approx(5.0 + InspectionConfig().end_margin)
+    assert check_plan(skills + [ReturnHome()], lim, initial=(4.0, 0.0, 6.4)).ok
+    _, _, skipped = plan_inspection([eave], [house, tree], (4.0, 0.0, 6.4), (0.0, 0.0), lim)
+    assert [(s.segment, s.segments) for s in skipped] == [(1, 4)]
+    assert skipped[0].end[1] == pytest.approx(-2.65)
+
+
 def test_paths_keep_over_the_owner_s_lot():
     """A narrow lot: round the house its own way, never over the neighbours' side."""
     import dataclasses

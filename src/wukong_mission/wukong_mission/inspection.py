@@ -281,6 +281,78 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
     return out
 
 
+def _around_blocked(length: float, ok: Callable[[float], bool], segment_length: float,
+                    step: float = 0.25) -> Optional[List[Tuple[float, float]]]:
+    """
+    Split an eave into parts around where it cannot be photographed: [(from, to), ...] in m.
+
+    ok(x): a segment whose middle is x m along the eave can be photographed,
+    sampled every `step`. Each stretch of ok middles is covered by parts no
+    longer than segment_length with their middles in it; the part next to a
+    stretch that is not ok is as long as it may be, its middle the last ok one,
+    so it reaches as far into that stretch as a photo can (tree_corner offline:
+    the spruce's margin closes the first 6.2 m of the 11 m west gutter to
+    viewpoints from above; the photos start 4.75 m along it, not 5.5 m as with
+    equal parts).
+    What no part reaches is left in parts of its own, for the caller to skip or
+    photograph some other way. None where every middle sampled is ok, or none
+    (an end of the eave alone is the middle of no part).
+    """
+    k = max(1, int(math.ceil(length / step - 1e-6)))
+    xs = [length * j / k for j in range(k + 1)]
+    good = [ok(x) for x in xs]
+    if all(good) or not any(good):
+        return None
+    half = segment_length / 2
+
+    def centred(x: float) -> Tuple[float, float]:
+        w = min(half, x, length - x)
+        return (x - w, x + w)
+
+    covered: List[Tuple[float, float]] = []
+    j = 0
+    while j <= k:
+        if not good[j]:
+            j += 1
+            continue
+        first = j
+        while j < k and good[j + 1]:
+            j += 1
+        head = centred(xs[first]) if first > 0 else None
+        tail = centred(xs[j]) if j < k else None
+        r0 = head[1] if head else 0.0
+        r1 = tail[0] if tail else length
+        run = [head] if head else []
+        if r1 - r0 > 1e-6:
+            m = max(1, int(math.ceil((r1 - r0) / segment_length - 1e-6)))
+            run += [(r0 + (r1 - r0) * i / m, r0 + (r1 - r0) * (i + 1) / m) for i in range(m)]
+        if tail and tail != head:
+            run.append(tail)
+        # A part centred on the eave's very end has no length: there is none.
+        covered += [p for p in run if p[1] - p[0] > 1e-6]
+        j += 1
+    if not covered:
+        return None
+    parts = list(covered)
+    reach = 0.0
+    for x0, x1 in sorted(covered) + [(length, length)]:
+        if x0 - reach > 1e-3:
+            m = max(1, int(math.ceil((x0 - reach) / segment_length - 1e-6)))
+            parts += [(reach + (x0 - reach) * i / m, reach + (x0 - reach) * (i + 1) / m)
+                      for i in range(m)]
+        reach = max(reach, x1)
+    return sorted(parts)
+
+
+def _covered(spans: Sequence[Tuple[float, float]], seen: Sequence[bool]) -> float:
+    """Return the length the spans that are `seen` cover together (where they overlap, once)."""
+    total, reach = 0.0, -math.inf
+    for x0, x1 in sorted(s for s, v in zip(spans, seen) if v):
+        total += max(0.0, x1 - max(x0, reach))
+        reach = max(reach, x1)
+    return total
+
+
 def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                     here: Tuple[float, float, float], home: Point, limits: Limits,
                     cfg: InspectionConfig = InspectionConfig(),
@@ -309,7 +381,9 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     gimbal: the vehicle has the gimbal camera (sensor class A+D). Each segment is
     then photographed from above first (the viewpoint ladder's level 0,
     pathplan.above_viewpoint), and from the side only where no viewpoint above
-    works. 有云台相机时每段先尝试从上方拍（视点阶梯第 0 级），不行再从侧面拍。
+    works; where some of an eave's equal parts have none, its parts are laid
+    out round the stretch without one (_around_blocked).
+    有云台相机时每段先尝试从上方拍（视点阶梯第 0 级），不行再从侧面拍。
     """
     from .pathplan import (above_viewpoint, AboveConfig, choose_viewpoint, Planner, route_home,
                            side_viewpoint, ViewConfig)
@@ -320,6 +394,19 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     skills: List[Skill] = []
     targets: Dict[str, PhotoTarget] = {}
     skipped: List[Skipped] = []
+
+    def view_of(e: Eave, a: Point, b: Point):
+        """Return (middle, viewpoint, gimbal pitch) for the segment a..b; no viewpoint: None."""
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        found = (above_viewpoint(planner, mid, e.height, e.outward, surfaces, above)
+                 if gimbal else None)
+        vp, pitch = found if found is not None else (None, None)
+        if vp is None:
+            vp = choose_viewpoint(planner, mid, e.height, e.outward, surfaces, view)
+        if vp is None and points is not None:
+            vp = side_viewpoint(planner, a, b, e.height, e.outward, points, view,
+                                seen_free, others)
+        return mid, vp, pitch
 
     # Viewpoints for every segment first. 先为每一段选好视点。
     plans = []
@@ -336,18 +423,27 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
         before, after = margins
         e = _extended(e, before, after)
         n = segments_for(e, cfg.segment_length)
+        ends = segment_eave(e, n)
+        found = [view_of(e, a, b) for a, b in ends]
+        if gimbal and any(vp is None for _, vp, _ in found):
+            # Equal parts with some that cannot be photographed (their middles
+            # under a tree's margin): parts around where it cannot be instead,
+            # where they photograph more of it (_around_blocked).
+            def ok(x: float, e: Eave = e) -> bool:
+                return above_viewpoint(planner, e.point(x / e.length), e.height, e.outward,
+                                       surfaces, above) is not None
+            spans = _around_blocked(e.length, ok, cfg.segment_length)
+            if spans is not None:
+                again = [(e.point(x0 / e.length), e.point(x1 / e.length)) for x0, x1 in spans]
+                found_again = [view_of(e, a, b) for a, b in again]
+                was = [(e.length * i / n, e.length * (i + 1) / n) for i in range(n)]
+                if (_covered(spans, [vp is not None for _, vp, _ in found_again])
+                        > _covered(was, [vp is not None for _, vp, _ in found]) + 0.1):
+                    ends, found = again, found_again
+        n = len(ends)
         views = []
-        for i, (a, b) in enumerate(segment_eave(e, n), 1):
+        for i, ((a, b), (mid, vp, pitch)) in enumerate(zip(ends, found), 1):
             label = f'{e.name} segment {i} of {n}'
-            mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            found = (above_viewpoint(planner, mid, e.height, e.outward, surfaces, above)
-                     if gimbal else None)
-            vp, pitch = found if found is not None else (None, None)
-            if vp is None:
-                vp = choose_viewpoint(planner, mid, e.height, e.outward, surfaces, view)
-            if vp is None and points is not None:
-                vp = side_viewpoint(planner, a, b, e.height, e.outward, points, view,
-                                    seen_free, others)
             if vp is None:
                 skipped.append(Skipped(label, e.name, i, a, b,
                                        'no safe viewpoint that can see it', n, e.height))

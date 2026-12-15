@@ -462,10 +462,10 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   14 of the 15 scenes plan without a problem (`sim/mission_check.py`; not `tree_corner`).
-  In Gazebo 13 have passed, some not every time. The knowledge base holds 68 episodes
+  In Gazebo 13 have passed, some not every time. The knowledge base holds 69 episodes
   and 2 skills.
-- **The owner's house** (a private scene): its latest three full flights, each with the
-  simulation paused twice on purpose, all went through, with 22 right of 26 to 29
+- **The owner's house** (a private scene): its three full flights of 2026-12-14, each with
+  the simulation paused twice on purpose, all went through, with 22 right of 26 to 29
   reported sections (6 or 7 problems), each back at the takeoff point. In each, the
   north-west wing's long gutter, 2.3 m from a neighbour, is in the report from end to
   end: four segments photographed and judged right, the three no viewpoint can see
@@ -474,9 +474,12 @@ Wukong runs in simulation only. What works there:
   Before, in 12 of 24 flights, up to 12 m of that gutter was in no report. In each, too,
   the cross gable's gutters in the front gap were judged right with nothing of them
   missed, and the porch canopy's gutter was photographed and judged in need of cleaning,
-  though each time 0.5 m to 0.75 m of it, once with leaves, was not in the photo. Still
-  missed: the pavilion's south-east gutter, for which no viewpoint is found, and a 2 m
-  gutter of the south-east wing in each (in one only 0.56 m of it). The drone
+  though each time 0.5 m to 0.75 m of it, once with leaves, was not in the photo; the
+  pavilion's south-east gutter lost 1.9 m to 3 m of its 3 m. Since a gutter's parts are
+  laid out round the stretch no view from above reaches (2026-12-15), the canopy's gutter
+  had nothing missed in one of two flights (the other measured its eave 2 m long),
+  and the pavilion's missed 0.6 m and nothing. Still missed: a 2 m gutter of the
+  south-east wing in each (in one only 0.56 m of it). The drone
   photographed what the frozen rules took for a crown two to four times a flight, and the
   model called each a building, rightly. Before, a neighbour's wall seen from the side
   cost a survey station in many flights and held two; replayed with the looks, 6 of the 8
@@ -519,9 +522,12 @@ In the order the owner chooses:
 - **Results that come some of the time.** Townhouse rows at a 10 m depth range (each
   passed 4 of 6 runs); the house type, judged by the model from the overview photos (the
   owner's detached house taken once for a townhouse's middle unit, in 38 flights); in shade, the lip's shadow on a clean gutter's bottom judged as
-  silt (3 of 7 flights of one house); eaves measured short (`two_storey_below_lip`'s
-  porch); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap, its
-  south end within the spruce's margin; on the owner's house, once in six flights
+  silt (3 of 7 flights of one house), and the spruce's on `tree_corner`'s west gutter (2 of
+  2); eaves measured short (`two_storey_below_lip`'s
+  porch); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap,
+  photographed up to the spruce's margin since 2026-12-15: where the neighbour's eave
+  beside the spruce is taken for part of its crown, the margin reaches 1.6 m further and
+  0.9 m of the gutter is left (offline, and in 1 of 2 flights); on the owner's house, once in six flights
   (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
   the margins of the crowns beside the driveway.
 - **Landings in place that remain.** When PX4 reports no valid position, when its

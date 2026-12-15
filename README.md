@@ -39,8 +39,10 @@ What works in simulation today:
 - **Houses.** Detached houses with several roof levels, garages and porches; townhouse
   rows, where only the target unit is inspected, its boundaries read from a photo.
 - **The gutter's bottom in view.** Each section is photographed from above with a gimbal
-  camera, so wet leaves and silt below the lip show. A section not seen well enough is
-  reported as partly inspected or not inspected, never as clean.
+  camera, so wet leaves and silt below the lip show. Where a tree's margin or a corner
+  closes part of a gutter to every view from above, the sections are laid out round
+  that stretch, so a photo reaches as far into it as one can. A section not seen well
+  enough is reported as partly inspected or not inspected, never as clean.
 - **Safety from geometry.** A forward and a down-looking depth camera map the site. The
   drone flies only through space its cameras have seen free, keeps 2 m from buildings
   and 3 m from trees (4.5 m from a bare crown), stays over the owner's lot, and checks
@@ -95,9 +97,13 @@ is still hard:
   under the house's gable end, was in no survey scan, and its gutter, with leaves in
   it, was never inspected. Now what the down camera saw of it, looking round from above
   the takeoff point right after takeoff, is measured too, and the way to its photo is
-  found higher up round a tall tree; in the latest three flights it was photographed and
-  judged in need of cleaning, though each time 0.5 m to 0.75 m of it, once with leaves,
-  was not in the photo.
+  found higher up round a tall tree; in three flights it was photographed and judged in
+  need of cleaning, though each time 0.5 m to 0.75 m of it, once with leaves, was not in
+  the photo. No view from above reaches its first 2.8 m, and the gutter was cut into
+  equal sections, so the section that reached past that stretch was left out whole. Now
+  the sections are laid out round the stretch: in one of the next two flights the
+  gutter was photographed with nothing missed; in the other its eave was measured only
+  2 m long.
 - **A long gutter beside a neighbour.** The north-west wing's side runs 17.5 m, 2.3 m
   from a neighbour, with a spruce at its front corner. No drone fits outside it, so its
   roof is seen only from above, and often only in part: its eave was measured anywhere
@@ -250,8 +256,9 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   逐段拍水槽、降落，写出报告：哪些段需要清理，哪些段无法检查以及原因。
 - **房屋类型。** 多层屋面、带车库和门廊的独立屋；联排房屋只检查目标户，户界从照片中
   读出。
-- **看到槽底。** 用云台相机从上方逐段拍水槽，槽沿以下的湿叶和泥沙也能拍到。没看清的
-  段报告为"部分检查"或"未检查"，绝不报"干净"。
+- **看到槽底。** 用云台相机从上方逐段拍水槽，槽沿以下的湿叶和泥沙也能拍到。树的余量
+  或墙角让一段水槽从上方哪里都拍不到时，分段会绕开这一段来排，让照片尽量往里多拍一些。
+  没看清的段报告为"部分检查"或"未检查"，绝不报"干净"。
 - **安全靠几何。** 前视和下视两个深度相机给场地建图。无人机只飞相机确认为空的空间，
   离建筑 2 米、离树 3 米（光枝树冠 4.5 米），不离开业主的地块，每个计划飞之前都要
   通过检查。没有安全路线、或某个航段飞不到时，先悬停等飞手接管，之后沿原路飞回，在起飞点
@@ -289,8 +296,10 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   从上方拍到了，判断需要清理，没有漏拍；最近三次飞行中也没有漏拍。
 - **起飞点旁的雨篷。** 前门上方的雨篷高 2.7 米，在房子山墙端的下方，任何一次测绘扫描都
   没看到它，里面有落叶的水槽从来没被检查过。现在起飞后在起飞点上方环视时下视相机看到的
-  部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；最近三次飞行中它都拍到了，判断
-  需要清理，但每次都有 0.5 到 0.75 米不在照片里，其中一次那里有落叶。
+  部分也用来测量，去拍照的路线也能从更高处绕过一棵高树；有三次飞行它都拍到了，判断
+  需要清理，但每次都有 0.5 到 0.75 米不在照片里，其中一次那里有落叶。它开头的 2.8 米
+  从上方哪里都拍不到，而水槽是等分成段的，伸过这一截的那一整段都被跳过。现在分段绕开
+  这一截来排：之后两次飞行中，一次没有漏拍；另一次它的屋檐只测出 2 米长。
 - **紧挨邻居的长水槽。** 西北翼的长边有 17.5 米，离邻居 2.3 米，前角有一棵云杉。外侧
   容不下无人机，这段屋面只能从上方看到，而且常常只看到一部分：量出的屋檐从 5 米到 14 米
   不等，24 次飞行中有 12 次，这条水槽最多有 12 米没出现在报告里。现在屋面没看到、而场地
