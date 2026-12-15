@@ -295,7 +295,8 @@ def _around_blocked(length: float, ok: Callable[[float], bool], segment_length: 
     viewpoints from above; the photos start 4.75 m along it, not 5.5 m as with
     equal parts).
     What no part reaches is left in parts of its own, for the caller to skip or
-    photograph some other way. None where every middle sampled is ok, or none.
+    photograph some other way. None where every middle sampled is ok, or none
+    (an end of the eave alone is the middle of no part).
     """
     k = max(1, int(math.ceil(length / step - 1e-6)))
     xs = [length * j / k for j in range(k + 1)]
@@ -327,8 +328,11 @@ def _around_blocked(length: float, ok: Callable[[float], bool], segment_length: 
             run += [(r0 + (r1 - r0) * i / m, r0 + (r1 - r0) * (i + 1) / m) for i in range(m)]
         if tail and tail != head:
             run.append(tail)
-        covered += run
+        # A part centred on the eave's very end has no length: there is none.
+        covered += [p for p in run if p[1] - p[0] > 1e-6]
         j += 1
+    if not covered:
+        return None
     parts = list(covered)
     reach = 0.0
     for x0, x1 in sorted(covered) + [(length, length)]:

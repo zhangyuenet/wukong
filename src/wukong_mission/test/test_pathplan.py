@@ -400,7 +400,7 @@ def test_parts_around_where_a_gutter_cannot_be_photographed():
     def check(parts, length):
         assert parts[0][0] == pytest.approx(0.0) and parts[-1][1] == pytest.approx(length)
         assert all(b[0] <= a[1] + 1e-9 for a, b in zip(parts, parts[1:]))     # no gaps
-        assert all(b - a <= 3.0 + 1e-9 for a, b in parts)
+        assert all(0.0 < b - a <= 3.0 + 1e-9 for a, b in parts)
 
     # Closed for the first 4.7 m (a tree's margin): the part next to that is 3 m
     # long, its middle the first ok one; only the parts before it are not ok.
@@ -418,6 +418,11 @@ def test_parts_around_where_a_gutter_cannot_be_photographed():
     # Nothing to do where every middle is ok, or none.
     assert _around_blocked(12.0, lambda x: True, 3.0) is None
     assert _around_blocked(12.0, lambda x: False, 3.0) is None
+    # Only an end of it ok besides: no part of no length there (review of #52).
+    check(_around_blocked(10.0, lambda x: x <= 0.1 or x >= 4.7, 3.0), 10.0)
+    check(_around_blocked(10.0, lambda x: x >= 9.9 or x <= 5.3, 3.0), 10.0)
+    assert _around_blocked(10.0, lambda x: x <= 0.1, 3.0) is None
+    assert _around_blocked(10.0, lambda x: x >= 9.9, 3.0) is None
 
 
 def test_a_gutter_partly_under_a_tree_s_margin_is_photographed_as_far_as_it_can_be():
