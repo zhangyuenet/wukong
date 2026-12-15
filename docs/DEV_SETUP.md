@@ -494,8 +494,11 @@ python3 sim/mission_check.py --depth-range 18.5 basic two_storey   # the range b
 
 `mission_check.py` uses ray casting in place of the depth camera and, as in flight, adds a
 depth frame to the voxel map every 1 metre along each leg (simulating mapping while flying);
-on the development VM a scenario takes 2 to 15 minutes. Several scenarios are checked at
-once, each in a process of its own (`--jobs`, by default one a core, as many as the free
+on the development VM a scenario takes half a minute to 6 minutes, and all 17, 3 at a time,
+about 10 minutes. A frame's rays are tried only on the parts of the scene some of them can
+reach (`raycast.in_view`), the image the same as with every part: before that (2026-12-15)
+a scenario took 1.5 to 47 minutes, nearly all of it in ray casting. Several scenarios are
+checked at once, each in a process of its own (`--jobs`, by default one a core, as many as the free
 memory holds; `--jobs 1` checks them one after another in one process), and each process
 does its linear algebra on one thread: numpy's OpenBLAS otherwise starts a thread per
 core, which here only wait (`OPENBLAS_NUM_THREADS` set in the environment wins).

@@ -434,7 +434,7 @@ reason.
 - Evaluate moving some of the models onboard
 - Explore a second scenario beyond houses, to verify that the platform is general
 
-## 8. Where it stands (2026-12-14)
+## 8. Where it stands (2026-12-15)
 
 Wukong runs in simulation only. What works there:
 
@@ -454,16 +454,16 @@ Wukong runs in simulation only. What works there:
   only adds caution, and snow reported on the site means no takeoff. What the frozen
   rules take for a crown, where the prior has a building, the drone photographs and asks
   the model about; a building in the photo that lies on the prior's building as a whole
-  keeps a building's margin.
+  keeps a building's margin. With no prior, a neighbour whose roof the scans measured
+  stands in for the prior's building.
 - **A switchable AI engine**: Claude by default, all 117 checks right and in time; no
   Gemini model passes yet.
 - **Evidence**: 15 public scenes, each scored against its ground truth: what each photo
   really showed, debris missed, gaps left unexplained, the neighbour's gutter taken,
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
-  14 of the 15 scenes plan without a problem (`sim/mission_check.py`; not `tree_corner`).
-  In Gazebo 13 have passed, some not every time. The knowledge base holds 69 episodes
-  and 2 skills.
+  all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo 13 have
+  passed, some not every time. The knowledge base holds 71 episodes and 2 skills.
 - **The owner's house** (a private scene): its three full flights of 2026-12-14, each with
   the simulation paused twice on purpose, all went through, with 22 right of 26 to 29
   reported sections (6 or 7 problems), each back at the takeoff point. In each, the
@@ -505,16 +505,17 @@ In the order the owner chooses:
 ## 10. Open issues and hard problems
 
 - **Telling a roof from a tree.** The hand-written rules are frozen and fit Gazebo's box
-  trees. Where the site prior has a building, what they take for a crown is
-  photographed and the model asked: a wall seen from the side gives the prior nothing
-  to agree with, and needs the model's word. The word narrows nothing by itself: a tree
-  the model takes for a building must still lie on the prior's building as a whole.
-  Away from the prior's buildings, or with no prior, a gable seen in pieces is still
+  trees. What they take for a crown is photographed and the model asked where the site
+  prior has a building or, with no prior, where the scans measured a neighbour's roof:
+  a wall seen from the side gives neither anything to agree with, and needs the model's
+  word. The word narrows nothing by itself: a tree the model takes for a building must
+  still lie on that building as a whole. Elsewhere a gable seen in pieces is still
   taken for a bare crown, and a gable end for an eave, which costs a survey station or
   a wrong section. The model sees what the depth cameras saw only from where the drone
-  is, within 10 m, and six times a flight at most. What only the frames on the way saw,
-  and a piece under half a square metre standing alone, is not shown to it yet:
-  replayed, such pieces still cost a survey station in 2 of those 8 flights.
+  is, within 10 m, and six times a flight at most; the nearer a piece, the smaller it
+  may be, down to 0.2 m². What only the frames on the way saw, and a small piece
+  standing alone further off, is not shown to it yet: replayed, such pieces still cost
+  a survey station in 2 of those 8 flights.
 - **Tight corners seen from above.** Short gutters on the pavilion and by the porch
   canopy: some ends are still missed. A survey station whose way towards the ridge a
   margin closes now moves up to 2 m along the edge; where none of those spots is free
@@ -523,11 +524,15 @@ In the order the owner chooses:
   passed 4 of 6 runs); the house type, judged by the model from the overview photos (the
   owner's detached house taken once for a townhouse's middle unit, in 38 flights); in shade, the lip's shadow on a clean gutter's bottom judged as
   silt (3 of 7 flights of one house), and the spruce's on `tree_corner`'s west gutter (2 of
-  2); eaves measured short (`two_storey_below_lip`'s
-  porch); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap,
-  photographed up to the spruce's margin since 2026-12-15: where the neighbour's eave
-  beside the spruce is taken for part of its crown, the margin reaches 1.6 m further and
-  0.9 m of the gutter is left (offline, and in 1 of 2 flights); on the owner's house, once in six flights
+  5); eaves measured short (`two_storey_below_lip`'s
+  porch), or carried on past their gutter (`tree_corner`'s porch, under the columnar
+  crown); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap: since the
+  model is asked about the neighbour's wall beside the spruce (2026-12-15), nothing of it
+  is missed offline and in 2 of 3 flights; in the third, a cell of the gap never seen,
+  within a metre of the house's outline as measured, was taken as tall as the house may
+  be (`HouseTask._unknown_cells`) and closed the view from above of 1.6 m of it; there,
+  too, the high ring laid out by the house as first seen put stations over the
+  neighbour's roof or too near the house's own (2 of the last 6 flights); on the owner's house, once in six flights
   (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
   the margins of the crowns beside the driveway.
 - **Landings in place that remain.** When PX4 reports no valid position, when its
@@ -541,7 +546,8 @@ In the order the owner chooses:
   rule rests on them until real depth data are measured (M6); the real error at 8 m is
   several times the frozen thresholds.
 - **The cost of evidence.** A Gazebo flight takes about 10 minutes, the virtual machine
-  sometimes stalls, and a finding needs several flights.
+  sometimes stalls, and a finding needs several flights. Offline, all 17 scenes take
+  about 10 minutes, 3 at a time.
 - **For the real drone**: the user confirming the house type and a townhouse unit's
   boundaries once (M3); the hold's handover to the safety pilot; real-time braking (L3)
   is not built.
