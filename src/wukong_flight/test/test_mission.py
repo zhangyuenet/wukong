@@ -619,19 +619,94 @@ def test_land_request_before_takeoff_cancels():
     assert m.phase == Phase.ABORTED
 
 
-def test_leg_timeout_brakes_and_lands():
-    m = Mission([Takeoff(5), GoTo(45, 0, 5), Land()],
-                MissionConfig(leg_timeout=0.5, max_speed=1.0))
-    v = FakeVehicle()
+def _stuck(index, north=None, east=None):
+    """Keep the vehicle from going past north or east on plan[index], as an on_tick for run()."""
+    def tick(i, mission, vehicle):
+        if mission.index == index and mission.phase == Phase.RUNNING:
+            s = vehicle.s
+            vehicle.s = replace(s, x=s.x if north is None else min(s.x, north),
+                                y=s.y if east is None else min(s.y, east))
+    return tick
 
-    def stall(i, mission, vehicle):        # the vehicle stops making progress
-        if mission.index == 1 and mission.phase == Phase.RUNNING:
-            vehicle.s = replace(vehicle.s, x=0.0)
-    phases = run(m, v, on_tick=stall)
+
+def test_a_leg_that_times_out_holds_then_goes_back_the_way_it_came():
+    """
+    Stuck half way along a leg: hold there, then back along the legs flown, and land at home.
+
+    It used to land where it was stuck: in Gazebo (row_middle) that was on a roof.
+    """
+    plan = [Takeoff(5), GoTo(20, 0, 5), GoTo(20, 20, 5), ReturnHome()]
+    m = Mission(plan, MissionConfig(leg_timeout=1.0, handover_wait=2.0))
+    v, events, held = FakeVehicle(), [], []
+    stuck = _stuck(2, east=10.0)
+
+    def tick(i, mission, vehicle):
+        stuck(i, mission, vehicle)
+        if mission.phase == Phase.HOLD:          # the setpoint sent on the last step
+            held.append(len(vehicle.setpoints) - 1)
+    phases = run(m, v, on_tick=tick, events=events)
+    assert m.failure == 'skill 3 timed out'
+    assert phases == [Phase.WAIT_READY, Phase.PRESTREAM, Phase.ARMING, Phase.RUNNING,
+                      Phase.HOLD, Phase.RUNNING, Phase.LAND, Phase.DONE]
+    assert len(held) * DT == pytest.approx(2.0, abs=0.2)      # waited for the pilot first
+    since = v.setpoints[held[0]:]
+    # Held where it was stuck, no longer pressing on to the leg's end (y=20)
+    assert all(math.hypot(sp.x - 20, sp.y - 10) < 0.6 for sp in since[:len(held)])
+    assert max(sp.y for sp in since) < 10.6
+    back = [(g.north, g.east, g.altitude) for g in m.plan[3:] if isinstance(g, GoTo)]
+    assert back == [(20, 0, 5), (0, 0, 5)]                  # along the leg first
+    assert isinstance(m.plan[-1], Land)
+    assert since[len(held)].yaw == pytest.approx(-math.pi / 2)    # facing the way back
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed    # down where it took off
+    assert any('back the way it came, 2 leg(s) and 30 m' in e for _, e in events)
+
+
+def test_a_leg_that_times_out_on_the_way_back_lands_where_it_is():
+    """No other way is left: it does not hold and go back again."""
+    plan = [Takeoff(5), GoTo(20, 0, 5), GoTo(20, 20, 5), ReturnHome()]
+    m = Mission(plan, MissionConfig(leg_timeout=1.0, handover_wait=1.0))
+    v, events = FakeVehicle(), []
+    there = _stuck(2, east=10.0)
+
+    def tick(i, mission, vehicle):
+        there(i, mission, vehicle)
+        if mission.index == 4 and mission.phase == Phase.RUNNING:   # the last leg back
+            vehicle.s = replace(vehicle.s, x=max(vehicle.s.x, 12.0))
+    phases = run(m, v, on_tick=tick, events=events)
+    assert phases.count(Phase.HOLD) == 1
     assert Phase.BRAKE in phases and m.phase == Phase.DONE
+    assert m.failure == 'skill 3 timed out'                 # the first reason stays
+    assert any('skill 5 timed out on the way back: landing where it is' in e
+               for _, e in events)
+    assert v.s.x == pytest.approx(12.0, abs=0.6) and v.s.landed
 
 
-def test_waypoints_from_flat():
+def test_a_leg_can_be_timed_out_in_simulation():
+    """MissionConfig.time_out_at_leg times that leg out halfway; a turn is not a leg."""
+    plan = [Takeoff(5), GoTo(20, 0, 5), GoTo(20, 0, 5, look_at=(20, 10)), GoTo(20, 20, 5),
+            ReturnHome()]
+    m = Mission(plan, MissionConfig(handover_wait=1.0, time_out_at_leg=2))
+    v, events = FakeVehicle(), []
+    phases = run(m, v, events=events)
+    assert m.failure == 'skill 4 timed out (for a test: leg 2, MissionConfig.time_out_at_leg)'
+    assert Phase.HOLD in phases and m.phase == Phase.DONE
+    first = m.plan[4]
+    assert (first.north, first.east, first.altitude) == (20, 0, 5)   # back along the leg
+    assert max(sp.y for sp in v.setpoints) == pytest.approx(10, abs=1.0)   # halfway along
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
+def test_a_leg_that_times_out_where_it_began_goes_back_as_from_there():
+    """Held within the arrival tolerance of the last point flown: no turn from the offset."""
+    plan = [Takeoff(5), GoTo(10, 0, 5), GoTo(10, 0, 9), GoTo(10, 3, 9), ReturnHome()]
+    m = Mission(plan, MissionConfig(leg_timeout=1.0, handover_wait=1.0))
+    v, events = FakeVehicle(), []
+    run(m, v, on_tick=_stuck(3, east=0.3), events=events)
+    assert m.failure == 'skill 4 timed out' and m.phase == Phase.DONE
+    back = [(g.north, g.east, g.altitude) for g in m.plan[4:] if isinstance(g, GoTo)]
+    assert back == [(10, 0, 5), (0, 0, 5)]                   # straight down first
+    assert m.plan[4].look_at == (10, 0)                       # facing kept, as it was
+    assert any('2 leg(s) and 14 m' in e for _, e in events)
     assert waypoints_from_flat([1, 2, 3, 4, 5, 6]) == ((1, 2, 3), (4, 5, 6))
     with pytest.raises(ValueError):
         waypoints_from_flat([1, 2])

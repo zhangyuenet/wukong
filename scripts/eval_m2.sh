@@ -13,6 +13,8 @@
 #                                           # the house type as once answered, not asked again
 #   HOLD_AT=12 ./scripts/eval_m2.sh owner_home  # hold at the 12th decision as if refused:
 #                                           # flies the hold for the pilot and what follows it
+#   TIMEOUT_AT=20 ./scripts/eval_m2.sh owner_home  # time the 20th leg of 2 m or more
+#                                           # out once halfway along: flies what follows
 #   PAUSE_AT="150 400" ./scripts/eval_m2.sh owner_home  # pause the whole simulation 150
 #                                           # and 400 s after takeoff, PAUSE_FOR s each
 #                                           # (default 15), as the virtual machine stalls
@@ -45,6 +47,7 @@ flags=()
 [ -n "${HOUSE_ANSWER:-}" ] && flags+=(--house-answer "$(realpath "$HOUSE_ANSWER")")
 [ -n "${DEPTH_RANGE:-}" ] && export WUKONG_DEPTH_RANGE="$DEPTH_RANGE"
 [ -n "${HOLD_AT:-}" ] && flags+=(--hold-at-decision "$HOLD_AT")
+[ -n "${TIMEOUT_AT:-}" ] && flags+=(--time-out-at-leg "$TIMEOUT_AT")
 
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2

@@ -29,7 +29,7 @@ class Phase(enum.Enum):
     ARMING = 'arming'           # asked for offboard + arm, waiting for both
     RUNNING = 'running'         # executing plan[index]
     BRAKE = 'brake'             # stopping where we are before landing
-    HOLD = 'hold'               # hovering for the safety pilot: no plan passes the check
+    HOLD = 'hold'               # hovering for the safety pilot (_hold, _time_out)
     LAND = 'land'               # ask PX4 to land until it does, then only watch
     DONE = 'done'               # landed and disarmed
     ABORTED = 'aborted'         # stopped commanding; PX4 or a pilot is in charge
@@ -153,6 +153,11 @@ class MissionConfig:
     command_retry: float = 1.0             # s between repeated mode/arm/land commands
     ready_timeout: float = 60.0            # s to wait for PX4 to be ready
     arm_timeout: float = 10.0
+    # A skill taking this much longer than its leg at max_speed (and its hover or
+    # decision): something keeps the drone from getting there. It holds for the
+    # safety pilot, then goes back the way it came (_time_out). It used to land where
+    # it was: in Gazebo (row_middle, 2026-11-21) that was on a roof it had flown into
+    # and sat on for nearly 30 s. On the way back, it still lands where it is.
     leg_timeout: float = 30.0              # s per leg, on top of distance / max_speed
     brake_speed: float = 0.3               # m/s, slow enough to start landing
     brake_timeout: float = 5.0             # s, land anyway after this long
@@ -164,6 +169,10 @@ class MissionConfig:
     # Simulation only, to fly the hold and what follows it: hold at this decision
     # (counted from 1) as if its plan had failed the check. 0: never.
     hold_at_decision: int = 0
+    # Simulation only, likewise: time this go-to leg out once the drone is halfway
+    # along, as if it had stopped getting anywhere. Counted from 1 among the legs of
+    # 2 m or more (many only turn in place). 0: never.
+    time_out_at_leg: int = 0
     # PX4 reporting no valid position (its estimator lost it): hold the last
     # setpoint this long, then land where it is; without a position nothing better
     # can be flown.
@@ -285,6 +294,9 @@ class Mission:
         self._land_requested = False
         self._lost_since: Optional[float] = None     # no fresh, valid vehicle state since
         self._waited = 0.0       # s waited for PX4 and flown on from: off the mission's clock
+        self._legs = 0           # go-to legs of 2 m or more started (time_out_at_leg)
+        self._test_left = -1.0       # m left on this leg when it is timed out for a test
+        self._backing_out = False    # flying the way back (_back_out)
         self._landing_since: Optional[float] = None  # PX4 first seen in its land mode
 
     # -- public -------------------------------------------------------------
@@ -421,6 +433,31 @@ class Mission:
         self.failure = self.failure or why
         self._enter(Phase.HOLD, s, out, why)
 
+    def _test_due(self, s: VehicleState) -> bool:
+        """Whether a leg timed out for a test (time_out_at_leg) is halfway along now."""
+        t = self._target
+        return (self._test_left >= 0 and t is not None
+                and math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) <= self._test_left)
+
+    def _time_out(self, s: VehicleState, out: Output) -> None:
+        """
+        Give up on the current skill: hold where the drone is, then go back the way it came.
+
+        Whatever keeps it from getting there (a roof or a crown it is pressed
+        against, a wind it cannot fly into), where it is is no place to land.
+        Holding there, not pressing on, also stops pushing into what it touches.
+        Timed out on the way back, it lands where it is: there is no other way left.
+        """
+        assert self._target is not None
+        why = f'skill {self.index + 1} timed out'
+        if self._test_left >= 0:
+            why += f' (for a test: leg {self._legs}, MissionConfig.time_out_at_leg)'
+        if self._backing_out:
+            self._brake(s, out, f'{why} on the way back: landing where it is')
+            return
+        self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        self._hold(s, out, why)
+
     def _way_back(self) -> List[Tuple[float, float, float]]:
         """
         Return the points to fly through, in order, back to above the takeoff point.
@@ -469,15 +506,22 @@ class Mission:
         if not self.flown:          # not off the ground yet: nothing to go back along
             self._brake(s, out, f'{why}: landing here')
             return
+        here = self.hold_position(s)
         way = self._way_back()
+        if math.dist(here, self.flown[-1]) >= self.config.tolerance:
+            # Held part way along a leg (it timed out): back along it first.
+            way = [self.flown[-1]] + way
+        else:
+            here = self.flown[-1]
         skills: List[Skill] = []
-        prev = self.flown[-1]
+        prev = here
         for p in way:
             ahead = (2 * p[0] - prev[0], 2 * p[1] - prev[1])
             skills.append(GoTo(*p, look_at=ahead))
             prev = p
         self.plan = self.plan[:self.index + 1] + skills + [Land()]
-        here, length = self.flown[-1], 0.0
+        self._backing_out = True
+        length = 0.0
         for p in way:
             length, here = length + math.dist(here, p), p
         self._enter(Phase.RUNNING, s, out, f'{why}: back the way it came, {len(way)} leg(s) '
@@ -524,6 +568,11 @@ class Mission:
             self._target = cur              # stop where it was going first (_to_land)
         dist = math.dist((s.x, s.y, s.z), (self._target.x, self._target.y, self._target.z))
         self._leg_limit = self.config.leg_timeout + dist / self.config.max_speed
+        self._test_left = -1.0
+        if isinstance(skill, GoTo) and dist >= 2.0:
+            self._legs += 1
+            if self._legs == self.config.time_out_at_leg:
+                self._test_left = dist / 2
         if isinstance(skill, Hover):
             self._leg_limit += skill.seconds
         elif isinstance(skill, Decide):
@@ -637,8 +686,9 @@ class Mission:
                                     'be followed: the plan and the map no longer line up')
             elif self._land_requested:
                 self._brake(s, out, 'land requested')
-            elif self.phase == Phase.RUNNING and s.t - self._skill_start > self._leg_limit:
-                self._brake(s, out, f'skill {self.index + 1} timed out')
+            elif self.phase == Phase.RUNNING and (s.t - self._skill_start > self._leg_limit
+                                                  or self._test_due(s)):
+                self._time_out(s, out)
         elif self._land_requested and self.phase in (
                 Phase.WAIT_READY, Phase.PRESTREAM, Phase.ARMING):
             if s.armed:

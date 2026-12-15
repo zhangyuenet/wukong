@@ -861,7 +861,11 @@ A hold that nobody takes over goes back the way it came after 60 s
 (`MissionConfig.handover_wait`, `Mission._back_out`) and lands at the takeoff point. Every
 leg of the way back was flown already; it cannot guard against something moved into the
 way since, the risk accepted as for a depth failure below. Until 2026-12-12 it landed
-where it held, and in the owner's scene in Gazebo that was once on the roof. Before the
+where it held, and in the owner's scene in Gazebo that was once on the roof. A leg that
+takes 30 s longer than it should (`MissionConfig.leg_timeout`) holds the same way, where
+it is, and goes back along that leg first; until 2026-12-14 it landed where it was, and
+once in Gazebo (2026-11-21) that was on a roof it had flown into. A leg of the way back
+that times out still lands where it is: no other way is left. Before the
 real drone it still needs a nearer safe spot for when the battery cannot reach home. A
 safe abort is never a safety failure ([PLAN.md](PLAN.md) section 1, outcomes); landing
 on a roof or in a tree is.
@@ -883,6 +887,7 @@ allowed actions, how long to wait, and who is in control.
 | L3 brakes, unknown obstacle ahead | Hover, add the new points to the grid, replan a detour (still meeting this class's constraints); if it cannot get past, skip the current target |
 | Several brakes in a row | End the inspection, return |
 | Return route blocked by something new | Brake, go around within the space seen; if it cannot go around, hover and wait for the safety pilot; if nobody takes over, back the way it came |
+| A leg that does not get there in time (pressed against something, a wind it cannot fly into) | Hover where it is and wait for the safety pilot; if nobody takes over, back the way it came, along that leg first |
 | Battery not enough to enter the next leg | Do not enter, return (see "Battery" above) |
 | Battery close to what return needs (unexpected drain, e.g. a headwind) | Return at once |
 

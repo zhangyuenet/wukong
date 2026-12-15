@@ -679,6 +679,18 @@ again at 21:41 (`log/eval_m2/20261207-210725/close_neighbours_prior`, 45 tasks);
 then, whenever 12 or more tasks are running at once, the sampler notes which processes
 and threads they are (`busy` in `system.jsonl`, and the busiest moment in `system.log`).
 
+**The task reports `-> hold (skill N timed out)`**
+
+A skill took 30 s longer than flying its leg at 3 m/s (plus its hover or decision)
+(`MissionConfig.leg_timeout`): something keeps the drone from getting there. It hovers
+where it is for the safety pilot for 60 s (`MissionConfig.handover_wait`), then flies
+back through the points it has flown, along the unfinished leg first, and lands at the
+takeoff point (`back the way it came` in the log). A leg of the way back that times out
+lands where it is. Until 2026-12-14 every timeout landed where it was; once (`row_middle`,
+2026-11-21) the drone had flown into a townhouse roof and sat on it, and was landed
+there. To fly this on purpose: `TIMEOUT_AT=20 OFFLINE=1 ./scripts/eval_m2.sh owner_home`
+times the 20th leg of 2 m or more out once the drone is halfway along it.
+
 **The disk filled up with PX4 logs**
 
 PX4 SITL's startup script sets `SDLOG_MODE=1` by default, which means logging from startup

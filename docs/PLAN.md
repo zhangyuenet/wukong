@@ -462,7 +462,7 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   14 of the 15 scenes plan without a problem (`sim/mission_check.py`; not `tree_corner`).
-  In Gazebo 13 have passed, some not every time. The knowledge base holds 67 episodes
+  In Gazebo 13 have passed, some not every time. The knowledge base holds 68 episodes
   and 2 skills.
 - **The owner's house** (a private scene): its latest three full flights, each with the
   simulation paused twice on purpose, all went through, with 22 right of 26 to 29
@@ -486,6 +486,8 @@ Wukong runs in simulation only. What works there:
   three points, and held once by that wall, it came back the way it came and landed at
   the takeoff point. A stall of the virtual machine no longer lands it where it is: it
   hovers for up to 30 s and flies on, as it did after each of the six pauses of 15 s.
+  Nor does a leg that times out: timed out on purpose halfway along in three flights,
+  twice over the roof, it held and came back the way it came to the takeoff point.
 
 The README's "Where the project stands" says the same for its readers, with the
 commands to see it.
@@ -525,10 +527,11 @@ In the order the owner chooses:
   the margins of the crowns beside the driveway.
 - **Landings in place that remain.** When PX4 reports no valid position, when its
   estimate resets in a way that cannot be followed (not seen in simulation), and when a
-  leg times out (once, 2026-11-21), the drone still comes down where it is. PX4 falling
-  silent (in Gazebo, the virtual machine stalling) is waited out for up to 30 s since
-  2026-12-14; it had cut 27 of the 418 flights kept short. No nearer safe spot exists
-  yet for a battery that cannot reach home.
+  leg of the way back times out, the drone still comes down where it is. Since
+  2026-12-14 PX4 falling silent (in Gazebo, the virtual machine stalling) is waited out
+  for up to 30 s, which had cut 27 of the 418 flights kept short, and a leg that times
+  out (once, 2026-11-21, on a roof it had flown into) holds and goes back the way it
+  came. No nearer safe spot exists yet for a battery that cannot reach home.
 - **Ideal sensors.** Depth without noise, no wind, PX4's position from simulation. Every
   rule rests on them until real depth data are measured (M6); the real error at 8 m is
   several times the frozen thresholds.
