@@ -416,6 +416,30 @@ def test_branch_tops_by_an_eave_are_not_its_roof():
                              unseen_gap=unseen_gap)) == 2
 
 
+def test_a_crowns_flat_top_is_no_bridge_across_a_hidden_gap():
+    # Offline, tree_corner: a flat whorl top of the spruce, at the house's corner
+    # and the gap between the houses never seen, grew any way through the gap
+    # to the neighbour's eave, and both houses were inspected as one.
+    hm = HeightMap.from_points(np.vstack([_hip_roof(*HOUSE), _hip_roof(*NEIGHBOUR),
+                                          _gutter(*HOUSE), _gutter(*NEIGHBOUR),
+                                          _ground(away_from=[HOUSE, NEIGHBOUR,
+                                                             (6.0, 22.0, -11.0, -4.5)])]),
+                               res=0.2)
+    rows, cols = np.indices(hm.top.shape)
+    n, e = hm.origin[0] + (rows + 0.5) * hm.res, hm.origin[1] + (cols + 0.5) * hm.res
+
+    def inside(n0, n1, e0, e1):
+        return (n > n0) & (n < n1) & (e > e0) & (e < e1)
+
+    rough = inside(8.0, 12.0, -11.0, -4.5) | inside(8.0, 12.4, -11.0, -7.2)
+    hm.top[rough] = np.random.default_rng(0).uniform(6.0, 10.0, rough.sum())
+    whorl = inside(10.8, 12.4, -7.2, -5.8)
+    hm.top[whorl] = 5.6
+    roof, _, _ = roof_cells(hm)
+    assert roof[hm.cell(12.3, -6.9)]                         # flat: a roof, in a crown
+    assert len(buildings(hm, (0.0, 0.0), min_height=2.5, min_area=20.0, unseen_gap=4.0)) == 2
+
+
 def test_rough_cells_a_line_wide_at_a_houses_edge_stay_with_it():
     # Scans that do not line up leave a step a cell or two wide where blocks meet.
     # 扫描没对齐时，高低屋面交界处会留下一两格宽的台阶，它们仍属于房子。

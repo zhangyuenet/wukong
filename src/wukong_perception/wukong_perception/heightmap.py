@@ -157,7 +157,10 @@ def buildings(hm: HeightMap, takeoff: Tuple[float, float], min_height: float = 1
     grown = _dilate(solid, k)
     if unseen_gap > 0:
         # From roofs only: the twigs of a bare tree are no bridge. 只从屋面出发。
-        grown |= _through_unseen(hm, roof, uphill, unseen_gap / 2, open_from, drop)
+        # Nor a crown's flat top: offline, tree_corner's spruce, a whorl's top
+        # at the house's corner, flat, grew any way across the gap hidden to
+        # the neighbour, and both houses were inspected as one.
+        grown |= _through_unseen(hm, roof & ~crown, uphill, unseen_gap / 2, open_from, drop)
     labels, n = _label(grown)
     out = []
     for lab in range(1, n + 1):

@@ -130,12 +130,18 @@ is still hard:
   points the gimbal camera at such pieces, outlines them on the photo and asks the model
   what they are. Where the model says a building and a piece lies on the prior's
   building as a whole, it keeps a building's 2 m; a tree the model got wrong would still
-  have to lie on that building. In the 17 flights flown with it, the model was asked 61
-  times, one to six times a flight, about the neighbours' walls, eaves and shed and the
-  house's own roof edge, and every answer was right. Replayed with the looks, 6 of the 8 flights
-  that had lost a survey station to such a piece, and replay as flown, keep it, the held
-  one among them; what only the frames on the way see, and a small piece standing alone,
-  are not shown to the model yet. Away from the prior's buildings, a gable seen
+  have to lie on that building. On the owner's house, in the 17 flights flown with it, the
+  model was asked 61 times, one to six times a flight, about the neighbours' walls, eaves
+  and shed and the house's own roof edge, and every answer was right. Replayed with the
+  looks, 6 of the 8 flights that had lost a survey station to such a piece, and replay as
+  flown, keep it, the held one among them; what only the frames on the way see, and a
+  small piece standing alone further off, are not shown to the model yet. With no site
+  prior, a neighbour whose roof the scans measured stands in for the prior's building
+  (2026-12-15): on `tree_corner` a piece of the neighbour's wall beside the spruce,
+  joined to the spruce's crown, had kept 0.9 m of the house's west gutter out of every
+  photo offline. Asked about, it is a building; offline the scene now plans without a
+  problem, and in three flights the model was asked 8 times, every answer right, and
+  nothing was lost to such a piece. Away from these buildings, a gable seen
   in pieces is still taken for a bare crown, and a gable end for an eave, which costs a
   survey station or a wrong section; once the west end of the house's own roof was
   taken for a crown, and the north-west gutter was not found at all.
@@ -221,8 +227,9 @@ roof's edge, photographed all 12 gutter sections from above and judged all 12 ri
 the debris in the 4 sections that have it among them; the true flight stayed over the
 lot and 3 m from every branch. Flown again on 2026-12-07 with the three overview photos:
 12 of 12. `tree_corner` (a neighbour 3.5 m away, a spruce in front
-of the gap) does not pass yet: the south half of the gutter facing the neighbour has no
-viewpoint. This section follows the hardest scene Wukong can take on as that changes.
+of the gap) passes offline but not yet in Gazebo: its porch eave is carried on past the
+gutter under a columnar crown. This section follows the hardest scene Wukong can take on
+as that changes.
 
 **Simulation-stage software.** These results cover the test scenes and sensor
 assumptions described in the guide. They do not establish readiness for
@@ -317,11 +324,15 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   先验没有可以比对的东西，仍被当成光枝树冠：它在很多次飞行中让无人机少了一个测绘站点，
   还有两次因此悬停。现在无人机把云台相机对准这样的几块，在照片上圈出来，问模型那是
   什么。模型说是建筑、而且一块整体落在先验的那栋建筑上时，它按建筑保持 2 米；模型若把
-  树说成建筑，这棵树也还得整体落在那栋建筑上才算数。用上它的 17 次飞行共问了模型 61 次，
-  每次飞行一到六次（邻居的墙、屋檐和棚屋，以及自家屋顶的边缘），模型每次都答对。按回放，曾因
-  这样的一块少了测绘站点、又能按原样回放的 8 次飞行中，有 6 次能保住站点，悬停的那次也在其中；只在
-  途中深度帧里看到的部分、单独的一小块，还不会拿去问模型。离开先验的建筑，
-  零碎看到的山墙仍会被当成光枝树冠，山墙端会被当成屋檐，代价是少一个测绘站点或错一段；
+  树说成建筑，这棵树也还得整体落在那栋建筑上才算数。在业主房子上，用上它的 17 次飞行共问了
+  模型 61 次，每次飞行一到六次（邻居的墙、屋檐和棚屋，以及自家屋顶的边缘），模型每次都
+  答对。按回放，曾因这样的一块少了测绘站点、又能按原样回放的 8 次飞行中，有 6 次能保住
+  站点，悬停的那次也在其中；只在途中深度帧里看到的部分、离得较远的单独一小块，还不会拿去
+  问模型。没有场地先验时，扫描测到屋顶的邻居房子代替先验里的建筑（2026-12-15）：在
+  `tree_corner` 上，云杉旁邻居墙的一块曾被并进云杉的树冠，离线时让房子西侧水槽有 0.9 米
+  始终拍不到。现在拿去问模型，答案是建筑；离线时这个场景的规划不再有问题，三次飞行共问了
+  模型 8 次，全部答对，没有再因为这样的碎块丢掉什么。离开这些建筑，零碎看到的山墙仍会被
+  当成光枝树冠，山墙端会被当成屋檐，代价是少一个测绘站点或错一段；
   有一次房子自己屋顶的西端被当成了树冠，西北水槽完全没找到。
 - **虚拟机卡顿。** 虚拟机偶尔会卡住，整个仿真（包括 PX4）停下几秒。以前 1 秒收不到 PX4
   的消息，无人机就原地降落：保留的 418 次飞行中有 27 次因此中途结束，有一次落在了房子的
@@ -386,8 +397,8 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 
 最近一次评测（2026-12-06）中，它在 12 个站点测绘（其中 7 个在屋檐内侧的屋顶上方），
 从上方拍了全部 12 段水槽，12 段全部判对，包括有杂物的 4 段；真实航迹始终在地块上方，
-离每根树枝 3 米以外。2026-12-07 换成三张概览照后重飞：12 段全对。`tree_corner`（邻居隔 3.5 米，缝隙前有一棵云杉）还不能通过：朝向
-邻居那条水槽的南半段找不到视点。本节会随着 Wukong 能应对的最复杂场景更新。
+离每根树枝 3 米以外。2026-12-07 换成三张概览照后重飞：12 段全对。`tree_corner`（邻居隔 3.5 米，缝隙前有一棵云杉）离线已能通过，在
+Gazebo 中还不能：门廊屋檐在柱状树冠下被延伸到了没有水槽的地方。本节会随着 Wukong 能应对的最复杂场景更新。
 
 **当前处于仿真阶段。** 已有结果适用于指南所述的场景和传感器假设，不能作为真机
 在住宅周边自主飞行的依据。
