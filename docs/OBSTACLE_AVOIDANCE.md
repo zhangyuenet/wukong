@@ -459,8 +459,23 @@ tree crown or under a porch roof are not.
       (`classify.on_buildings`). Replayed with each look answered at once by the
       scene's truth, 6 of the 10 flights that skipped a high ring station and replay as
       flown no longer skip it, the held one among them; in two, no crown on a building
-      was in the way. Not looked at yet: what only the frames on the way saw, and
-      pieces under half a square metre standing alone.
+      was in the way. Not looked at yet: what only the frames on the way saw.
+      A look needs less of a piece nearer (2026-12-15, `HouseTask._look_need`): as much
+      as is as large in the picture as half a square metre at 10 m, and no less than
+      0.2 m². On tree_corner a strip of a neighbour's eave, 0.36 m² when the drone was
+      1.6 m from it, was taken for a crown; it measured more only once the drone was
+      20 m off, and its 3 m then closed the way home: the drone came home without a
+      photo.
+      With no site prior (2026-12-15), the neighbours the scans tell by their roofs
+      stand in for its buildings (`house_task.measured_pieces`). A piece is a
+      neighbour's when the model has called most of its cells a building and 90% of
+      it lies within half a metre of that neighbour's convex outline, no higher than
+      half a metre over the highest point measured of it; the model's word is the only
+      support, since a piece holding roof would have been told a building by the roofs.
+      What it says still narrows nothing by itself. The house to inspect is left out:
+      a neighbour is a building all of whose cells lie more than 1 m outside the
+      house's outline as measured, so the house's own crowns, by which the photos are
+      flown, are told by the frozen rules alone.
 
     The rest of the prior, its trees above all, stays wherever it is, seen or not: of a
     bare tree the depth cameras see some branches and, between them, the ground. A tree
@@ -1176,7 +1191,10 @@ review, and items 12–16 were added)
    - Townhouse rows: from each side only one slope is seen, and the strip along the ridge
      is more than 10 m from both. Pieces separated only by cells not seen count as one
      building (`unseen_gap`), and before crossing the roof the drone first looks from above
-     the roof surface already seen. A row is taken to extend 15 m beyond the part seen
+     the roof surface already seen. Only a roof grows across such cells, up its slope
+     (any way from a flat one), and not a roof inside a crown (2026-12-15): offline, a
+     flat whorl of tree_corner's spruce at the house's corner grew across the gap to
+     the neighbour, and both houses were inspected as one. A row is taken to extend 15 m beyond the part seen
      (`row_extension`), but not at the end where the target unit ends the whole row.
    - Slopes: the space swept on a slope is lower than the route (section 4, L2, "Swept
      space on a slope is lower"), so the slope is gentler for the range (18.1° at 10 m), a

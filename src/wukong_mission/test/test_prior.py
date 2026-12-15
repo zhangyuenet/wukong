@@ -4,13 +4,15 @@
 
 import dataclasses
 import math
+import types
 
 import numpy as np
 import pytest
 from wukong_flight.skills import check_plan, Decide, GoTo, Land, Limits, TakePhoto
 from wukong_mission.classify import WhatIsIt
 from wukong_mission.gutter_task import GutterRequest
-from wukong_mission.house_task import HouseTask, LOOK_AT, SURVEY_STEP, WHAT_IT_IS
+from wukong_mission.house_task import (HouseTask, LOOK_AT, measured_pieces, SEEN_BUILDINGS,
+                                       SEEN_OTHER, SURVEY_STEP, WHAT_IT_IS)
 from wukong_mission.judge import FakeJudge
 from wukong_mission.prior import (agreed_pieces, building_cells, building_labels, load_prior,
                                   measured_as_given, over_column, place, place_each,
@@ -18,7 +20,7 @@ from wukong_mission.prior import (agreed_pieces, building_cells, building_labels
                                   save_heights, SitePrior, target_mask, unplaced, whole_pieces,
                                   zones)
 from wukong_mission.world import load_world, WorldMap
-from wukong_perception.heightmap import HeightMap, Rectangle
+from wukong_perception.heightmap import crowns, HeightMap, Rectangle
 
 RES = 0.5
 ORIGIN = (-5.0, -20.0)
@@ -546,12 +548,13 @@ def _facing(turn, eye):
     return math.atan2(turn.look_at[1] - eye[1], turn.look_at[0] - eye[0])
 
 
-def _surveying(said, between=False, wall=None):
+def _surveying(said, between=False, wall=None, least=None):
     """
     Set up the owner's case in flight: the house's roof and, across the gap, the wall alone.
 
     The prior placed already, the gimbal camera on; between: a tall crown stands in
     the gap, between the drone and the wall; wall: the wall's points, if not all of it.
+    least: the least a look needs (SurveyConfig.look_least), if not as configured.
     """
     p, placed, whole = _owners_case()
     wall = whole if wall is None else wall
@@ -564,6 +567,8 @@ def _surveying(said, between=False, wall=None):
     t.depth = _Scans(np.vstack(pts))
     t.placement, t._placed_for = placed, 1
     t.gimbal, t.classifier = True, said
+    if least is not None:
+        t.survey = dataclasses.replace(t.survey, look_least=least)
     return t
 
 
@@ -620,8 +625,9 @@ def test_a_wall_seen_in_pieces_is_one_look():
     seen, built, _ = t._roofs_seen(hm)
     agreed = t._agreed_buildings(hm, seen & ~built)
     assert all(agreed[hm.cell(n + 0.3, 7.7)] for n in (10.0, 12.0, 14.0, 16.0))
+    # Apart, each is less than a look needs, near or far (look_least as look_area).
     t = _surveying(_Says(), wall=np.vstack([_wall(n, n + 0.6, 7.5, 7.9, 4.0)
-                                            for n in (10.0, 14.0)]))
+                                            for n in (10.0, 14.0)]), least=0.5)
     t.survey = dataclasses.replace(t.survey, look_join=1.0)
     assert t._look_candidates(t._heightmap()) == []           # apart: each too small
 
@@ -650,10 +656,11 @@ def test_the_answer_holds_only_for_what_the_photo_shows():
     assert agreed[hm.cell(14.3, 7.7)] and agreed[hm.cell(16.3, 7.7)]
     assert not agreed[hm.cell(10.3, 7.7)] and not agreed[hm.cell(12.3, 7.7)]
     assert t._look_candidates(hm) == []                       # not looked at again
-    # Turned further, less than a look's area is in the picture: nothing asked or confirmed.
+    # Turned further, less than a look needs is in the picture (look_least as look_area
+    # here): nothing asked or confirmed.
     said = _Says()
     t = _surveying(said, wall=np.vstack([_wall(n, n + 0.6, 7.5, 7.9, 4.0)
-                                         for n in (10.0, 12.0, 14.0, 16.0)]))
+                                         for n in (10.0, 12.0, 14.0, 16.0)]), least=0.5)
     skills, _, _ = t._look(SURVEY_STEP, eye)
     t.on_photo(skills[1].label, 'look.jpg', (*eye[:3], math.radians(15.0), 0.0, 0.0,
                                              -0.9, 0.0))
@@ -664,17 +671,17 @@ def test_the_answer_holds_only_for_what_the_photo_shows():
 
 def test_no_look_at_what_the_photo_would_show_too_little_of(monkeypatch):
     """
-    Half of a small piece hidden: what the photo would show is under look_area, so no photo.
+    Half of a small piece hidden: what the photo would show is under what a look needs.
 
     In sight whole, the same piece is photographed (20261213-225523 photographed 0.56 m^2
-    half hidden, and could not ask).
+    half hidden, and could not ask). Here a look needs look_area, near or far.
     """
     eye = (14.0, 3.0, 10.0, 0.0)
-    t = _surveying(_Says(), wall=_wall(13.0, 14.0, 7.5, 7.9, 4.0))
+    t = _surveying(_Says(), wall=_wall(13.0, 14.0, 7.5, 7.9, 4.0), least=0.5)
     found = t._look_candidates(t._heightmap())
     assert len(found) == 1 and 0.5 <= len(found[0]) * 0.04 < 1.0
     assert t._look(SURVEY_STEP, eye) is not None
-    t = _surveying(_Says(), wall=_wall(13.0, 14.0, 7.5, 7.9, 4.0))
+    t = _surveying(_Says(), wall=_wall(13.0, 14.0, 7.5, 7.9, 4.0), least=0.5)
 
     def half(hm, eye, piece, **kw):
         return np.arange(len(piece)) < (len(piece) + 1) // 2
@@ -738,3 +745,125 @@ def test_no_look_at_what_is_far_hidden_or_without_a_gimbal_camera():
     t = _surveying(_Says())
     t.gimbal = False
     assert t._look(SURVEY_STEP, eye) is None
+
+
+def test_a_small_piece_is_looked_at_from_near_and_not_from_far():
+    """
+    A piece under look_area is looked at from where it is as large in the picture.
+
+    As large as look_area at look_range (_look_need), and no less than look_least. On
+    tree_corner (20261214-201128) a strip of a neighbour's eave, 0.36 m^2 1.6 m from
+    the drone, was taken for a crown, and later closed the way home.
+    """
+    piece = _wall(14.0, 14.4, 7.5, 7.9, 4.0)
+    t = _surveying(_Says(), wall=piece)
+    found = t._look_candidates(t._heightmap())
+    assert len(found) == 1
+    assert t.survey.look_least <= len(found[0]) * 0.04 < t.survey.look_area
+    assert t._look(SURVEY_STEP, (14.2, 5.5, 7.0, 0.0)) is not None          # 3.7 m off
+    t = _surveying(_Says(), wall=piece)
+    assert t._look(SURVEY_STEP, (14.2, 1.0, 12.0, 0.0)) is None             # 10.4 m off
+    assert t._look_need((14.2, 1.0, 12.0), found[0]) == pytest.approx(t.survey.look_area)
+
+
+def test_with_no_prior_a_piece_lies_on_a_neighbour_measured_only_as_a_whole():
+    """
+    measured_pieces: what the model confirmed, on a neighbour's outline, no higher than it.
+
+    A neighbour's roof 6 m high, seen but for a strip by its west edge; a strip there,
+    as tall as its eave, a piece 2 m off it, and one standing over its edge 3 m higher.
+    """
+    top = np.full((60, 60), np.nan)
+    neighbour = np.zeros(top.shape, dtype=bool)
+    neighbour[10:51, 30:51] = True
+    neighbour[20:41, 30:32] = False                   # its west edge, not seen as roof
+    top[neighbour] = 6.0
+    hm = HeightMap((0.0, 0.0), 0.2, top, 0.0)
+    strip = [(i, j) for i in range(20, 41) for j in (30, 31)]
+    off = [(i, j) for i in range(20, 31) for j in range(15, 20)]
+    over = [(i, j) for i in range(45, 48) for j in range(27, 30)]
+    ij = np.array(strip + off + over)
+    h = np.array([5.2] * len(strip) + [4.0] * len(off) + [9.6] * len(over))
+    every = np.ones(len(ij), dtype=bool)
+    ok = measured_pieces(hm, [neighbour], ij, h, every)
+    assert ok[:len(strip)].all() and not ok[len(strip):].any()
+    assert not measured_pieces(hm, [neighbour], ij, h, None).any()
+    assert not measured_pieces(hm, [], ij, h, every).any()
+    few = np.zeros(len(ij), dtype=bool)
+    few[:len(strip) // 3] = True                      # a third of the strip said a building
+    assert not measured_pieces(hm, [neighbour], ij, h, few).any()
+
+
+def _neighbour_seen_in_part(said, house=Rectangle((15.0, 0.0), 14.0, 9.0, 0.0)):
+    """
+    Set up a scene with no site prior: the house, and a neighbour 3 m east.
+
+    The neighbour's roof is seen but for a strip by its west edge, and its wall under
+    that edge, from the side. The frozen rules take that wall for a crown, as they took
+    a strip of tree_corner's neighbour's eave (20261214-201128): here it is taken out of
+    the buildings found, as they did there. house: the house's outline as measured.
+    """
+    t = _task(None)
+    near = _points(lambda n, e: (n < 22.0) & ((e < 5.0) | (e > 9.0) | (n < 10.0) | (n > 18.0)),
+                   step=0.1)
+    t.depth = _Scans(np.vstack([near, _wall(10.6, 17.4, 7.5, 7.9, 4.0)]))
+    t.gimbal, t.classifier = True, said
+    t.full_rect = house
+    found = HouseTask._buildings_seen
+
+    def seen_as_in_flight(self, hm):
+        seen, pieces, _ = found(self, hm)
+        wall = np.zeros(hm.top.shape, dtype=bool)
+        (i0, j0), (i1, j1) = hm.cell(10.6, 7.5), hm.cell(17.35, 7.85)
+        wall[i0:i1 + 1, j0:j1 + 1] = True
+        pieces = [c & ~wall for c in pieces]
+        built = np.any(pieces, axis=0)
+        return seen, pieces, crowns(hm, seen & ~built, min_top=self.survey.min_building_height)
+    t._buildings_seen = types.MethodType(seen_as_in_flight, t)
+    return t
+
+
+def test_with_no_prior_what_a_model_says_is_a_neighbour_s_and_lies_on_it_is_a_building():
+    """
+    The neighbour's wall taken for a crown is photographed and the model asked.
+
+    Said a building, it is the neighbour's (2 m, not a crown's 3 m): it lies on the
+    neighbour as measured, as a whole (measured_pieces). Said a tree, it stays a crown.
+    """
+    said = _Says()
+    t = _neighbour_seen_in_part(said)
+    hm = t._heightmap()
+    zones = t._seen_zones(hm)
+    assert zones[1].name == SEEN_OTHER and zones[1].height_at(14.0, 7.7) is not None
+    found = t._look_candidates(hm)
+    assert len(found) == 1
+    assert found[0][:, 1].min() > 7.3 and found[0][:, 1].max() < 8.1
+    eye = (14.0, 3.0, 10.0, 0.0)
+    skills, _, _ = t._look(SURVEY_STEP, eye)
+    t.on_photo(skills[1].label, 'look.jpg', (*eye[:3], _facing(skills[0], eye), 0.0, 0.0,
+                                             -0.9, 0.0))
+    t._what_it_is()
+    assert len(said.shown) == 1 and t.looks[0]['building']
+    zones = t._seen_zones(hm)
+    assert zones[0].name == SEEN_BUILDINGS and zones[0].height_at(14.0, 7.7) is not None
+    assert zones[1].height_at(14.0, 7.7) is None
+    assert t._look_candidates(hm) == [] and t._look(SURVEY_STEP, eye) is None
+    t = _neighbour_seen_in_part(_Says('tree'))
+    skills, _, _ = t._look(SURVEY_STEP, eye)
+    t.on_photo(skills[1].label, 'look.jpg', (*eye[:3], _facing(skills[0], eye), 0.0, 0.0,
+                                             -0.9, 0.0))
+    t._what_it_is()
+    assert t._seen_zones(hm)[1].height_at(14.0, 7.7) is not None
+
+
+def test_with_no_prior_nothing_of_the_house_to_inspect_is_shown_to_the_model():
+    """
+    The house's own crowns are told by the frozen rules alone (HouseTask._neighbours).
+
+    Before the house is found nothing is a neighbour; a building within a metre of the
+    house's outline as measured is the house's.
+    """
+    assert _neighbour_seen_in_part(_Says(), house=None)._look_candidates(
+        _neighbour_seen_in_part(_Says())._heightmap()) == []
+    t = _neighbour_seen_in_part(_Says(), house=Rectangle((15.0, 3.0), 14.0, 14.0, 0.0))
+    assert t._look_candidates(t._heightmap()) == []
