@@ -210,6 +210,7 @@ def build(cfg: Sequence[dict], footprints: Dict[str, List[Sequence[Point]]],
         name = f'tree_{i + 1}_{kind}'
         models.append(_model(name, rows, COLORS[kind]))
         truth.append({'name': name, 'kind': kind, 'at': list(at), 'height': height,
+                      'trimmed_by': list(tc.get('trimmed_by', [])),
                       'boxes': [[round(v, 4) for v in r] for r in rows]})
     return ''.join(models), truth
 
@@ -267,11 +268,82 @@ def envelope(tree: dict) -> Tuple[float, float, float, float]:
     return n, e, radius, float(corners[..., 2].max())
 
 
+# Conifers whose crowns hide what is behind them: a spruce's whorls and an arborvitae
+# are dense, needles to the branch tips, so a camera does not see a gutter through them
+# (the owner, 2026-12-14). The scene's boxes leave gaps between the whorls: through
+# them, the expectation saw 86 % of tree_corner's west gutter's south end from 8 m
+# beyond the spruce, a view the drone never takes. A bare deciduous crown still shows
+# what lies behind its branches.
+DENSE = ('spruce', 'columnar')
+CROWN_BAND = 0.5                          # m: the crown's reach is taken per band of height
+SIGHT_STEP = 0.1                          # m between the points tested along a sight line
+
+
+class Crown:
+    """
+    A dense crown as a solid: within its branches' reach of the trunk, band by band.
+
+    The reach of a band is the furthest any branch box in it reaches from the
+    trunk; the outlines the tree was trimmed by (with their overhang) are cut out,
+    as its branches were.
+    """
+
+    def __init__(self, tree: dict, keep_out: Sequence[Sequence[Point]] = ()) -> None:
+        c, h, r = raycast.boxes_from(tree['boxes'])
+        signs = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])
+        corners = c[:, None, :] + np.einsum('bkj,bsj->bsk', r, signs[None] * h[:, None, :])
+        self.n, self.e = (float(v) for v in tree['at'])
+        reach = np.hypot(corners[..., 0] - self.e, corners[..., 1] - self.n).max(axis=1)
+        low, high = corners[..., 2].min(axis=1), corners[..., 2].max(axis=1)
+        bands = int(math.ceil(float(high.max()) / CROWN_BAND))
+        self.reach = np.zeros(bands)
+        for k in range(bands):
+            on = (low < (k + 1) * CROWN_BAND) & (high > k * CROWN_BAND)
+            self.reach[k] = reach[on].max() if on.any() else 0.0
+        self.keep_out = [list(p) for p in keep_out]
+
+    def holds(self, enu: np.ndarray) -> np.ndarray:
+        """Return which of the points (east, north, up) lie inside the crown."""
+        k = np.floor(enu[:, 2] / CROWN_BAND).astype(int)
+        ok = (k >= 0) & (k < len(self.reach))
+        r = np.where(ok, self.reach[np.clip(k, 0, len(self.reach) - 1)], 0.0)
+        inside = ok & (np.hypot(enu[:, 0] - self.e, enu[:, 1] - self.n) <= r)
+        for i in np.flatnonzero(inside):
+            if any(_inside((enu[i, 1], enu[i, 0]), poly) for poly in self.keep_out):
+                inside[i] = False
+        return inside
+
+    def hides(self, cam: np.ndarray, target: np.ndarray, short: float) -> bool:
+        """Whether the crown lies on the sight line from cam to target, short of it by short m."""
+        d = target - cam
+        length = float(np.linalg.norm(d)) - short
+        if length <= 0:
+            return False
+        # Nowhere near: no point of the line within the widest reach of the trunk.
+        a, b = cam[:2], cam[:2] + d[:2] * length / float(np.linalg.norm(d))
+        t0 = np.array([self.e, self.n])
+        ab = b - a
+        f = 0.0 if not ab.any() else float(np.clip(np.dot(t0 - a, ab) / np.dot(ab, ab), 0, 1))
+        if np.linalg.norm(a + f * ab - t0) > self.reach.max():
+            return False
+        s = np.arange(0.0, length, SIGHT_STEP)
+        pts = cam + np.outer(s / float(np.linalg.norm(d)), d)
+        return bool(self.holds(pts).any())
+
+
+def dense_crowns(obstacles: Sequence[dict], buildings: Sequence[dict]) -> List[Crown]:
+    """Return the crowns of the truth's conifers (DENSE), cut where they were trimmed."""
+    outlines = {b['name']: [f['corners'] for f in b.get('footprints', [])] for b in buildings}
+    return [Crown(o, [p for name in o.get('trimmed_by', []) for p in outlines.get(name, [])])
+            for o in obstacles if o.get('kind') in DENSE]
+
+
 def expectation(start: Point, end: Point, height: float, outward_bearing: float,
                 tris: np.ndarray, boxes: raycast.Boxes, limits: dict,
                 home: Point = (0.0, 0.0),
                 envelopes: Sequence[Tuple[float, float, float, float]] = (),
-                lot: Sequence[Point] = (), above: bool = False) -> Tuple[bool, str]:
+                lot: Sequence[Point] = (), above: bool = False,
+                crowns: Sequence[Crown] = ()) -> Tuple[bool, str]:
     """
     Whether a gutter segment can be photographed from a viewpoint clear of everything.
 
@@ -280,7 +352,8 @@ def expectation(start: Point, end: Point, height: float, outward_bearing: float,
     is crown), within the altitude limits and the distance from home, and over
     the owner's lot if there is one. Whether
     it is hidden is asked of the boxes themselves: through the gaps between
-    branches a gutter can be seen. Photographed from the side: from there SEEN of the
+    branches a gutter can be seen, but not through crowns (dense ones, DENSE: Crown).
+    Photographed from the side: from there SEEN of the
     segment's points on its lip are in view, unhidden, and no more than MAX_DOWN_DEG
     below the camera. above: or else from above with the gimbal camera (sensor class
     A+D), as the drone's viewpoints from above are (pathplan.AboveConfig): straight
@@ -330,7 +403,11 @@ def expectation(start: Point, end: Point, height: float, outward_bearing: float,
         # does not). 在外沿前 0.3 米以外的遮挡才算（水槽本身不算）。
         t = np.minimum(raycast.hit_triangles(cam, d, tris) if len(tris) else np.inf,
                        raycast.hit_boxes(cam, d, boxes))
-        return float(((t * dist >= dist - 0.3) & ~steep).mean())
+        shown = (t * dist >= dist - 0.3) & ~steep
+        for i in np.flatnonzero(shown):
+            if any(c.hides(cam, tgt[i], 0.3) for c in crowns):
+                shown[i] = False
+        return float(shown.mean())
 
     side = clear([(mid + s * along + d * out, lip + up) for d in STANDOFFS for up in ABOVES
                   for s in SHIFTS])

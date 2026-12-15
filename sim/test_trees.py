@@ -136,6 +136,43 @@ def test_the_perception_check_surveys_the_trees_too():
     assert near.sum() > 20                       # the street light, 5.5 m to the west
 
 
+def test_a_conifer_crown_is_solid_but_where_it_was_trimmed():
+    _, truth = _tree(trimmed_by=['house'])
+    crown = trees.Crown(truth[0], HOUSE)
+    n, e = truth[0]['at']
+    pts = np.array([(e + 1.0, n - 1.0, 5.0),    # among the branches, between whorls or not
+                    (e + 1.5, n + 2.2, 2.0),    # inside the house's outline: branches cut there
+                    (e - 6.0, n, 5.0),          # beyond the branches' reach
+                    (e, n, 20.0)])              # above the top
+    assert crown.holds(pts).tolist() == [True, False, False, False]
+    assert trees.Crown(truth[0]).holds(pts).tolist() == [True, True, False, False]
+    # A bare deciduous crown stays as its branches are.
+    _, bare = _tree('deciduous', height=11.0, crown_base=3.0, crown_radius=5.0)
+    assert trees.dense_crowns(bare, []) == []
+
+
+def test_a_gutter_behind_a_spruce_is_not_expected_seen_through_its_whorls():
+    """tree_corner's west gutter, south end: seen only through the spruce, 8 m beyond it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    world = os.path.join(here, 'generated', 'tree_corner', 'wukong_tree_corner.sdf')
+    if not os.path.isfile(world):
+        pytest.skip('sim/generated/tree_corner is missing: python3 sim/scenario.py '
+                    'sim/scenarios/tree_corner.yaml')
+    import json
+    with open(os.path.join(here, 'generated', 'tree_corner', 'truth.json')) as f:
+        truth = json.load(f)
+    tris, boxes = raycast.load_triangles(world), raycast.load_boxes(world)
+    env = [trees.envelope(o) for o in truth['obstacles']]
+    west = next(g for g in truth['gutters'] if g['name'] == 'main west gutter')
+    seg = west['segments'][0]
+    args = (tuple(seg['from']), tuple(seg['to']), west['height'], west['side_bearing_deg'],
+            tris, boxes, LIMITS)
+    assert trees.expectation(*args, envelopes=env, above=True) == (True, 'side')
+    crowns = trees.dense_crowns(truth['obstacles'], truth['buildings'])
+    ok, why = trees.expectation(*args, envelopes=env, above=True, crowns=crowns)
+    assert not ok and 'branches or the house hide it' in why
+
+
 def _gap_scene():
     """Return a house 5.5 m tall and a neighbour 9 m tall 3 m east of it: a gap no drone fits."""
     walls = raycast.boxes_from([[0.0, 15.0, 2.75, 0, 0, 0, 8.0, 12.0, 5.5],

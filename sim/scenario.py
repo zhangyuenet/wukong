@@ -266,6 +266,7 @@ def expect_segments(truth: dict, world_path: str, limits: dict) -> None:
     tris = raycast.load_triangles(world_path)
     boxes = raycast.load_boxes(world_path)
     envelopes = [trees.envelope(t) for t in truth.get('obstacles', [])]
+    crowns = trees.dense_crowns(truth.get('obstacles', []), truth.get('buildings', []))
     lot = [tuple(p) for p in truth.get('lot', [])]
     for g in truth['gutters']:
         if not g.get('target', True):
@@ -273,7 +274,8 @@ def expect_segments(truth: dict, world_path: str, limits: dict) -> None:
         for seg in g['segments']:
             ok, what = trees.expectation(tuple(seg['from']), tuple(seg['to']), g['height'],
                                          g['side_bearing_deg'], tris, boxes, limits,
-                                         envelopes=envelopes, lot=lot, above=True)
+                                         envelopes=envelopes, lot=lot, above=True,
+                                         crowns=crowns)
             seg['expect'] = 'photo' if ok else 'skip'
             # From above only: class A (no gimbal camera) need not photograph it.
             # 只能从上方拍：A 级（没有云台相机）可以不拍。
