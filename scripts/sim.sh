@@ -91,6 +91,22 @@ if [ "$MODEL" = gz_x500_wukong ]; then
     export GZ_SIM_RESOURCE_PATH="$WUKONG_ROOT/sim/generated/models:$GZ_SIM_RESOURCE_PATH"
     export PX4_SYS_AUTOSTART=4019
 fi
+# Our Gazebo system plugins (sim/plugins), built when missing or older than their
+# source. The worlds load WukongShadowTextureSize: the sun's shadows drawn finely
+# enough that a photo of them shows no steps (sim/plugins/shadow_texture_size.cc).
+PLUGIN_DIR="$WUKONG_ROOT/sim/generated/plugins"
+PLUGIN_LIB="$PLUGIN_DIR/libWukongShadowTextureSize.so"
+if [ ! -f "$PLUGIN_LIB" ] || [ -n "$(find "$WUKONG_ROOT/sim/plugins" -type f -newer "$PLUGIN_LIB")" ]; then
+    echo "[sim] building sim/plugins"
+    mkdir -p "$PLUGIN_DIR"
+    if ! { cmake -S "$WUKONG_ROOT/sim/plugins" -B "$PLUGIN_DIR/build" \
+               -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PLUGIN_DIR" >"$PLUGIN_DIR.log" 2>&1 &&
+           cmake --build "$PLUGIN_DIR/build" >>"$PLUGIN_DIR.log" 2>&1; }; then
+        echo "[sim] could not build sim/plugins: see $PLUGIN_DIR.log" >&2
+        exit 1
+    fi
+fi
+export GZ_SIM_SYSTEM_PLUGIN_PATH="$PLUGIN_DIR${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
 echo "[sim] model $MODEL, world $WORLD"
 
 # Trim old logs to their limits (see scripts/clean_logs.sh). 启动前把旧日志清理到上限以内。
