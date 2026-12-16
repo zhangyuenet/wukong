@@ -75,6 +75,15 @@
       <uri>model://wukong_house</uri>
       <pose>0 15 0 0 0 0</pose>
     </include>
+    <!-- The sun's shadows drawn finely enough that a photo of them shows no steps
+         (sim/plugins/shadow_texture_size.cc, sim/scenario.py SHADOW_TEXTURE_SIZE). -->
+    <model name="wukong_shadow_settings">
+      <static>true</static>
+      <link name="link"/>
+      <plugin filename="WukongShadowTextureSize" name="wukong::ShadowTextureSize">
+        <size>2048</size>
+      </plugin>
+    </model>
     <light name="sunUTC" type="directional">
       <pose>0 0 500 0 -0 0</pose>
       <cast_shadows>true</cast_shadows>

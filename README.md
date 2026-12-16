@@ -58,7 +58,9 @@ What works in simulation today:
   in time; no Gemini model passes yet (one is too slow, one too often wrong).
 - **Testing.** 15 public test scenes, each scored against its ground truth; every
   flight's decisions can be replayed offline. 13 have passed in Gazebo, some not every
-  time (townhouse rows; a shadow in a shaded gutter taken for silt). `tree_corner` (the
+  time (townhouse rows). The simulator now draws the sun's shadows finer (2026-12-15):
+  the lip's shadow in a shaded gutter, once drawn in steps and specks, is no longer
+  taken for silt. `tree_corner` (the
   gutters by a spruce, across a narrow gap from a neighbour) and `two_storey_below_lip`
   (a porch eave not found) do not pass yet.
 
@@ -277,7 +279,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   用例才能飞。Claude 117 个用例全部答对且及时；还没有通过的 Gemini 模型（一个太慢，
   一个错得太多）。
 - **测试。** 15 个公开测试场景，每个都按真值评分；每次飞行的决策都能离线重放。其中
-  13 个在 Gazebo 中通过过，有的并非每次都过（联排；背阴处槽里的阴影被当成泥沙）。
+  13 个在 Gazebo 中通过过，有的并非每次都过（联排）。仿真器现在把太阳的阴影画得更细
+  （2026-12-15）：背阴处槽沿的影子以前被画成台阶和斑点、被当成泥沙，现在不会了。
   `tree_corner`（云杉旁、隔着窄缝对着邻居的水槽）和 `two_storey_below_lip`（门廊
   屋檐没找到）还不能通过。
 

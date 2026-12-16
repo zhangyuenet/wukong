@@ -34,6 +34,20 @@ import yaml
 STATES = ('clean', 'leaves', 'blocked')
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
+# The nearest of Ogre 1's three shadow maps, texels a side (1024 by default; its
+# other two are half). At 1024 the shadow of a gutter's lip came out with steps and
+# grey specks that the model judged silt; 4096 slowed the simulation (0.90 of real time
+# in flight, 0.98 at 1024) and drew a tree's shadow so sharp that the model took it for
+# debris. Set by sim/plugins/shadow_texture_size.cc, which scripts/sim.sh builds.
+SHADOW_TEXTURE_SIZE = 2048
+SHADOW_SETTINGS = (
+    '    <model name="wukong_shadow_settings">\n'
+    '      <static>true</static>\n'
+    '      <link name="link"/>\n'
+    '      <plugin filename="WukongShadowTextureSize" name="wukong::ShadowTextureSize">\n'
+    f'        <size>{SHADOW_TEXTURE_SIZE}</size>\n'
+    '      </plugin>\n'
+    '    </model>\n')
 
 DEFAULTS = {
     'length': 10.0,          # m, along the ridge
@@ -240,13 +254,14 @@ def build(cfg: dict, name: str) -> Tuple[str, dict, dict]:
 
 
 def world_sdf(world_name: str, model: str) -> str:
-    """PX4's default world with the world renamed and the house added."""
+    """PX4's default world with the world renamed, the house added and finer shadows."""
     src = os.path.join(os.environ.get('PX4_DIR', os.path.expanduser(
         '~/wip/wukong_deps/PX4-Autopilot')), 'Tools/simulation/gz/worlds/default.sdf')
     with open(src, encoding='utf-8-sig') as f:
         s = f.read()
     s = s.replace('<world name="default">', f'<world name="{world_name}">', 1)
-    return s.replace('    <light name="sunUTC"', model + '    <light name="sunUTC"', 1)
+    sun = '    <light name="sunUTC"'
+    return s.replace(sun, model + SHADOW_SETTINGS + sun, 1)
 
 
 def expect_segments(truth: dict, world_path: str, limits: dict) -> None:

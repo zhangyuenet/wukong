@@ -104,3 +104,29 @@ def test_an_eave_with_a_taller_part_across_its_middle_has_a_gutter_at_each_end(t
     # The other end takes the side's state, one segment for every 3 m or so.
     assert [s['state'] for s in wing['wing north gutter 2']['segments']] == ['leaves']
     assert [s['state'] for s in wing['wing south gutter 2']['segments']] == ['clean']
+
+
+@pytest.mark.skipif(not os.path.isfile(PX4_WORLD), reason='PX4 default world not installed')
+def test_a_world_draws_its_shadows_finely_and_gives_the_depth_cameras_nothing_new(tmp_path):
+    # Every generated world, and the base world, loads the system that sets Ogre 1's
+    # shadow texture size: at its default 1024 the lip's shadow on a clean gutter's
+    # bottom came out with steps and specks the model judged silt (2026-12-15).
+    import xml.etree.ElementTree as ET
+    import raycast
+    _, world = _generate('basic', tmp_path)
+    base = open(os.path.join(HERE, 'worlds', 'wukong_house.sdf'), encoding='utf-8').read()
+    for text in (world, base):
+        root = ET.fromstring(text)
+        plugins = [p for p in root.iter('plugin') if p.get('name') == 'wukong::ShadowTextureSize']
+        assert len(plugins) == 1
+        size = int(plugins[0].findtext('size'))
+        assert size == scenario.SHADOW_TEXTURE_SIZE and size & (size - 1) == 0
+        assert size <= 2048          # 4096 slowed the simulation
+    # The settings model has no shape: the scene's triangles and boxes are as before.
+    path = tmp_path / 'world.sdf'
+    path.write_text(world)
+    plain = tmp_path / 'plain.sdf'
+    plain.write_text(world.replace(scenario.SHADOW_SETTINGS, ''))
+    assert scenario.SHADOW_SETTINGS in world
+    assert (raycast.load_triangles(str(path)) == raycast.load_triangles(str(plain))).all()
+    assert (raycast.load_boxes(str(path))[0] == raycast.load_boxes(str(plain))[0]).all()

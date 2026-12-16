@@ -108,6 +108,20 @@ GNOME Wayland, `:0` is Xwayland and you also have to give its authorization file
 it still reports `Unable to open display`:
 `export XAUTHORITY=$(ls /run/user/$(id -u)/.mutter-Xwaylandauth.* | head -1)`.
 
+**Shadows are drawn at 2048 texels, by a plugin of ours**: ogre1 draws the sun's shadows
+from three shadow maps split by distance from the camera, the nearest 1024 texels a side
+by default, and no setting in the world file or in Gazebo changes that. At 1024 the
+shadow of a gutter's lip on a clean white bottom came out with steps and rows of grey
+specks, which the model judged silt (in 14 of the 18 photos from above of a clean
+gutter judged to need cleaning, up to 2026-12-15). So every world loads the system
+`WukongShadowTextureSize` ([sim/plugins/](../sim/plugins/)), which sets the size to
+2048 once the render engine is loaded; `sim.sh` builds it into `sim/generated/plugins/`
+when it is missing or older than its source, and prints the error log's path if the
+build fails. Gazebo's output (in an evaluation, the run's `sim.log`) then shows
+`[wukong] shadow texture size 2048`. Larger is not better: 4096 slowed the simulation
+(0.90 of real time in flight against 0.98) and drew a tree's shadow so sharp that the
+model took it for debris; 8192 makes Gazebo abort in this virtual machine.
+
 **Terminal 2: ROS 2**
 
 ```bash

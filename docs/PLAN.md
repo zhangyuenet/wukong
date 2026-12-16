@@ -463,7 +463,7 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo 13 have
-  passed, some not every time. The knowledge base holds 71 episodes and 2 skills.
+  passed, some not every time. The knowledge base holds 72 episodes and 2 skills.
 - **The owner's house** (a private scene): its three full flights of 2026-12-14, each with
   the simulation paused twice on purpose, all went through, with 22 right of 26 to 29
   reported sections (6 or 7 problems), each back at the takeoff point. In each, the
@@ -522,9 +522,10 @@ In the order the owner chooses:
   either, it is still dropped.
 - **Results that come some of the time.** Townhouse rows at a 10 m depth range (each
   passed 4 of 6 runs); the house type, judged by the model from the overview photos (the
-  owner's detached house taken once for a townhouse's middle unit, in 38 flights); in shade, the lip's shadow on a clean gutter's bottom judged as
-  silt (3 of 7 flights of one house), and the spruce's on `tree_corner`'s west gutter (2 of
-  5); eaves measured short (`two_storey_below_lip`'s
+  owner's detached house taken once for a townhouse's middle unit, in 38 flights); in shade,
+  the box spruce's shadow on `tree_corner`'s west gutter judged as silt (2 of 5 flights;
+  none in the one flight that photographed it since the shadows are drawn finer,
+  2026-12-15); eaves measured short (`two_storey_below_lip`'s
   porch), or carried on past their gutter (`tree_corner`'s porch, under the columnar
   crown); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap: since the
   model is asked about the neighbour's wall beside the spruce (2026-12-15), nothing of it
@@ -532,7 +533,10 @@ In the order the owner chooses:
   within a metre of the house's outline as measured, was taken as tall as the house may
   be (`HouseTask._unknown_cells`) and closed the view from above of 1.6 m of it; there,
   too, the high ring laid out by the house as first seen put stations over the
-  neighbour's roof or too near the house's own (2 of the last 6 flights); on the owner's house, once in six flights
+  neighbour's roof or too near the house's own (2 of the last 6 flights); and in 2 of its
+  last 3 flights (2026-12-15) the survey ended with no photo, a way closed by the 4.5 m
+  margin of what was taken for a bare crown, which no earlier flight had seen; on the
+  owner's house, once in six flights
   (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
   the margins of the crowns beside the driveway.
 - **Landings in place that remain.** When PX4 reports no valid position, when its
