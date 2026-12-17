@@ -1662,3 +1662,13 @@ def test_a_cell_not_seen_is_no_taller_than_the_air_seen_free_over_all_that_was_s
     assert tops(tallest - 1.0, 6.0) == {0.7}
     assert tops(8.0, 6.0) == {0.7}
     assert tops(7.5, 6.0) == {round(tallest, 3)}
+
+    # Seen free only from the tallest house allowed down to 11 m, over air not seen:
+    # nothing stands above 11 m, as before the lower height was tried too.
+    class High(Seen):
+        def open_down_from(self, north, east, height):
+            return 11.0 if tallest <= height <= tallest + 2.0 else math.inf
+
+    t._update_voxels = lambda: High(0.0)
+    seen = (HeightField((0.0, 0.0), 0.5, {(40, 0): 6.0}, SEEN_BUILDINGS),)
+    assert {round(h, 3) for h in t._unknown_cells(hm, 0.5, seen).cells.values()} == {10.7}

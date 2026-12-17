@@ -3001,7 +3001,10 @@ class HouseTask(GutterTask):
         tops = [t for z in seen_zones if getattr(z, 'name', '') == SEEN_BUILDINGS
                 for n, e in spots for t in [z.height_at(n, e)] if t is not None]
         above = min(top, max(tops) + 2.0) if tops else top
-        starts = [above + k * voxels.res for k in range(int(2.0 / voxels.res) + 1)]
+        # From the lower height first, then from the tallest house allowed as before:
+        # air seen free up there only, over something not seen, still caps the cell.
+        steps = range(int(2.0 / voxels.res) + 1)
+        starts = sorted({round(z + k * voxels.res, 3) for z in (above, top) for k in steps})
         for n, e in spots:
             i, j = hm.cell(n, e)
             if 0 <= i < rows and 0 <= j < cols and seen[i, j]:
