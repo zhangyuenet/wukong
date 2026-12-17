@@ -764,6 +764,35 @@ def test_an_eave_that_runs_under_a_crown_may_run_on_to_the_end_of_the_house():
     assert runs_on(hm, e, at_end=False, over=over, within=house) < 0.5
 
 
+def test_an_eave_does_not_run_on_where_the_air_on_its_line_was_seen_free():
+    # Gazebo, tree_corner (2026-12-16), four flights of four: the porch's south eave
+    # was carried on 4.6 to 5.2 m along the house's front, under the outline of the
+    # spruce at the corner. No point lay in those cells: the camera had looked through
+    # them, under the crown's edge, to the wall. Two segments of no gutter were reported.
+    hm, over = _wing_by_a_spruce(filled=True)
+    hm.top[(hm.top > 6.5) & np.isfinite(over)] = np.nan      # no point under the outline
+    e = Eave('upper west gutter', (0.0, 0.0), (14.0, 0.0), 6.0, 270.0)
+
+    def house(p):
+        return 0.0 <= p[0] <= 17.5 and 0.0 <= p[1] <= 5.0
+
+    def free_past(north):
+        return lambda points: points[:, 0] > north
+
+    assert runs_on(hm, e, at_end=True, over=over, within=house) == pytest.approx(3.5, abs=0.3)
+    # Seen through from 1 m past its end on: nothing is there, under the outline or not.
+    assert runs_on(hm, e, at_end=True, over=over, within=house, free=free_past(15.0)) < 0.5
+    # Seen through past where the roof was seen at its height: it runs on up to there.
+    short = Eave(e.name, (0.0, 0.0), (10.0, 0.0), 6.0, 270.0)
+    assert runs_on(hm, short, at_end=True, over=over, within=house,
+                   free=free_past(16.0)) == pytest.approx(6.0, abs=0.3)
+    # Where the roof is seen at its height, a thin edge's air seen free stops nothing.
+    assert runs_on(hm, short, at_end=True, free=free_past(11.0)) == pytest.approx(4.0, abs=0.3)
+    # Not all of it seen free (a ray past the gutter's lip): as before.
+    assert runs_on(hm, e, at_end=True, over=over, within=house,
+                   free=lambda points: points[:, 2] > 6.1) == pytest.approx(3.5, abs=0.3)
+
+
 def _wing_as_the_prior_has_it(hm, inward=0.0, past=None, end=17.5):
     """
     Return the wing's roof heights as a site prior has them, on hm's grid.

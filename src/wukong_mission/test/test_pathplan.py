@@ -9,8 +9,8 @@ import pytest
 
 from wukong_flight.skills import (Box, check_plan, Cylinder, GoTo, HeightField, Land, Limits,
                                   ReturnHome, Takeoff, TakePhoto)
-from wukong_mission.inspection import (InspectionConfig, lengthened, plan_inspection,
-                                       runs_into_taller, under_line)
+from wukong_mission.inspection import (_together, InspectionConfig, lengthened,
+                                       plan_inspection, runs_into_taller, under_line)
 from wukong_mission.pathplan import (CAMERA_ABOVE_BODY, choose_viewpoint, line_of_sight, Planner,
                                      PointSight, shows_others)
 from wukong_perception.geometry import Eave, segments_for
@@ -539,6 +539,10 @@ def test_a_gutter_is_carried_on_under_a_crown_over_its_line_to_the_house_s_end()
     for at in (7.0, 6.6):
         corner = Eave('upper north gutter', (at, 0.0), (at, 5.0), 6.0, 0.0)
         assert lengthened(hm, [e, corner], over=over, within=house)[0] == e
+    # Nor where the air on its line was seen free at its height, under the crown's
+    # outline: no roof is there (tree_corner's porch, 2026-12-16).
+    assert lengthened(hm, [e], over=over, within=house,
+                      free=lambda points: points[:, 0] > 7.0) == [e]
 
 
 def test_a_path_goes_higher_round_a_crown_taller_than_the_ceiling():
@@ -584,3 +588,22 @@ def test_a_path_into_the_open_column_passes_check_plan():
     assert route == [(-0.45, 0.3, 6.0)]
     assert check_plan([GoTo(*p) for p in route] + [ReturnHome()], planner.limits,
                       initial=start).ok
+
+
+def test_two_ways_of_dividing_an_eave_are_put_together_where_each_has_a_viewpoint():
+    # tree_corner offline (2026-12-16): a west eave of 12.6 m with no viewpoint from
+    # above over its first 6.7 m. Equal parts: the second from the side, the last two
+    # from above. Parts around what is closed: the last three from above only.
+    vp = ('middle', (0.0, 0.0, 9.0), -60.0)
+    no = ('middle', None, None)
+    equal = [(2.52 * i, 2.52 * (i + 1)) for i in range(5)]
+    around = [(0.0, 2.59), (2.59, 5.17), (5.17, 8.17), (8.17, 10.39), (10.39, 12.6)]
+    both = _together(around, [no, no, vp, vp, vp], equal, [no, vp, no, vp, vp], 3.0)
+    assert [(round(a, 2), round(b, 2), f is not None) for (a, b), f in both] == [
+        (0.0, 2.52, False), (2.52, 5.04, True), (5.04, 5.17, False),
+        (5.17, 8.17, True), (8.17, 10.39, True), (10.39, 12.6, True)]
+    # Nothing to add from the second way: the first, as it is.
+    same = _together(around, [no, no, vp, vp, vp], equal, [no, no, no, vp, vp], 3.0)
+    assert [(round(a, 2), round(b, 2), f is not None) for (a, b), f in same] == [
+        (0.0, 2.58, False), (2.58, 5.17, False),
+        (5.17, 8.17, True), (8.17, 10.39, True), (10.39, 12.6, True)]

@@ -3611,7 +3611,12 @@ class HouseTask(GutterTask):
             # goes on as it has it, and under the prior's crowns as under those seen
             # (_prior_on).
             apart = np.any(others, axis=0) if others else None
-            seen_on = {e.name: e for e in lengthened(hm, eaves, apart)}
+            # Not where the air on its line was seen free at its height: the height
+            # map cannot tell a cell seen through from one not seen (runs_on).
+
+            def free(points):
+                return voxels.states(points) == FREE
+            seen_on = {e.name: e for e in lengthened(hm, eaves, apart, free=free)}
             prior_house, prior_rest, house_in = self._prior_on(hm)
             over = self._over(hm, seen)
             if prior_rest is not None:
@@ -3619,7 +3624,7 @@ class HouseTask(GutterTask):
             longer = seen_on if self.full_rect is None else {e.name: e for e in lengthened(
                 hm, eaves, apart, over=over,
                 within=lambda p: self._outside(self.full_rect, p) <= 0.0,
-                house=prior_house, house_in=house_in,
+                house=prior_house, house_in=house_in, free=free,
                 farthest=10.0 if prior_house is None else max(10.0, self.full_rect.length))}
             for e in chosen:
                 f, g = longer[e.name], seen_on[e.name]

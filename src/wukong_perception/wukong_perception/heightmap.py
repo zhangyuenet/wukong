@@ -1515,7 +1515,8 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
             over: Optional[np.ndarray] = None,
             within: Optional[Callable[[np.ndarray], bool]] = None,
             house: Optional[np.ndarray] = None, house_in: float = 0.0,
-            house_tol: float = 0.75) -> float:
+            house_tol: float = 0.75,
+            free: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> float:
     """
     How far past one end the roof runs on at the eave's height, where its edge was not measured.
 
@@ -1573,6 +1574,20 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
     was in no report. Carried on so (2026-12-14), an eave measured to 5.6 m and
     1.3 deg askew met the roof seen 7.6 m on, its line 0.24 m inside the edge there,
     0.6 to 0.7 m above the eave on the steep roof, and had stopped.
+
+    free: for points (N, 3: north, east, height as the eave's), whether the air at
+    each was seen free, a ray having passed through it (voxels.VoxelMap.states).
+    The height map keeps the highest point of each cell only: a cell with none
+    was not seen, or was seen through, and it cannot tell which. Where no roof
+    is seen at the eave's height, and the air on the line and just inside it is
+    seen free there, at the eave's height and 0.2 m above and below, no roof is
+    there, under a crown or where the prior has the house: the walk stops. In
+    Gazebo (2026-12-16) on tree_corner, four flights of four, the porch's south
+    eave, 3.6 to 4.0 m long, was carried on 4.6 to 5.2 m west along the house's
+    front under the outline of the spruce at the corner, filled out to 0.7 m
+    from the porch (crowns): its last 2 m were where the camera had looked
+    through under the crown's edge to the wall, and each flight reported two
+    segments of a gutter that is not there.
     """
     o = np.array(e.outward)
     h = e.height - hm.ground_level
@@ -1598,6 +1613,14 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
                 return float(house[i, j])
         return math.nan
 
+    def seen_through(q) -> bool:
+        # The air where the roof's edge would be, on the line and just inside it.
+        if free is None:
+            return False
+        at = [(*(q - o * k), e.height + dz)
+              for k in (0.0, 0.15, 0.15 + hm.res) for dz in (0.2, 0.0, -0.2)]
+        return bool(np.all(free(np.array(at))))
+
     last = unseen = lower = s = 0.0
     while s < reach:
         s += hm.res
@@ -1606,6 +1629,8 @@ def runs_on(hm: HeightMap, e: Eave, at_end: bool, gap: float = 2.0, reach: float
             break
         here = [top(p - o * k) for k in (0.0, 0.15, 0.15 + hm.res)]
         seen = [(t, c) for t, c in here if math.isfinite(t)]
+        if not any(abs(t - h) < 0.5 for t, _ in seen) and seen_through(p):
+            break
         # A wing in front stops it, seen there or not. 前面有一翼就停下，不论这里看没看到。
         out, c_out = top(p + o * 1.0)
         if math.isfinite(out) and out > h - 0.5 and not hides(c_out):
