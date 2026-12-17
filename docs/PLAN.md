@@ -462,8 +462,8 @@ Wukong runs in simulation only. What works there:
   really showed, debris missed, gaps left unexplained, the neighbour's gutter taken,
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
-  all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo 14 have
-  passed, some not every time. The knowledge base holds 74 episodes and 2 skills.
+  all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo all 15 have
+  passed, some not every time. The knowledge base holds 75 episodes and 2 skills.
 - **The owner's house** (a private scene): its three full flights of 2026-12-14, each with
   the simulation paused twice on purpose, all went through, with 22 right of 26 to 29
   reported sections (6 or 7 problems), each back at the takeoff point. In each, the
@@ -499,8 +499,8 @@ commands to see it.
 
 In the order the owner chooses:
 
-- `tree_corner`, which passed 1 flight of 3 (2026-12-16), and `two_storey_below_lip`,
-  which does not pass;
+- `tree_corner`, which passed 1 flight of 10 (2026-12-16 and 17); `two_storey_below_lip`
+  passed 2 of 3 (2026-12-15);
 - the rest of M4, by 2027-03-31, in the order of section 13.
 
 ## 10. Open issues and hard problems
@@ -543,8 +543,14 @@ In the order the owner chooses:
   which no look may ask the model about); since 2026-12-16 the margin of what was seen
   since no longer closes a leg flown, and 7 flights surveyed to the end; the walls
   are still taken for crowns, 1 to 4 survey stations a flight are still skipped, and in
-  1 of the last 3 flights the margins of what was seen beside the west gutter left no
-  viewpoint over its first 8.1 m (6.7 m offline), a segment not inspected; on the
+  1 of 3 flights the west gutter had no viewpoint over its first 8.1 m (6.7 m offline);
+  since 2026-12-17 nothing but the spruce's zone closes it (cells not seen taken 12 m
+  tall, a gap never looked into, the foot of the neighbour's wall taken into the crown:
+  each fixed), and none of the 3 flights since passed: a drone standing on the edge of a
+  margin from where the planner finds no way to anywhere (9 segments not inspected, once),
+  a viewpoint with no safe path to it (once), 3 to 4 high ring stations skipped and the
+  west and south eaves measured 5 to 7 m short, what the spruce hides of them in no
+  report (twice); on the
   owner's house, once in six flights
   (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
   the margins of the crowns beside the driveway.

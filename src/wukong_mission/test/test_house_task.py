@@ -1621,3 +1621,54 @@ def test_a_piece_of_eave_not_measured_is_reported_where_it_is_as_not_inspected()
     x = skipped_extra(sk, ground=0.3)
     assert x['height'] == pytest.approx(6.1) and x['edge'][0] == [12.1, 7.4]
     assert HouseTask._eave_pieces(None, hm, [], building) == []
+
+
+def test_a_cell_not_seen_is_no_taller_than_the_air_seen_free_over_all_that_was_seen():
+    # Gazebo, tree_corner (2026-12-16): over the 3.5 m gap to the neighbour the rays of a
+    # whole survey reached up to 12.1 to 13.9 m, the tallest house allowed being 12.0 m.
+    # Cells side by side, each seen free from 4.9 m up, were taken 4.5 m and 12 m tall,
+    # and the 12 m ones closed every viewpoint over 5.5 m of the west gutter.
+    from wukong_mission.house_task import SEEN_BUILDINGS
+    from wukong_perception.heightmap import HeightMap
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp',
+                  FakeJudge(), 'x')
+    t.full_rect = t.rect = Rectangle((20.0, 0.0), 10.0, 8.0, 90.0)     # east -5 .. +5
+    hm = HeightMap.from_points(np.array([[-10.0, -30.0, 0.0], [45.0, 30.0, 0.0]]), res=0.2)
+    tallest = t._tallest(hm)
+
+    class Seen:
+        """Air seen free from 1 m up to `to`, over every cell."""
+
+        res = 0.25
+
+        def __init__(self, to):
+            self.to = to
+
+        def open_down_from(self, north, east, height):
+            return 1.0 if height <= self.to else math.inf
+
+    def tops(to, roof):
+        t._update_voxels = lambda: Seen(to)
+        seen = (HeightField((0.0, 0.0), 0.5, {(40, 0): roof}, SEEN_BUILDINGS),)
+        return {round(h, 3) for h in t._unknown_cells(hm, 0.5, seen).cells.values()}
+
+    # Seen free up to 1 m short of the tallest house allowed: as tall as that, as before,
+    # when nothing was seen of the house, or what was seen comes within 2 m of it.
+    t._update_voxels = lambda: Seen(tallest - 1.0)
+    assert set(t._unknown_cells(hm, 0.5).cells.values()) == {tallest}
+    assert tops(tallest - 1.0, tallest - 2.5) == {round(tallest, 3)}
+    # The house seen 6 m tall, the air free to 2 m above that or more: nothing of it
+    # stands there above the bottom of that air.
+    assert tops(tallest - 1.0, 6.0) == {0.7}
+    assert tops(8.0, 6.0) == {0.7}
+    assert tops(7.5, 6.0) == {round(tallest, 3)}
+
+    # Seen free only from the tallest house allowed down to 11 m, over air not seen:
+    # nothing stands above 11 m, as before the lower height was tried too.
+    class High(Seen):
+        def open_down_from(self, north, east, height):
+            return 11.0 if tallest <= height <= tallest + 2.0 else math.inf
+
+    t._update_voxels = lambda: High(0.0)
+    seen = (HeightField((0.0, 0.0), 0.5, {(40, 0): 6.0}, SEEN_BUILDINGS),)
+    assert {round(h, 3) for h in t._unknown_cells(hm, 0.5, seen).cells.values()} == {10.7}

@@ -489,7 +489,11 @@ def measured_pieces(hm: HeightMap, neighbours: Sequence[np.ndarray], ij: np.ndar
     the edge of the roof the scans had measured, was taken for a crown; its 3 m closed
     the way home along the trail, and the drone came home without a photo. What the
     model says narrows nothing by itself: the piece must still lie on a neighbour as a
-    whole.
+    whole. The cells the model called a building are judged as pieces of their own
+    too: a piece mostly of cells it was not shown, or said were something else, is
+    left as it was, but for those of its cells the model did call a building, where
+    they lie on a neighbour as a whole (tree_corner, 20261217-095813: the foot of the
+    neighbour's wall, touching the spruce's low branches).
     """
     ij = np.asarray(ij, dtype=int).reshape(-1, 2)
     out = np.zeros(len(ij), dtype=bool)
@@ -505,16 +509,24 @@ def measured_pieces(hm: HeightMap, neighbours: Sequence[np.ndarray], ij: np.ndar
     told = np.bincount(lab, weights=said.astype(float), minlength=count + 1)
     want = (told > 0) & (2 * told >= every)
     want[0] = False
-    if not want.any():
-        return out
-    k = max(1, int(round(reach / hm.res)))
-    good = np.zeros(count + 1, dtype=bool)
-    for cells in neighbours:
-        outline = _dilate(_inside_hull(np.argwhere(cells), cells.shape), k)
-        tallest = float(np.nanmax(hm.top[cells])) + hm.ground_level
-        on = outline[ij[:, 0], ij[:, 1]] & (h <= tallest + above)
-        good |= np.bincount(lab, weights=on.astype(float), minlength=count + 1) >= share * every
-    return (good & want)[lab]
+    if want.any():
+        k = max(1, int(round(reach / hm.res)))
+        good = np.zeros(count + 1, dtype=bool)
+        for cells in neighbours:
+            outline = _dilate(_inside_hull(np.argwhere(cells), cells.shape), k)
+            tallest = float(np.nanmax(hm.top[cells])) + hm.ground_level
+            on = outline[ij[:, 0], ij[:, 1]] & (h <= tallest + above)
+            good |= (np.bincount(lab, weights=on.astype(float), minlength=count + 1)
+                     >= share * every)
+        out = (good & want)[lab]
+    # The cells the model called a building, as pieces of their own: joined to cells
+    # it was not shown, or said were something else, they are still what it said.
+    if said.any() and not said.all():
+        sub = np.zeros(len(ij), dtype=bool)
+        sub[said] = measured_pieces(hm, neighbours, ij[said], np.asarray(h)[said],
+                                    np.ones(int(said.sum()), dtype=bool), share, reach, above)
+        out |= sub
+    return out
 
 
 def ring_stations(rect: Rectangle, offset: float, spacing: float,
@@ -2697,7 +2709,7 @@ class HouseTask(GutterTask):
         self._place_prior(hm)
         self._prior_seen = hm
         seen = self._seen_zones(hm, self.survey.bare_clear)
-        zones = seen + (self._unknown_cells(hm, seen[0].res),)
+        zones = seen + (self._unknown_cells(hm, seen[0].res, seen),)
         return self._limits(zones + self._seen_in_flight(zones, hm.ground_level))
 
     def _seen_zones(self, hm: HeightMap, bare_clear: float = 0.0) -> Tuple[HeightField, ...]:
@@ -2934,7 +2946,7 @@ class HouseTask(GutterTask):
         out[near] = best
         return out
 
-    def _unknown_cells(self, hm: HeightMap, res: float) -> HeightField:
+    def _unknown_cells(self, hm: HeightMap, res: float, seen_zones: Sequence = ()) -> HeightField:
         """
         Mark the building's unseen cells as tall as the map allows (or as rays show).
 
@@ -2947,7 +2959,9 @@ class HouseTask(GutterTask):
         most. A ray that crossed a cell unhindered caps what can stand there; so
         does the voxel map's column seen free, unbroken, from above that height
         down (frames in flight too: the far side of a steep roof, behind its
-        ridge, is seen from above only on the way over it, close_neighbours).
+        ridge, is seen from above only on the way over it, close_neighbours), or
+        from 2 m above the highest building seen over this ground (seen_zones:
+        those of _seen_zones), if that is lower.
         Unseen space elsewhere (near-ground blind spots, trees) is M4's
         obstacle work. 建筑外接矩形范围内没看到的格子按允许的最高建筑高度禁飞；联排沿
         长轴方向再向两侧延伸，因为联排会在看到的部分之外继续；端户在整排的尽头那一端不延伸
@@ -2971,35 +2985,51 @@ class HouseTask(GutterTask):
         cells = {}
         rows, cols = hm.top.shape
         voxels = self._update_voxels()
-        starts = [top + k * voxels.res for k in range(int(2.0 / voxels.res) + 1)]
         lot = self.world.limits.lot
-        for a in range(int((r.length + lo + hi) / res) + 1):
-            for b in range(int(2 * hv / res) + 1):
-                n, e = r.to_ne(u0 + a * res, -hv + b * res)
-                i, j = hm.cell(n, e)
-                if 0 <= i < rows and 0 <= j < cols and seen[i, j]:
-                    continue                     # seen: its measured height applies
-                if not on_lot(lot, n, e):
-                    # The house is on the owner's lot (_by_lot); past it are the gaps
-                    # to the neighbours, what is there seen as it is. Unseen cells over
-                    # close_neighbours' gap, 12 m tall, kept the roof ring off the east
-                    # eave. 房屋在业主地块上；地块外是到邻居的缝隙，那里有什么按看到的算。
-                    continue
-                if any(math.hypot(n - v[0], e - v[1]) <= s.visit_radius for v in self.visited):
-                    continue                     # the drone has been here
-                h = min(top, self.free.ceiling_at(n, e) - 0.3)
-                # Free from as high as anything may stand (or up to 2 m above) on down:
-                # nothing there stands above the bottom of that run. 从可能的最高处（或
-                # 再往上 2 米以内）往下连续确认为空：那里的东西不会高过这段的底部。
-                for z in starts:
-                    below = voxels.open_down_from(n, e, z)
-                    if math.isfinite(below):
-                        h = min(h, below - 0.3)
-                        break
-                if h <= hm.ground_level + 0.5:
-                    continue                     # rays show it empty down to the ground
-                cells[(int(np.floor((n - hm.origin[0]) / res)),
-                       int(np.floor((e - hm.origin[1]) / res)))] = h
+        spots = [r.to_ne(u0 + a * res, -hv + b * res)
+                 for a in range(int((r.length + lo + hi) / res) + 1)
+                 for b in range(int(2 * hv / res) + 1)]
+        # As high as anything may stand here: the tallest house allowed, or 2 m above
+        # the highest building seen over this ground if that is lower (not a crown
+        # reaching in over it: tree_corner's spruce, 11.9 m). A house stands on
+        # the ground: no part of it not seen yet hangs 2 m above all that was seen of
+        # it with the air under it seen free. On tree_corner in Gazebo (2026-12-16)
+        # the rays of a whole survey reached up to 12.1 to 13.9 m over the 3.5 m gap
+        # to the neighbour, the tallest house allowed being 12.0 m: of two cells side
+        # by side, both seen free from 4.9 m up, one was taken 4.5 m tall and the next
+        # 12 m, and the 12 m ones closed every viewpoint over 5.5 m of the west gutter.
+        tops = [t for z in seen_zones if getattr(z, 'name', '') == SEEN_BUILDINGS
+                for n, e in spots for t in [z.height_at(n, e)] if t is not None]
+        above = min(top, max(tops) + 2.0) if tops else top
+        # From the lower height first, then from the tallest house allowed as before:
+        # air seen free up there only, over something not seen, still caps the cell.
+        steps = range(int(2.0 / voxels.res) + 1)
+        starts = sorted({round(z + k * voxels.res, 3) for z in (above, top) for k in steps})
+        for n, e in spots:
+            i, j = hm.cell(n, e)
+            if 0 <= i < rows and 0 <= j < cols and seen[i, j]:
+                continue                     # seen: its measured height applies
+            if not on_lot(lot, n, e):
+                # The house is on the owner's lot (_by_lot); past it are the gaps
+                # to the neighbours, what is there seen as it is. Unseen cells over
+                # close_neighbours' gap, 12 m tall, kept the roof ring off the east
+                # eave. 房屋在业主地块上；地块外是到邻居的缝隙，那里有什么按看到的算。
+                continue
+            if any(math.hypot(n - v[0], e - v[1]) <= s.visit_radius for v in self.visited):
+                continue                     # the drone has been here
+            h = min(top, self.free.ceiling_at(n, e) - 0.3)
+            # Free from as high as anything may stand (or up to 2 m above) on down:
+            # nothing there stands above the bottom of that run. 从可能的最高处（或
+            # 再往上 2 米以内）往下连续确认为空：那里的东西不会高过这段的底部。
+            for z in starts:
+                below = voxels.open_down_from(n, e, z)
+                if math.isfinite(below):
+                    h = min(h, below - 0.3)
+                    break
+            if h <= hm.ground_level + 0.5:
+                continue                     # rays show it empty down to the ground
+            cells[(int(np.floor((n - hm.origin[0]) / res)),
+                   int(np.floor((e - hm.origin[1]) / res)))] = h
         return HeightField(hm.origin, res, cells, UNSEEN_HOUSE)
 
     def _tallest(self, hm: HeightMap) -> float:
@@ -3243,7 +3273,8 @@ class HouseTask(GutterTask):
 
         From the survey's scans (as the eaves are measured), the stretches of the
         building's outline at least unseen_edge long past which no point and no
-        ray was seen (heightmap.unseen_edges); one every roof_spacing at most,
+        ray was seen, or beside which a cell not seen yet may stand higher than
+        the roof (heightmap.unseen_edges); one every roof_spacing at most,
         roof_inset inside the edge and facing straight out, as the roof ring's.
         On driveway in Gazebo (2026-12-09) the low ring station before the porch
         fell in a crown's margin, and the porch's gutter was missed: on main a
@@ -3258,7 +3289,19 @@ class HouseTask(GutterTask):
         target = self._target(hm) if hm is not None else None
         if target is None:
             return []
-        cells = unseen_edges(hm, target.cells, clear_below=self._update_voxels().open_down_from)
+        # And where a cell not seen yet still stands higher than the roof beside its
+        # edge: it closes the viewpoints of that edge's gutter (unseen_edges).
+        unseen = None
+        if self.full_rect is not None:
+            full = self._heightmap()
+            seen = self._seen_zones(full, s.bare_clear)
+            unseen = self._unknown_cells(full, seen[0].res, seen)
+
+        def closed(north: float, east: float, altitude: float) -> bool:
+            top = unseen.height_at(north, east) if unseen is not None else None
+            return top is not None and top > altitude + 0.5
+        cells = unseen_edges(hm, target.cells, clear_below=self._update_voxels().open_down_from,
+                             closed=closed)
         out = []
         for (n, e), (dn, de) in unseen_stretches(hm, cells, s.unseen_edge, s.roof_spacing):
             out.append(((round(n - dn * s.roof_inset, 2), round(e - de * s.roof_inset, 2)),
@@ -3672,7 +3715,7 @@ class HouseTask(GutterTask):
         # them through unseen space ran along their walls.
         # 拍照阶段没看到的空间同样是障碍：联排的两端只在远处看过，
         # 穿过未知空间绕行的航线曾贴着它们的墙飞。
-        zones = seen + (self._unknown_cells(hm, seen[0].res),)
+        zones = seen + (self._unknown_cells(hm, seen[0].res, seen),)
         flight = self._seen_in_flight(zones, hm.ground_level)
         limits = self._limits(zones + flight)
         # The other buildings, for what a side view must not show: what the

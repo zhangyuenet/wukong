@@ -899,6 +899,15 @@ def test_the_outline_past_which_nothing_was_seen_is_found_and_cut_into_stretches
     assert mid == pytest.approx((6.1, -1.5), abs=0.01) and out == pytest.approx((-1.0, 0.0))
     # Seen free from the roof's height down there (rays under the eave): known.
     assert not unseen_edges(hm, mask, clear_below=lambda n, e, h: 0.0)
+    # Something not seen may stand higher than the roof 1 m east of its east edge,
+    # along 4 m of it (tree_corner's west gutter, 2026-12-17): those cells too,
+    # though the ground was seen past them and the air seen free under the eave.
+    tall = unseen_edges(hm, mask, clear_below=lambda n, e, h: 0.0,
+                        closed=lambda n, e, alt: 8.0 < n < 12.0 and 6.8 < e < 7.2 and alt < 7.0)
+    assert {c for c, _ in tall} == {(i, 79) for i in range(40, 60)}
+    assert all(o == pytest.approx((0.0, 1.0)) for _, o in tall)
+    assert not unseen_edges(hm, mask, clear_below=lambda n, e, h: 0.0,
+                            closed=lambda n, e, alt: 7.4 < e < 7.8)      # past the reach
     # Shorter than min_length: left; longer than spacing: cut.
     assert not unseen_stretches(hm, cells, min_length=3.2)
     assert len(unseen_stretches(hm, cells, spacing=1.0)) == 3
