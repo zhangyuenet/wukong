@@ -791,7 +791,17 @@ def test_with_no_prior_a_piece_lies_on_a_neighbour_measured_only_as_a_whole():
     assert not measured_pieces(hm, [], ij, h, every).any()
     few = np.zeros(len(ij), dtype=bool)
     few[:len(strip) // 3] = True                      # a third of the strip said a building
-    assert not measured_pieces(hm, [neighbour], ij, h, few).any()
+    # Those cells are, as a piece of their own; the rest of the strip stays as it was.
+    # In Gazebo (tree_corner, 20261217-095813) the foot of the neighbour's wall, 17
+    # cells in a line the model had called a building, touched the spruce's low
+    # branches: one piece with them, mostly crown, it stayed a crown, filled out to
+    # the spruce's top 4 m along the gap, and its margin closed 3 m of the west
+    # gutter to photos from above.
+    assert (measured_pieces(hm, [neighbour], ij, h, few) == few).all()
+    # Not where they do not lie on the neighbour as a whole.
+    away = np.zeros(len(ij), dtype=bool)
+    away[len(strip):len(strip) + 10] = True            # part of the piece 2 m off it
+    assert not measured_pieces(hm, [neighbour], ij, h, away).any()
 
 
 def _neighbour_seen_in_part(said, house=Rectangle((15.0, 0.0), 14.0, 9.0, 0.0)):

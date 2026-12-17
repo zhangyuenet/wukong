@@ -609,8 +609,9 @@ def _beyond(hm: HeightMap, i: int, j: int, di: float, dj: float,
 
 
 def unseen_edges(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height: float = 1.8,
-                 clear_below: Optional[Callable[[float, float, float], float]] = None
-                 ) -> List[Tuple[Cell, Tuple[float, float]]]:
+                 clear_below: Optional[Callable[[float, float, float], float]] = None,
+                 closed: Optional[Callable[[float, float, float], bool]] = None,
+                 reach: float = 1.2) -> List[Tuple[Cell, Tuple[float, float]]]:
     """
     Return the roof cells on a building's outline past which nothing at all was seen.
 
@@ -620,7 +621,18 @@ def unseen_edges(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height:
     roof was seen but never what is past its edge, whether it ends there, and
     where its gutter runs, is not known. On driveway in Gazebo (2026-12-09) the
     porch's east half was never seen, nor anything past the half that was, and its
-    gutter was missed. 返回建筑轮廓上外侧什么都没看到的屋面格子，及其朝外方向。轮廓
+    gutter was missed.
+
+    closed(north, east, altitude of the roof's cell): whether what was not seen
+    at that point may stand higher than the roof there (the caller's no-fly zone
+    of cells not seen). Such a point outwards of a cell, within `reach`, makes it
+    one of these too, whatever else was seen there: a point or a ray past an
+    edge tells where the roof ends, not that the air beside it is free for a
+    photo from above. On tree_corner in Gazebo (2026-12-17) points were seen all
+    along the west eave, facing a neighbour 3.5 m off; over the gap some columns
+    were never crossed by a ray, no station stood over that edge, and 4.3 m of
+    the gutter had no viewpoint.
+    返回建筑轮廓上外侧什么都没看到的屋面格子，及其朝外方向。轮廓
     是 mask 填满孔洞后的边缘；这些格子外侧 1.2 米内，edge_cells 既没找到下降、也没看到
     屋面继续或更低的东西：没有点，也没有射线经过。只看到屋面、没看到边缘外侧时，屋面是否
     在那里结束、水槽在哪里，都不知道。
@@ -646,7 +658,12 @@ def unseen_edges(hm: HeightMap, mask: np.ndarray, drop: float = 1.0, min_height:
         for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             a, b = i + di, j + dj
             if not (0 <= a < rows and 0 <= b < cols) or outside[a, b]:
-                if _beyond(hm, i, j, di, dj, clear_below, drop) in (None, 'out'):
+                if (_beyond(hm, i, j, di, dj, clear_below, drop) in (None, 'out')
+                        or (closed is not None and any(
+                            closed(hm.origin[0] + (i + 0.5 + di * k) * hm.res,
+                                   hm.origin[1] + (j + 0.5 + dj * k) * hm.res,
+                                   float(h) + hm.ground_level)
+                            for k in range(1, max(3, int(round(reach / hm.res))) + 1)))):
                     dn += di
                     de += dj
         if dn or de:
