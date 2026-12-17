@@ -470,7 +470,8 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                 again = [(e.point(x0 / e.length), e.point(x1 / e.length)) for x0, x1 in spans]
                 found_again = [view_of(e, a, b) for a, b in again]
                 was = [(e.length * i / n, e.length * (i + 1) / n) for i in range(n)]
-                best = _covered(was, [vp is not None for _, vp, _ in found])
+                equal = found
+                best = _covered(was, [vp is not None for _, vp, _ in equal])
                 if _covered(spans, [vp is not None for _, vp, _ in found_again]) > best + 0.1:
                     best = _covered(spans, [vp is not None for _, vp, _ in found_again])
                     ends, found = again, found_again
@@ -481,7 +482,7 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                 # last two from above; the parts around had the last three from above
                 # and none from the side. Either left 2.1 m or more of the gutter out
                 # that the other photographed.
-                both = _together(spans, found_again, was, found, cfg.segment_length)
+                both = _together(spans, found_again, was, equal, cfg.segment_length)
                 if _covered([x for x, _ in both], [f is not None for _, f in both]) > best + 0.1:
                     ends = [(e.point(x0 / e.length), e.point(x1 / e.length))
                             for (x0, x1), _ in both]
