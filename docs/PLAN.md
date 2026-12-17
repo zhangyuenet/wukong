@@ -463,7 +463,7 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo 13 have
-  passed, some not every time. The knowledge base holds 72 episodes and 2 skills.
+  passed, some not every time. The knowledge base holds 73 episodes and 2 skills.
 - **The owner's house** (a private scene): its three full flights of 2026-12-14, each with
   the simulation paused twice on purpose, all went through, with 22 right of 26 to 29
   reported sections (6 or 7 problems), each back at the takeoff point. In each, the
@@ -534,8 +534,11 @@ In the order the owner chooses:
   be (`HouseTask._unknown_cells`) and closed the view from above of 1.6 m of it; there,
   too, the high ring laid out by the house as first seen put stations over the
   neighbour's roof or too near the house's own (2 of the last 6 flights); and in 2 of its
-  last 3 flights (2026-12-15) the survey ended with no photo, a way closed by the 4.5 m
-  margin of what was taken for a bare crown, which no earlier flight had seen; on the
+  last 3 flights of 2026-12-15 the survey ended with no photo, the trail home closed by
+  the 4.5 m margin of walls taken for bare crowns (a neighbour's, and the house's own,
+  which no look may ask the model about); since 2026-12-16 the margin of what was seen
+  since no longer closes a leg flown, and 4 flights surveyed to the end; the walls
+  are still taken for crowns, and 1 to 4 survey stations a flight are still skipped; on the
   owner's house, once in six flights
   (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
   the margins of the crowns beside the driveway.

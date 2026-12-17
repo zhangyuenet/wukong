@@ -328,18 +328,21 @@ def _length(start: Sequence[float], route: Sequence[Sequence[float]]) -> float:
 
 
 def _leg_errors(limits: Limits, home: Tuple[float, float], a: Sequence[float],
-                b: Sequence[float], flown: Sequence[Sequence[float]] = ()) -> List[str]:
+                b: Sequence[float], flown: Sequence[Sequence[float]] = (),
+                margins_on_flown: bool = False) -> List[str]:
     """
     Return why the leg a -> b fails the plan check on its own, as Mission checks it.
 
     Looser than Planner.segment_free: from within a margin a leg may go out,
     not deeper (check_plan). Only the leg's own errors, not those of the
     landing the check needs at the end. flown: the points flown through, as
-    Mission keeps them (HouseTask.trail). 与飞行检查一致：在余量内只能往外飞；只看这一段
+    Mission keeps them (HouseTask.trail); margins_on_flown: hold a leg along them to
+    the margins of what was seen since too, which Mission does not (check_plan).
+    与飞行检查一致：在余量内只能往外飞；只看这一段
     本身的错误，不看检查要求的结尾降落。flown：飞过的点，与 Mission 记录的一样。
     """
     errors = check_plan([GoTo(*b[:3]), Land()], limits, home, initial=tuple(a[:3]),
-                        flown=flown).errors
+                        flown=flown, margins_on_flown=margins_on_flown).errors
     return [e for e in errors if e.startswith('skill 1 ')]
 
 
@@ -1885,7 +1888,7 @@ class HouseTask(GutterTask):
                     good = mid
                 else:
                     bad = mid
-            errors = (_leg_errors(flight, self.start, pts[i], pts[i + 1], self.trail)
+            errors = (_leg_errors(flight, self.start, pts[i], pts[i + 1], self.trail, True)
                       if good == i + 1 else [])
             if errors:
                 # Flown before, within the margin of something seen since.
@@ -1898,8 +1901,14 @@ class HouseTask(GutterTask):
                     i, way = detour
                     out += way
                     continue
-                self.log(f'[house] the way home fails the check, and no other way is seen '
-                         f'free: {errors[0]}')
+                # No other way: the leg as it was flown, which Mission holds to what
+                # was seen since itself, not to its margin (check_plan).
+                if _leg_errors(flight, self.start, pts[i], pts[i + 1], self.trail):
+                    self.log(f'[house] the way home fails the check, and no other way is '
+                             f'seen free: {errors[0]}')
+                else:
+                    self.log(f'[house] the way home keeps to the trail flown, no other way '
+                             f'being seen free: {errors[0]}')
             out.append(pts[good])
             i = good
         return out

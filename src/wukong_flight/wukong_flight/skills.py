@@ -576,7 +576,8 @@ def _segment_deeper(a, b, zone: NoFly, depth: float, limit: float, step: float) 
 def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                start: Tuple[float, float] = (0.0, 0.0),
                initial: Optional[Tuple[float, float, float]] = None,
-               flown: Sequence[Sequence[float]] = ()) -> PlanCheck:
+               flown: Sequence[Sequence[float]] = (),
+               margins_on_flown: bool = False) -> PlanCheck:
     """
     Check a plan before flight. An empty error list means it may fly.
 
@@ -593,7 +594,15 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
     again by more of what was measured, the owner's site prior moved a neighbour's
     chimney half a metre and grew its margin by 0.4 m, over a leg flown 4.3 m from it,
     and with it closed the only way home (2026-12-10). What was seen since still counts:
-    a corner of a house seen only later is there (2026-11-30, row_end).
+    a corner of a house seen only later is there (2026-11-30, row_end), and no leg may
+    enter it. Its margin does not hold against a leg flown: a margin stands for what may
+    be there unseen, and where the drone has been, nothing was. On tree_corner the
+    neighbour's wall and the house's own, seen in pieces from the side, were taken for
+    bare crowns late in the survey; their 4.5 m covered the trail, flown 1.9 m and 3.4 m
+    from them, no other way home was seen free, the step was rejected, and the drone
+    held, then flew home along that same trail without a photo (Gazebo, 2026-12-15,
+    twice in three flights). margins_on_flown: hold such a leg to those margins all the
+    same, for a task that looks for another way first (HouseTask._corners_cut).
     flown：飞机到目前为止按顺序飞过的点（由 Mission 记录）。整段都沿着它们的一段航线
     （along_flown）不按飞行前就知道的禁飞区（HeightField.prior）检查，只按其余的检查：
     飞机飞过的地方没有先验里的东西，不论先验后来放到哪里。业主场地的先验按更多测量重新
@@ -656,7 +665,8 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
         的一段不能比两端中较近的一端更近（回家时沿通道下降）。again: whether the whole
         leg is along the path flown, asked only of a zone known before the flight that it
         fails (flown). again：整段是否沿着已飞过的路线；只在这一段不通过飞行前就知道的
-        禁飞区时才问。
+        禁飞区时才问。Asked too of a zone seen since whose margin, not the zone itself,
+        the leg fails.
         """
         for z, box in enumerate(boxes[inner]):
             if box is None:
@@ -694,7 +704,16 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                             f'{name}: no way out of it can be checked')
                 if _segment_deeper(p, q, body, deepest[z, inner], m, limits.sample_step):
                     add(f'{path} goes deeper into no-fly box {name} than the plan starts')
-            if found and not (getattr(limits.no_fly[z], 'prior', False) and again()):
+            if not found:
+                continue
+            if getattr(limits.no_fly[z], 'prior', False):
+                known = True
+            else:
+                # Seen since: the zone itself holds against a leg flown, its margin not.
+                band(z, p, inner)                       # makes the zone's bands
+                known = (not margins_on_flown and start > 0 and not _segment_hits(
+                    p, q, bands[z, inner][0], limits.sample_step))
+            if not (known and again()):
                 result.errors.extend(found)
 
     pos = (home[0], home[1], 0.0) if initial is None else tuple(map(float, initial))
