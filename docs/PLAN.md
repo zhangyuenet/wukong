@@ -462,8 +462,8 @@ Wukong runs in simulation only. What works there:
   really showed, debris missed, gaps left unexplained, the neighbour's gutter taken,
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
-  all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo 13 have
-  passed, some not every time. The knowledge base holds 73 episodes and 2 skills.
+  all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo 14 have
+  passed, some not every time. The knowledge base holds 74 episodes and 2 skills.
 - **The owner's house** (a private scene): its three full flights of 2026-12-14, each with
   the simulation paused twice on purpose, all went through, with 22 right of 26 to 29
   reported sections (6 or 7 problems), each back at the takeoff point. In each, the
@@ -499,7 +499,8 @@ commands to see it.
 
 In the order the owner chooses:
 
-- `tree_corner` and `two_storey_below_lip`, the two public scenes that do not pass;
+- `tree_corner`, which passed 1 flight of 3 (2026-12-16), and `two_storey_below_lip`,
+  which does not pass;
 - the rest of M4, by 2027-03-31, in the order of section 13.
 
 ## 10. Open issues and hard problems
@@ -524,10 +525,13 @@ In the order the owner chooses:
   passed 4 of 6 runs); the house type, judged by the model from the overview photos (the
   owner's detached house taken once for a townhouse's middle unit, in 38 flights); in shade,
   the box spruce's shadow on `tree_corner`'s west gutter judged as silt (2 of 5 flights;
-  none in the one flight that photographed it since the shadows are drawn finer,
-  2026-12-15); eaves measured short (`two_storey_below_lip`'s
-  porch), or carried on past their gutter (`tree_corner`'s porch, under the columnar
-  crown); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap: since the
+  since the shadows are drawn finer, 2026-12-15, still 3 of the 4 flights of 2026-12-16
+  before the three below, none of those three), and a clean segment of its south gutter
+  beside the columnar conifer judged to hold something (1 of 3); eaves measured short
+  (`two_storey_below_lip`'s porch), or carried on past their gutter under a crown's
+  outline where nothing is seen either way (`tree_corner`'s west eave past its corner, up
+  to 1.6 m; where the air on the line was seen free they no longer are, 2026-12-16: the
+  porch's eave had been carried on 5 m in 4 flights of 4, and in none of 3 since); `tree_corner`'s west gutter, facing the neighbour across a 3.5 m gap: since the
   model is asked about the neighbour's wall beside the spruce (2026-12-15), nothing of it
   is missed offline and in 2 of 3 flights; in the third, a cell of the gap never seen,
   within a metre of the house's outline as measured, was taken as tall as the house may
@@ -537,8 +541,10 @@ In the order the owner chooses:
   last 3 flights of 2026-12-15 the survey ended with no photo, the trail home closed by
   the 4.5 m margin of walls taken for bare crowns (a neighbour's, and the house's own,
   which no look may ask the model about); since 2026-12-16 the margin of what was seen
-  since no longer closes a leg flown, and 4 flights surveyed to the end; the walls
-  are still taken for crowns, and 1 to 4 survey stations a flight are still skipped; on the
+  since no longer closes a leg flown, and 7 flights surveyed to the end; the walls
+  are still taken for crowns, 1 to 4 survey stations a flight are still skipped, and in
+  1 of the last 3 flights the margins of what was seen beside the west gutter left no
+  viewpoint over its first 8.1 m (6.7 m offline), a segment not inspected; on the
   owner's house, once in six flights
   (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
   the margins of the crowns beside the driveway.

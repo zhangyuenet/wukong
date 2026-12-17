@@ -57,14 +57,16 @@ What works in simulation today:
   engine must pass a set of checks before it flies. Claude answers all 117 cases right and
   in time; no Gemini model passes yet (one is too slow, one too often wrong).
 - **Testing.** 15 public test scenes, each scored against its ground truth; every
-  flight's decisions can be replayed offline. 13 have passed in Gazebo, some not every
-  time (townhouse rows). The simulator now draws the sun's shadows finer (2026-12-15):
+  flight's decisions can be replayed offline. 14 have passed in Gazebo, some not every
+  time (townhouse rows, `tree_corner`). The simulator now draws the sun's shadows finer (2026-12-15):
   the lip's shadow in a shaded gutter, once drawn in steps and specks, is no longer
   taken for silt. `tree_corner` (the
-  gutters by a spruce, across a narrow gap from a neighbour) and `two_storey_below_lip`
-  (a porch eave not found) do not pass yet; on `tree_corner` the survey no longer ends
-  without a photo when the trail home comes within the margin of something seen since
-  (2026-12-16).
+  gutters by a spruce, across a narrow gap from a neighbour) passed for the first time
+  on 2026-12-16, 1 flight of 3: its porch's gutter is no longer carried on under the
+  spruce's outline, where the camera had seen through to the wall, and no gutter that is
+  not there is reported; the survey no longer ends without a photo when the trail home
+  comes within the margin of something seen since. `two_storey_below_lip` (a porch eave
+  not found) does not pass yet.
 
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
@@ -281,11 +283,12 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   用例才能飞。Claude 117 个用例全部答对且及时；还没有通过的 Gemini 模型（一个太慢，
   一个错得太多）。
 - **测试。** 15 个公开测试场景，每个都按真值评分；每次飞行的决策都能离线重放。其中
-  13 个在 Gazebo 中通过过，有的并非每次都过（联排）。仿真器现在把太阳的阴影画得更细
+  14 个在 Gazebo 中通过过，有的并非每次都过（联排、`tree_corner`）。仿真器现在把太阳的阴影画得更细
   （2026-12-15）：背阴处槽沿的影子以前被画成台阶和斑点、被当成泥沙，现在不会了。
-  `tree_corner`（云杉旁、隔着窄缝对着邻居的水槽）和 `two_storey_below_lip`（门廊
-  屋檐没找到）还不能通过；在 `tree_corner` 上，回家的原路进了后来才看到的东西的余量时，
-  测绘不再一张照片不拍就结束（2026-12-16）。
+  `tree_corner`（云杉旁、隔着窄缝对着邻居的水槽）在 2026-12-16 第一次通过（3 次飞行中
+  1 次）：门廊的水槽不再沿着云杉树冠的轮廓被延长——相机其实已经从那里看穿到了墙，报告里
+  不再有不存在的水槽；回家的原路进了后来才看到的东西的余量时，测绘也不再一张照片不拍就
+  结束。`two_storey_below_lip`（门廊屋檐没找到）还不能通过。
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院

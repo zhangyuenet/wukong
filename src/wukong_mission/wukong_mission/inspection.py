@@ -212,7 +212,8 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
                offset: float = 0.7, over: Optional['np.ndarray'] = None,
                within: Optional[Callable[['np.ndarray'], bool]] = None,
                house: Optional['np.ndarray'] = None, house_in: float = 0.0,
-               farthest: float = 10.0) -> List[Eave]:
+               farthest: float = 10.0,
+               free: Optional[Callable[['np.ndarray'], 'np.ndarray']] = None) -> List[Eave]:
     """
     Return the eaves carried on past their measured ends as far as the roof runs on.
 
@@ -231,7 +232,9 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
     heights of what is not of the building, under which the gutter may run on
     hidden, within `within`; house: how high the site prior has the house, along
     which the roof not seen may go on, the prior within house_in of where it lies
-    (runs_on). It looks up to farthest past each end.
+    (runs_on). It looks up to farthest past each end. free: whether the air at
+    given points was seen free; where it was, on an eave's line at its height, no
+    roof is there and the run stops (runs_on).
     """
     from wukong_perception.heightmap import runs_on
     out = []
@@ -242,7 +245,7 @@ def lengthened(hm: 'HeightMap', eaves: Sequence[Eave], apart: Optional['np.ndarr
         runs = []
         for at_end in (False, True):
             run = runs_on(hm, e, at_end, reach=farthest, apart=apart, over=over,
-                          within=within, house=house, house_in=house_in)
+                          within=within, house=house, house_in=house_in, free=free)
             if run < min_length:
                 runs.append(0.0)
                 continue
@@ -353,6 +356,36 @@ def _covered(spans: Sequence[Tuple[float, float]], seen: Sequence[bool]) -> floa
     return total
 
 
+def _together(first: Sequence[Tuple[float, float]], first_found: Sequence[tuple],
+              second: Sequence[Tuple[float, float]], second_found: Sequence[tuple],
+              segment_length: float) -> List[Tuple[Tuple[float, float], Optional[tuple]]]:
+    """
+    Return two ways of dividing an eave put together: [((from, to), what was found or None)].
+
+    Each way is its parts in m along the eave and, for each, (middle, viewpoint,
+    pitch), the viewpoint None where it has none. The first way's parts with a
+    viewpoint are kept; then the second's with one, where they lie in what those
+    leave; what is left of the eave comes in parts no longer than segment_length,
+    with None, to be set aside.
+    """
+    kept = [(x, f) for x, f in zip(first, first_found) if f[1] is not None]
+    kept += [(x, f) for x, f in zip(second, second_found) if f[1] is not None
+             and all(x[1] <= y[0] + 1e-3 or x[0] >= y[1] - 1e-3 for y, _ in kept)]
+    kept.sort(key=lambda part: part[0])
+    length = max(x1 for _, x1 in list(first) + list(second))
+    out: List[Tuple[Tuple[float, float], Optional[tuple]]] = []
+    reach = 0.0
+    for (x0, x1), f in kept + [((length, length), None)]:
+        if x0 - reach > 1e-3:
+            m = max(1, int(math.ceil((x0 - reach) / segment_length - 1e-6)))
+            out += [((reach + (x0 - reach) * i / m, reach + (x0 - reach) * (i + 1) / m), None)
+                    for i in range(m)]
+        if x1 - x0 > 1e-6:
+            out.append(((x0, x1), f))
+        reach = max(reach, x1)
+    return out
+
+
 def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                     here: Tuple[float, float, float], home: Point, limits: Limits,
                     cfg: InspectionConfig = InspectionConfig(),
@@ -437,9 +470,23 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                 again = [(e.point(x0 / e.length), e.point(x1 / e.length)) for x0, x1 in spans]
                 found_again = [view_of(e, a, b) for a, b in again]
                 was = [(e.length * i / n, e.length * (i + 1) / n) for i in range(n)]
-                if (_covered(spans, [vp is not None for _, vp, _ in found_again])
-                        > _covered(was, [vp is not None for _, vp, _ in found]) + 0.1):
+                best = _covered(was, [vp is not None for _, vp, _ in found])
+                if _covered(spans, [vp is not None for _, vp, _ in found_again]) > best + 0.1:
+                    best = _covered(spans, [vp is not None for _, vp, _ in found_again])
                     ends, found = again, found_again
+                # Or the parts around it that can be photographed, and in what they
+                # leave, the equal parts that can (from the side): tree_corner offline
+                # (2026-12-16), a west eave of 12.6 m with no viewpoint from above over
+                # its first 6.7 m. Its equal parts had the second from the side and the
+                # last two from above; the parts around had the last three from above
+                # and none from the side. Either left 2.1 m or more of the gutter out
+                # that the other photographed.
+                both = _together(spans, found_again, was, found, cfg.segment_length)
+                if _covered([x for x, _ in both], [f is not None for _, f in both]) > best + 0.1:
+                    ends = [(e.point(x0 / e.length), e.point(x1 / e.length))
+                            for (x0, x1), _ in both]
+                    found = [f if f is not None else view_of(e, a, b)[:1] + (None, None)
+                             for (_, f), (a, b) in zip(both, ends)]
         n = len(ends)
         views = []
         for i, ((a, b), (mid, vp, pitch)) in enumerate(zip(ends, found), 1):

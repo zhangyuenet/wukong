@@ -11,13 +11,14 @@ eave-measurement:
   about: Finding a roof's eaves, and their heights, in depth points.
   skills: []
   no_skill_yet: >-
-    Twelve episodes, all on simulated depth without noise: an edge with no roof behind it
+    Thirteen episodes, all on simulated depth without noise: an edge with no roof behind it
     is not an eave, an eave measured ends where the data stopped, not always where the
     roof does, and where the roof was not seen a site prior may still say it goes on, short of a taller wall or of a higher roof's edge alike, past one end or
     between two pieces of it, where nothing past the roof's edge was seen the survey has
     to look again, a short piece's direction is worth less
     than the house's square, under a crown the gutter may run on where nothing can see
-    it, what is too short to measure as an eave still goes into the report, unless the
+    it, but not where the air on its line was seen free (the height map cannot tell a
+    cell seen through from one not seen), what is too short to measure as an eave still goes into the report, unless the
     air over it was never seen free, which scans may measure is a question about each
     camera's view, and a roof's slope fitted over 1.4 m mixes two parts of the house
     standing closer than that, where its drop does not. Their common ground, checking a
