@@ -607,3 +607,39 @@ def test_two_ways_of_dividing_an_eave_are_put_together_where_each_has_a_viewpoin
     assert [(round(a, 2), round(b, 2), f is not None) for (a, b), f in same] == [
         (0.0, 2.58, False), (2.58, 5.17, False),
         (5.17, 8.17, True), (8.17, 10.39, True), (10.39, 12.6, True)]
+
+
+def test_a_way_out_is_found_from_the_very_edge_of_a_margin():
+    # Gazebo, tree_corner (20261217-105534): after a photo the drone stood 5 cm south of
+    # a crown's margin. The way out went by the centre of the cell to the north-east; the
+    # leg to it from where the drone stood cut the margin, and no way was found to any of
+    # nine viewpoints, east and south being free.
+    # A zone with a slanting, stepped edge, as a crown's cells have: west of e = n - 12.
+    cells = {(i, j): 12.0 for i in range(10, 40) for j in range(i - 44, i - 24)}
+    limits = Limits(max_altitude=15, max_distance=60, max_skills=200,
+                    no_fly=(HeightField((0.0, 0.0), 0.5, cells, 'crown', margin=3.0),))
+    p = Planner(limits)
+    found = 0
+    for k in range(60):
+        north = 8.0 + 0.1 * k
+        lo, hi = -12.0, 12.0                                  # closed west, free east
+        assert not p.free((north, lo, 5.0)) and p.free((north, hi, 5.0))
+        while hi - lo > 0.002:
+            mid = (lo + hi) / 2
+            lo, hi = (lo, mid) if p.free((north, mid, 5.0)) else (mid, hi)
+        start = (north, hi, 5.0)                              # within 2 mm of the margin
+        goal = (north + 6.0, hi + 6.5, 5.0)                   # on along the edge, clear of it
+        if not p.free(goal):
+            continue
+        found += 1
+        # The search itself: its first leg from where the drone stands, and its last
+        # to the goal, are free (path() shortens the way and often hides one that is not).
+        mid = p._astar(start, goal, 20.0)
+        assert mid is not None, start
+        legs = [start] + mid
+        assert p.segment_free(legs[0], legs[1]) and p.segment_free(legs[-2], legs[-1]), start
+        route = p.path(start, goal)
+        assert route is not None and route[-1] == pytest.approx(goal, abs=0.01), start
+        legs = [start] + route
+        assert all(p.segment_free(a, b) for a, b in zip(legs, legs[1:])), start
+    assert found > 30
