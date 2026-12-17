@@ -1305,9 +1305,10 @@ def test_mission_keeps_the_points_flown_and_checks_decisions_with_them():
     m, _ = _run_with_decision(plan, lambda m: ([GoTo(0, 0, 5), ReturnHome()], prior()))
     assert m.flown[:2] == [(0.0, 0.0, 5), (10, 0, 5)]
     assert m.decisions[0] == ('d', True, []) and m.phase == Phase.DONE
-    # The same zone measured, or a way back 1 m off the leg flown: refused.
+    # The same zone measured since: its margin does not hold against the leg flown either
+    # (check_plan). A way back 1 m off the leg flown: refused.
     m, _ = _run_with_decision(plan, lambda m: ([GoTo(0, 0, 5), ReturnHome()], prior(False)))
-    assert not m.decisions[0][1]
+    assert m.decisions[0] == ('d', True, []) and m.phase == Phase.DONE
     m, _ = _run_with_decision(plan, lambda m: ([GoTo(10, 1, 5), GoTo(0, 1, 5), ReturnHome()],
                                                prior()))
     assert not m.decisions[0][1]

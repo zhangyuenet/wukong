@@ -1017,6 +1017,40 @@ def test_class_a_goes_home_another_way_than_a_leg_flown_before_now_too_near_some
     assert all(planner.segment_free(a, b) for a, b in legs)
 
 
+def test_class_a_goes_home_along_a_leg_flown_now_too_near_something_when_no_other_way():
+    """
+    No other way home seen free: back along the trail, past the margin of what was seen since.
+
+    tree_corner in Gazebo (2026-12-15): walls taken for bare crowns late in the survey
+    put 4.5 m over the trail; the step was rejected, and the drone held, then flew
+    that trail home without a photo. Mission holds a leg flown to what was seen
+    itself, not to its margin (check_plan).
+    """
+    t = _class_a(_look_around((30.0, 30.0, 6.0)))       # nothing seen free near the way
+    logs = []
+    t.log = logs.append
+    t.trail = [(0.0, 0.0, 6.0), (6.0, 0.0, 6.0), (12.0, 0.0, 6.0)]
+    corner = Box(5.0, 7.0, 1.0, 2.5, 8.0, 'corner seen since')      # 1 m east of the trail
+    planner = Planner(dataclasses.replace(world().limits, no_fly=(corner,)), home=(0.0, 0.0))
+    end = (12.0, 0.0, 6.0)
+    assert not planner.segment_free(end, (6.0, 0.0, 6.0))
+    way = t._way_home(end, planner, [])
+    assert way == [(6.0, 0.0, 6.0), (0.0, 0.0, 6.0)]
+    assert len(logs) == 1 and 'keeps to the trail flown' in logs[0]
+    skills = [GoTo(*p) for p in way] + [Land()]
+    limits = t._flight_limits(planner.limits)
+    assert check_plan(skills, limits, initial=end, flown=t.trail).ok        # as Mission checks
+    assert not check_plan(skills, limits, initial=end).ok                   # not unflown
+    # Through the corner itself there is no way. 穿过那个角本身就没有路。
+    on_it = Planner(dataclasses.replace(world().limits, no_fly=(
+        Box(5.0, 7.0, -0.5, 0.5, 8.0, 'corner seen since'),)), home=(0.0, 0.0))
+    logs.clear()
+    way = t._way_home(end, on_it, [])
+    assert 'fails the check' in logs[0]
+    assert not check_plan([GoTo(*p) for p in way] + [Land()], t._flight_limits(on_it.limits),
+                          initial=end, flown=t.trail).ok
+
+
 def test_class_a_goes_home_round_a_leg_flown_before_and_rejoins_the_way(monkeypatch):
     """
     No planned way home seen free: round the leg now too near, on to above the takeoff point.

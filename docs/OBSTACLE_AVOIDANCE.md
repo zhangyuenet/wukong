@@ -493,7 +493,8 @@ tree crown or under a porch roof are not.
     only way home seen free: the survey ended with no photo. Each placement holds as it
     claims, so a leg clear of the prior where it lay then is clear of it wherever both
     say it may lie; and the drone has been there. What was seen since still counts on
-    every leg, flown or not (row_end, 2026-11-30).
+    every leg, flown or not (row_end, 2026-11-30): the thing itself; its margin, from
+    2026-12-16, not against a leg flown (L1, the way back).
 - The observation result is stored in a local site map (`config/local/`, not committed).
   The next time the same site is flown, it is read as a prior, like the open data fetched
   before takeoff, and rechecked after takeoff (trees grow, new things may have been put
@@ -548,6 +549,19 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
   space seen free (`HouseTask._step_out`, 2026-12-03). On tree_corner, with the
   neighbour's front in the way (L2), the drone went round the neighbour's far side, more
   of it seen there put it within the margin, and with no way out but the trail it landed.
+  From 2026-12-16 a leg along the path flown is held to what was seen since itself,
+  not to its margin (`check_plan`, `flown`). A margin stands for what may be there
+  unseen: twigs past the branches seen, a wall past its corner, the error of a
+  position. Where the drone has been, nothing was. On tree_corner a neighbour's wall
+  and the house's own, seen in pieces from the side, were taken for bare crowns late
+  in the survey (the frozen rules, section 3); their 4.5 m covered the trail, flown
+  1.9 m and 3.4 m from them; no other way home was seen free, the step was refused,
+  and after the hold the drone flew that same trail home, without a photo (twice in
+  three flights, 2026-12-15). Refusing the leg did not keep the drone off it; it only
+  ended the survey. The task still looks for another way first, the planned way home
+  or a way round that rejoins the trail (`HouseTask._corners_cut`, asking with
+  `margins_on_flown`), and keeps to the trail only when there is none; no leg, flown
+  or not, may enter what was seen.
 - **Checking the route by sensor class**: the space each leg sweeps (body and rotor discs,
   plus margin) must lie in cells confirmed free (L2); class A also checks the slope of
   each leg, and vertical legs only above the takeoff point (class A+D also descends
@@ -834,8 +848,8 @@ blown in by the wind, unrecorded obstacles, things that appeared after the obser
 
 - **Classes A and A+D: back the way it came**. Fly the flown path in reverse, nose
   forward, with L3 working as usual; it may take shortcuts through places it has seen.
-  A leg flown again is checked against what was seen since, not against the site
-  prior's zones, which a placement may move (L0, the site prior).
+  A leg flown again is checked against what was seen since, not against its margin
+  (L1) nor the site prior's zones, which a placement may move (L0, the site prior).
   Class A+D climbs back up the columns it came down (section 3). Finally descend
   straight down above the takeoff point (flown on takeoff). If braking stops it: hover,
   add the new points to the grid, and go around within the space seen; if it cannot go

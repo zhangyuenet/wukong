@@ -379,7 +379,33 @@ def test_a_prior_placed_again_does_not_close_a_leg_flown():
                           initial=(10.0, 6.0, 12.0), flown=corner).ok
     assert check_plan([GoTo(10.0, 0.0, 12.0), GoTo(0.0, 0.0, 12.0), ReturnHome()], lim,
                       initial=(10.0, 6.0, 12.0), flown=corner).ok
-    # What was measured holds against every leg, flown or not (2026-11-30, row_end).
-    # 测到的东西对每一段都算，飞过的也一样。
+
+
+def test_what_was_seen_since_holds_against_a_leg_flown_its_margin_does_not():
+    """
+    A leg flown passes the margin of what was seen since, and never the thing itself.
+
+    On tree_corner a neighbour's wall and the house's own, seen in pieces, were taken
+    for bare crowns late in the survey: their 4.5 m covered the trail flown 1.9 m and
+    3.4 m from them, no other way home was seen free, and the drone held, then flew
+    that trail home without a photo (Gazebo, 2026-12-15).
+    """
+    way = [GoTo(0.0, 0.0, 6.0), ReturnHome()]
+    here = (10.0, 0.0, 6.0)
+    flown = [(0.0, 0.0, 6.0), here]                  # out north at 6 m, 3 m from the cell
     seen = Limits(no_fly=(_chimney(prior=False),))
-    assert not check_plan(way, seen, initial=here, flown=flown).ok
+    errors = check_plan(way, seen, initial=here).errors
+    assert any('comes within 4.75 m of no-fly box trees and the rest' in e for e in errors)
+    assert check_plan(way, seen, initial=here, flown=flown).ok
+    # A task that looks for another way first asks with the margins kept.
+    assert not check_plan(way, seen, initial=here, flown=flown, margins_on_flown=True).ok
+    # Not a way that was not flown. 没飞过的路线不行。
+    assert not check_plan([GoTo(0.0, 1.0, 6.0), ReturnHome()], seen, initial=(10.0, 1.0, 6.0),
+                          flown=flown).ok
+    # Nor through what was seen itself, measured since on the very leg (2026-11-30,
+    # row_end: a corner seen only later is there). 后来在这一段上测到的东西本身不能穿过。
+    from wukong_flight.skills import HeightField
+    on_it = Limits(no_fly=(HeightField((5.0, -0.25), 0.5, {(0, 0): 8.9}, 'trees and the rest',
+                                       margin=4.75),))
+    errors = check_plan(way, on_it, initial=here, flown=flown).errors
+    assert any('trees and the rest' in e for e in errors)
