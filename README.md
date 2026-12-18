@@ -66,8 +66,10 @@ What works in simulation today:
   spruce's outline, where the camera had seen through to the wall, and no gutter that is
   not there is reported; the survey no longer ends without a photo when the trail home
   comes within the margin of something seen since. Its west gutter, facing the neighbour,
-  is no longer closed to photos from above by what is not the tree (2026-12-17); the
-  scene still fails most flights, for other reasons (docs/PLAN.md, section 10).
+  is no longer closed to photos from above by what is not the tree (2026-12-17), and a
+  drone standing at the very edge of a tree's margin finds its way on (it had found none
+  and left nine segments not inspected, once); the scene still fails most flights, for
+  other reasons (docs/PLAN.md, section 10).
 
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
@@ -289,7 +291,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   `tree_corner`（云杉旁、隔着窄缝对着邻居的水槽）在 2026-12-16 第一次通过（3 次飞行中
   1 次）：门廊的水槽不再沿着云杉树冠的轮廓被延长——相机其实已经从那里看穿到了墙，报告里
   不再有不存在的水槽；回家的原路进了后来才看到的东西的余量时，测绘也不再一张照片不拍就
-  结束。它对着邻居的西侧水槽，不再被不是树的东西挡住俯拍视点（2026-12-17）；这个场景
+  结束。它对着邻居的西侧水槽，不再被不是树的东西挡住俯拍视点（2026-12-17）；无人机正好
+  停在树的余量边缘时，也能找到接着飞的路（曾有一次找不到，9 段没有检查）；这个场景
   多数飞行仍然不过，原因是别的（见 docs/PLAN.md 第 10 节）。
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
