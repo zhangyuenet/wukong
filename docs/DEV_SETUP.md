@@ -798,6 +798,21 @@ steps, in order:
    WUKONG_ENGINE=gemini ./scripts/eval_m2.sh driveway row_end
    ```
 
+**The outline from above** is measured apart, by `sim/outline_check.py`: for each scene
+Gazebo renders photos looking straight down from over the target (a fixed camera with the
+photo camera's lens; no drone flies, about a minute a scene, and it needs the display as
+a flight does), the model marks the target's roofs on each, and the mark is compared
+with the scene's truth: the distance between the two outlines in metres, their overlap,
+and the share of the mark lying on another building's roof. `--photos` reuses an earlier
+run's photos, so asking another model needs no Gazebo. Results, the pictures sent and
+the answers drawn over the truth go to `log/outline_check/`
+([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L0, has the first measure).
+
+```bash
+python3 sim/outline_check.py --repeat 2                       # render, ask, score
+python3 sim/outline_check.py --engine gemini --photos log/outline_check/<run>
+```
+
 Measured on 2026-12-10, three rounds of the cases:
 
 | Engine | Right and in time | The house (the drone waits 30 s) | Other failures |

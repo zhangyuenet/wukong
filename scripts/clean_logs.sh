@@ -12,6 +12,7 @@
 #   log/eval_m2/<run>/        newest EVAL_KEEP=3 runs, plus runs that contain a KEEP file
 #   log/missions/<run>/       newest MISSIONS_KEEP=5 runs, plus runs that contain a KEEP file
 #   log/sensor_check/<run>/   newest SENSOR_CHECK_KEEP=3 runs, plus runs that contain a KEEP file
+#   log/outline_check/<run>/  newest OUTLINE_CHECK_KEEP=3 runs, plus runs that contain a KEEP file
 #   log/build_*, log/test_*   newest COLCON_LOG_KEEP=2 of each kind (colcon's own logs)
 #   ~/.ros/log                files older than ROS_LOG_DAYS=7 days
 #
@@ -31,6 +32,7 @@ PX4_ULG_MAX_MB="${PX4_ULG_MAX_MB:-1024}"
 EVAL_KEEP="${EVAL_KEEP:-3}"
 MISSIONS_KEEP="${MISSIONS_KEEP:-5}"
 SENSOR_CHECK_KEEP="${SENSOR_CHECK_KEEP:-3}"
+OUTLINE_CHECK_KEEP="${OUTLINE_CHECK_KEEP:-3}"
 COLCON_LOG_KEEP="${COLCON_LOG_KEEP:-2}"
 ROS_LOG_DAYS="${ROS_LOG_DAYS:-7}"
 
@@ -75,7 +77,8 @@ fi
 
 # 2. Our own run outputs.
 mapfile -t runs < <(old_runs "$ROOT/log/eval_m2" "$EVAL_KEEP"; old_runs "$ROOT/log/missions" "$MISSIONS_KEEP"
-                    old_runs "$ROOT/log/sensor_check" "$SENSOR_CHECK_KEEP")
+                    old_runs "$ROOT/log/sensor_check" "$SENSOR_CHECK_KEEP"
+                    old_runs "$ROOT/log/outline_check" "$OUTLINE_CHECK_KEEP")
 remove "${runs[@]}"
 
 # 3. colcon build/test logs (the latest_* symlinks always point at the newest).
