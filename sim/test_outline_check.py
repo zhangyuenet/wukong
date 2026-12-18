@@ -157,9 +157,29 @@ def test_a_photo_is_marked_asked_about_and_scored(tmp_path):
     Image.new('RGB', (oc.PHOTO_W, oc.PHOTO_H), (200, 200, 200)).save(photo)
     view = oc.VIEWS[1]
     engine = Draws(oc.project(HOUSE, 5.0, oc.camera_at(t, view)))
-    row = oc.measure('one', view, photo, t, slab(HOUSE, 5.0), engine, str(tmp_path), 'low',
+    marked = oc.mark(photo, str(tmp_path / 'one_h30_marked.jpg'), view.grid)
+    row = oc.measure('one', view, marked, t, slab(HOUSE, 5.0), engine, str(tmp_path), 'low',
                      site='detached')
     assert row['ok'] and row['edge_p95_m'] <= 0.05 and row['top_error_m'] == 0.5
     assert 'a detached house' in engine.asked[0] and 'yellow grid' in engine.asked[0]
     assert os.path.exists(tmp_path / 'one_h30_scored.jpg')
     assert any('h30' in line for line in oc.summary([row], 0.5))
+
+
+def test_a_scene_that_is_there_is_not_generated_again(tmp_path):
+    write_truth(tmp_path, 'there', {'house': {}})
+    for name in ('map.yaml', 'wukong_there.sdf'):
+        open(tmp_path / 'there' / name, 'w').close()
+    oc.prepare('there', str(tmp_path))       # runs nothing: no scenario file has this name
+    try:
+        oc.prepare('not_a_scene', str(tmp_path))
+    except FileNotFoundError as e:
+        assert 'not_a_scene' in str(e)
+    else:
+        raise AssertionError('a scene with no scenario file was prepared')
+
+
+def test_a_missing_scene_is_generated_from_its_scenario(tmp_path):
+    oc.prepare('basic', str(tmp_path))
+    t = oc.load_truth('basic', str(tmp_path))
+    assert len(t.target) == 1 and os.path.exists(tmp_path / 'basic' / 'wukong_basic.sdf')

@@ -596,13 +596,35 @@ def scenes_all() -> List[str]:
                   for p in glob.glob(os.path.join(HERE, 'scenarios', '*.yaml')))
 
 
-def measure(scene: str, view: View, photo: str, truth: Truth, tris: np.ndarray, engine: Any,
+def prepare(scene: str, generated: str = GENERATED) -> None:
+    """
+    Generate a scene's world, map and truth from its scenario file if they are not there.
+
+    sim/generated/ is not in the repository, and a flight generates only the scene it
+    flies. A scene that is there is left as it is.
+    """
+    wanted = ('truth.json', 'map.yaml', f'wukong_{scene}.sdf')
+    if all(os.path.exists(os.path.join(generated, scene, f)) for f in wanted):
+        return
+    source = os.path.join(HERE, 'scenarios', f'{scene}.yaml')
+    if not os.path.exists(source):
+        raise FileNotFoundError(f'no scene {scene}: neither {os.path.join(generated, scene)} '
+                                f'nor {source}')
+    print(f'[outline] generating {scene}', flush=True)
+    subprocess.run([sys.executable, os.path.join(HERE, 'scenario.py'), source,
+                    '--out', generated], check=True, stdout=subprocess.DEVNULL)
+
+
+def measure(scene: str, view: View, marked: str, truth: Truth, tris: np.ndarray, engine: Any,
             out_dir: str, effort: str, round_no: int = 0, site: Optional[str] = None
             ) -> Dict[str, Any]:
-    """Mark one photo, ask about it and score the answer; return the row of results."""
+    """
+    Ask about one marked picture (mark) and score the answer; return the row of results.
+
+    The picture is only read here: several rounds may ask about it at once.
+    """
     from wukong_mission import llm
     seen = see(truth, tris, camera_at(truth, view))
-    marked = mark(photo, os.path.join(out_dir, f'{scene}_{view.name}_marked.jpg'), view.grid)
     row: Dict[str, Any] = {'scene': scene, 'view': view.name, 'round': round_no, 'site': site}
     try:
         answer = ask(engine, marked, view, effort, site)
@@ -676,6 +698,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                                        time.strftime('%Y%m%d-%H%M%S') + '-' + tag)
     os.makedirs(out_dir, exist_ok=True)
 
+    try:
+        for s in scenes:
+            prepare(s)
+    except (FileNotFoundError, subprocess.CalledProcessError) as e:
+        print(f'[outline] {e}', file=sys.stderr)
+        return 2
     truths = {s: load_truth(s) for s in scenes}
     photos: Dict[Tuple[str, str], str] = {}
     for s in scenes:
@@ -703,10 +731,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     tris = {s: raycast.load_triangles(os.path.join(GENERATED, s, f'wukong_{s}.sdf'))
             for s in scenes}
     sites = {s: site_kind(s) for s in scenes}
+    # Marked once, before any question: the rounds of a picture read the same file.
+    marked = {(s, v.name): mark(photos[s, v.camera or v.name],
+                                os.path.join(out_dir, f'{s}_{v.name}_marked.jpg'), v.grid)
+              for s in scenes for v in views}
     jobs = [(s, v, k) for k in range(max(1, args.repeat)) for s in scenes for v in views]
     with ThreadPoolExecutor(max_workers=max(1, args.j)) as pool:
         rows = list(pool.map(
-            lambda job: measure(job[0], job[1], photos[job[0], job[1].camera or job[1].name],
+            lambda job: measure(job[0], job[1], marked[job[0], job[1].name],
                                 truths[job[0]], tris[job[0]], engine, out_dir, args.effort,
                                 job[2], sites[job[0]]), jobs))
     for r in rows:
