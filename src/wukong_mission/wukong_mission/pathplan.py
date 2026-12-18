@@ -186,6 +186,10 @@ class Planner:
             return not blocked[c]
         s, t = cell(a), cell(b)
         blocked[s] = blocked[t] = False
+
+        def at(c):
+            # The start and the goal stand where they are, not at their cells' centres.
+            return a if c == s else b if c == t else center(c)
         frontier = [(0.0, s)]
         came = {s: None}
         cost = {s: 0.0}
@@ -194,7 +198,7 @@ class Planner:
             if c == t:
                 out = []
                 while c is not None and c != s:
-                    out.append(center(c))
+                    out.append(at(c))
                     c = came[c]
                 return out[::-1]
             for di in (-1, 0, 1):
@@ -207,6 +211,15 @@ class Planner:
                     # No corner cutting: a diagonal step needs both side cells free.
                     # 斜向移动时两侧的格子也必须可飞，避免擦过障碍物的角。
                     if di and dj and not (ok((c[0] + di, c[1])) and ok((c[0], c[1] + dj))):
+                        continue
+                    # The step out of the start's cell, and the one into the goal's,
+                    # as they will be flown: from the start itself, to the goal itself.
+                    # On tree_corner in Gazebo (20261217-105534) the drone stood 5 cm
+                    # south of a crown's margin after a photo; the way out went by the
+                    # centre of the cell to the north-east, the leg to it from where
+                    # the drone stood cut the margin, and no way was found to any of
+                    # nine viewpoints, east and south being free.
+                    if (c == s or nb == t) and not self.segment_free(at(c), at(nb)):
                         continue
                     nc = cost[c] + math.hypot(di, dj)
                     if nc < cost.get(nb, math.inf):
