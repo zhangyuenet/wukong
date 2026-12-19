@@ -234,6 +234,13 @@ def test_the_roof_in_plan_is_the_scene_s_not_the_footprint_s():
     assert oc.score_plan(HOUSE, t, slab(HOUSE, 3.0))['edge_max_m'] <= 0.1
 
 
+def test_one_home_of_a_row_is_measured_within_its_part_of_the_row():
+    row = [(20.0, 15.0), (20.0, -15.0), (10.0, -15.0), (10.0, 15.0)]
+    t = oc.Truth([(HOUSE, 3.0)], [], 3.0, [], [(row, 3.0)])
+    assert oc.score_plan(HOUSE, t, slab(row, 3.0))['edge_max_m'] <= 0.1
+    assert oc.score_plan(row, t, slab(row, 3.0))['edge_max_m'] > 9.0
+
+
 def test_a_low_roof_placed_on_a_higher_level_is_right_again_once_it_has_its_height():
     """The mark is right in the picture; on the map the low roof lies too near the camera."""
     from wukong_mission import outline

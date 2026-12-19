@@ -817,7 +817,8 @@ A flight asks the same question of the photo its own drone takes from above the 
 (`outline.json` in the mission's directory). `eval_m2.sh` scores it after each flight
 into `outline_score.txt`: the mark in the picture by the pose the drone believed it
 took the photo at and by the vehicle's true pose (the model's mark alone), and the
-outline as saved on the drone's map, in plan against the true eaves. To score a flight again:
+outline as saved on the drone's map, in plan against the true roofs: all on one level,
+and with each corner at the height the survey measured there. To score a flight again:
 
 ```bash
 python3 sim/outline_check.py tree_corner --flight log/eval_m2/<run>/tree_corner/mission

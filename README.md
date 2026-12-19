@@ -79,8 +79,10 @@ What works in simulation today:
   within 0.2 m) and none on a neighbour's roof. And flown in Gazebo on one scene: the
   drone climbs to 30 m, photographs the house straight down and has the model mark it;
   in four flights its mark lay 0.17 to 0.43 m from the truth in the picture. The
-  outline is kept with the flight; its lower roofs still lack their heights, and
-  planning by it is the next step. One home of a
+  outline is kept with the flight, and after the survey each of its corners gets the
+  height the depth cameras measured there (2026-12-19), which put it within 0.5 m of the
+  true roofs on the drone's map in three flights of three; planning by it is the next
+  step. One home of a
   townhouse row it cannot mark from above, since the roof shows no line between homes;
   and the scenes' roofs are plain red on plain ground, so real photos will measure
   worse. `sim/outline_check.py` repeats the measure for any model.
@@ -314,8 +316,9 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   标出目标房屋的屋顶轮廓，再由深度相机核对。离线测量：给模型看 13 个独栋场景从 30 米和
   45 米俯拍的照片，52 次标注全部落在真值 0.5 米以内（多数在 0.2 米以内），没有一次圈到
   邻居的屋顶。并且已经在 Gazebo 的一个场景里飞过：无人机爬升到 30 米，垂直向下拍照，由
-  模型标注；四次飞行中，标注在照片上与真值相差 0.17 到 0.43 米。轮廓随飞行保存；较低的屋顶
-  还没有各自的高度，下一步才用它来规划。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
+  模型标注；四次飞行中，标注在照片上与真值相差 0.17 到 0.43 米。轮廓随飞行保存，
+  测绘之后每个角点再按深度相机测到的屋顶定高度（2026-12-19）：三次飞行中，轮廓在无人机的
+  地图上都落在真实屋顶的 0.5 米以内；下一步才用它来规划。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
   分界；仿真场景的屋顶是纯红色、地面是纯色，真实照片的结果会差一些。
   `sim/outline_check.py` 可以对任何模型重做这项测量。
 

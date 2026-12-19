@@ -582,7 +582,7 @@ def _plan(truth: Truth, tris: np.ndarray, lo: np.ndarray, size: Tuple[int, int],
         keep |= _inside(mid, corners, 0.3)         # the gutters hang just outside the roof
     out = mask(list(tris[keep][:, :, [1, 0]]))
     if truth.whole:
-        out &= mask([np.asarray(truth.target[0][0], float)])
+        out = out & mask([np.asarray(truth.target[0][0], float)])
     return out
 
 
