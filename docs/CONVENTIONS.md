@@ -8,6 +8,7 @@ This document is the "repository layout and coding conventions" item of M0 in
 ```
 wukong/                   the repository is itself the colcon workspace
 ├── docs/                 documents
+│   └── references/       reports of technical research (docs/references/README.md)
 ├── knowledge/            reusable skills and the episodes behind them (docs/KNOWLEDGE.md)
 ├── src/                  ROS 2 packages, one directory each, names start with wukong_
 │   ├── wukong_flight/    PX4 link, skill library, pre-flight checks, plan execution
@@ -85,6 +86,10 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
 - A design document, such as docs/OBSTACLE_AVOIDANCE.md, says how the design works and
   where each of its steps stands, not how each change went. Its early entry-by-entry
   record is archived in docs/OBSTACLE_AVOIDANCE_LOG.md; nothing is added to it.
+- A report of technical research (how other projects, papers and products handle a
+  problem) is kept in docs/references/, dated and listed in its README.md. A search of
+  that kind comes before a rule is designed for a new class of failure. A report is a
+  snapshot of its date and is not rewritten later.
 - Comments say "why", especially traps already fallen into and safety trade-offs; for
   example, why `mission.py` brakes before landing.
 

@@ -181,8 +181,9 @@ braking. The dates are in the [roadmap](docs/PLAN.md) section 13.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the evidence
 behind these results and how to reproduce or diagnose them. The
-[detailed roadmap](docs/PLAN.md), [development notes](docs/DEV_SETUP.md), and
-[obstacle-avoidance design](docs/OBSTACLE_AVOIDANCE.md) are in English.
+[detailed roadmap](docs/PLAN.md), [development notes](docs/DEV_SETUP.md),
+[obstacle-avoidance design](docs/OBSTACLE_AVOIDANCE.md), and
+[research reports](docs/references/README.md) are in English.
 
 ### Get started
 
@@ -367,8 +368,8 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 日期见[路线图](docs/PLAN.md)第 13 节。
 
 [双语上手指南](docs/GETTING_STARTED.md#项目进度)说明这些结果如何验证、复现和排查。
-更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)和
-[避障设计](docs/OBSTACLE_AVOIDANCE.md)。
+更多细节见[路线图](docs/PLAN.md)、[开发环境说明](docs/DEV_SETUP.md)、
+[避障设计](docs/OBSTACLE_AVOIDANCE.md)和[技术调研报告](docs/references/README.md)（英文）。
 
 ### 上手
 
