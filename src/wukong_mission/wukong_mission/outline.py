@@ -9,7 +9,8 @@ picture from above, a polygon round the roof. Here the model does that
 straight down with the gimbal camera from above the target; mark() draws the point
 below the drone and a pixel grid on the picture; ask() gets the model's outline in
 the picture's pixels; to_ground() places those pixels on a level plane by the pose
-the photo was taken at.
+the photo was taken at; measure() gives each corner the height of the roof the depth
+cameras measured there, and with it its place.
 
 The outline is a decision, not geometry: it says what belongs to the target. It never
 makes space free and never narrows a margin.
@@ -21,7 +22,7 @@ camera, against the scenes' truth.
 from dataclasses import dataclass, field
 import math
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -30,6 +31,17 @@ from . import llm
 
 PIC_W, PIC_H = 1568, 882           # the picture sent (llm.MAX_SIDE) and answered in
 GRID = 100                         # px between the grid's lines
+
+# How a side of the outline is looked up in the measured roof (measure). Every SPACING
+# metres along it, from REACH inside the mark to REACH outside, the roof's edge is
+# where what the camera sees falls by DROP (the marks lay within 0.5 m of the truth at
+# the 95th percentile, and the pose they are placed by is up to 2.3 deg off).
+SPACING = 0.4                      # m
+REACH = 0.8                        # m
+DROP = 1.0                         # m; as heightmap.edge_cells has it
+CORNER_REACH = 2.5                 # m of a side from which its height at a corner is taken
+CLOSE = 1.0                        # m; a side measured this near a corner has its level there
+STEP_UP = 0.5                      # m; two sides' heights this far apart are two levels
 
 SYSTEM = """\
 You are the eyes of an autonomous drone that inspects the roof gutters of one home. \
@@ -172,15 +184,13 @@ def ask(engine: Any, marked: str, height: float, hfov_deg: float, up: str = NORT
     return out
 
 
-def to_ground(pixels: Sequence[Sequence[float]], pose: Sequence[float], height: float
-              ) -> np.ndarray:
+def _sight(pixels: Sequence[Sequence[float]], pose: Sequence[float]
+           ) -> Tuple[np.ndarray, np.ndarray]:
     """
-    Return where the picture's pixels (x, y) lie on the level plane at height: (N, 2).
+    Return the camera (north, east, altitude) and, per pixel, its ray: (N, 2).
 
-    pose: a gimbal photo's, as MissionNode records it (north, east, height, heading,
-    roll, pitch, the gimbal's pitch and roll). The inverse of geometry.photo_project
-    for points at that height; the pixels are the picture sent's (PIC_W x PIC_H). A
-    pixel whose ray does not go down to the plane comes out as nan.
+    A ray is how far north and east it goes for each metre down; nan where it does not
+    go down. pose and pixels as to_ground has them.
     """
     from wukong_perception.geometry import body_to_ned, gimbal_view, RGB_GIMBAL
     px = np.asarray(pixels, float).reshape(-1, 2)
@@ -192,10 +202,33 @@ def to_ground(pixels: Sequence[Sequence[float]], pose: Sequence[float], height: 
     rays = np.column_stack([np.ones(len(px)), (px[:, 0] * scale - k.cx) / k.fx,
                             (px[:, 1] * scale - k.cy) / k.fy])
     ned = rays @ mount.T @ r.T                     # camera FRD -> level body -> NED
-    with np.errstate(divide='ignore', invalid='ignore'):
-        t = (-height - cam[2]) / ned[:, 2]
-    t = np.where((ned[:, 2] > 1e-6) & (t > 0), t, np.nan)
-    return cam[:2] + ned[:, :2] * t[:, None]
+    down = np.where(ned[:, 2] > 1e-6, ned[:, 2], np.nan)
+    return np.array([cam[0], cam[1], -cam[2]]), ned[:, :2] / down[:, None]
+
+
+def to_ground(pixels: Sequence[Sequence[float]], pose: Sequence[float], height: float
+              ) -> np.ndarray:
+    """
+    Return where the picture's pixels (x, y) lie on the level plane at height: (N, 2).
+
+    pose: a gimbal photo's, as MissionNode records it (north, east, height, heading,
+    roll, pitch, the gimbal's pitch and roll). The inverse of geometry.photo_project
+    for points at that height; the pixels are the picture sent's (PIC_W x PIC_H). A
+    pixel whose ray does not go down to the plane comes out as nan.
+    """
+    cam, rays = _sight(pixels, pose)
+    below = cam[2] - height
+    return cam[:2] + rays * (below if below > 0 else np.nan)
+
+
+@dataclass
+class Corner:
+    """A corner of the outline at the height of the roof there (measure)."""
+
+    north: float
+    east: float
+    height: float                      # m, as a pose's: above the takeoff point
+    seen: bool                         # measured there; else the nearest side's that is
 
 
 @dataclass
@@ -209,6 +242,7 @@ class Marked:
     why: str = ''                      # why there is no outline, if there is none
     height: float = 0.0                # the level the outline is placed at (m)
     outline: List[Tuple[float, float]] = field(default_factory=list)   # (north, east)
+    corners: List[Corner] = field(default_factory=list)    # with their heights (measure)
 
     @property
     def pixels(self) -> List[Tuple[float, float]]:
@@ -239,6 +273,8 @@ class Marked:
                 'taken': round(self.taken, 2), 'picture': [PIC_W, PIC_H],
                 'height': round(self.height, 2), 'why': self.why,
                 'outline': [[round(n, 2), round(e, 2)] for n, e in self.outline],
+                'corners': [[round(c.north, 2), round(c.east, 2), round(c.height, 2), c.seen]
+                            for c in self.corners],
                 'answer': self.answer}
 
 
@@ -256,3 +292,180 @@ def place(photo: str, pose: Sequence[float], taken: float, answer: Dict[str, Any
         return m
     m.outline = [(float(n), float(e)) for n, e in ground]
     return m
+
+
+def _first_below(cam: np.ndarray, rays: np.ndarray, hm: Any, roof: np.ndarray,
+                 step: float = 0.05) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Return, per ray, the height of what it meets first in the height map, and whether a roof.
+
+    cam and the heights are above the map's ground. nan where it meets nothing measured.
+    """
+    hs = np.arange(float(np.nanmax(hm.top)) + step, -0.5, -step)
+    down = (cam[2] - hs)[None]
+    i = np.floor((cam[0] + rays[:, :1] * down - hm.origin[0]) / hm.res)
+    j = np.floor((cam[1] + rays[:, 1:] * down - hm.origin[1]) / hm.res)
+    on = (i >= 0) & (j >= 0) & (i < hm.top.shape[0]) & (j < hm.top.shape[1])
+    i, j = np.where(on, i, 0).astype(int), np.where(on, j, 0).astype(int)
+    top = np.where(on, hm.top[i, j], np.nan)
+    with np.errstate(invalid='ignore'):
+        hit = top >= hs[None] - step
+    r, k = np.arange(len(rays)), hit.argmax(axis=1)
+    met = hit.any(axis=1)
+    return np.where(met, top[r, k], np.nan), met & roof[i[r, k], j[r, k]]
+
+
+def _edge_height(h: np.ndarray, roof: np.ndarray, off: np.ndarray) -> Optional[float]:
+    """
+    Return the roof's height at its edge, from a line of rays across the mark; None if unseen.
+
+    h, roof: what each ray met (_first_below), from inside the mark to outside; off:
+    how far inside it passes (m). The edge is the fall of DROP nearest the mark. Where
+    there is none, the roof may end with nothing measured past it (the ground beside a
+    wall is often out of range): then the last of the roof counts, if no further than
+    half of REACH from the mark or past it.
+    """
+    n = 3                              # rays within which the fall must come
+    best = None
+    for i in range(len(off) - n):
+        past = h[i + 1:i + 1 + n]
+        if not roof[i] or not np.isfinite(past).any() or np.nanmin(past) > h[i] - DROP:
+            continue
+        if i + 1 < len(off) and roof[i + 1] and h[i + 1] > h[i] - STEP_UP:
+            continue                   # the roof goes on: the fall comes later
+        if best is None or abs(off[i]) < abs(off[best]):
+            best = i
+    if best is not None:
+        return float(h[best])
+    on = np.nonzero(roof)[0]
+    if len(on) and off[on[-1]] <= REACH / 2 and not np.isfinite(h[on[-1] + 1:]).any():
+        return float(h[on[-1]])
+    return None
+
+
+class _End(NamedTuple):
+    """What a side of the outline says of the height at one of its ends (_at_end)."""
+
+    height: float
+    near: float                        # m from the end to the nearest measure
+    count: int                         # the measures it rests on
+
+
+def _at_end(along: np.ndarray, heights: np.ndarray) -> Optional[_End]:
+    """
+    Return a side's height at its end, along 0, from those measured along it; None if none.
+
+    From the measures within CORNER_REACH of the end, up to the first jump to another
+    level (the side of tree_corner's porch runs on under the main roof's eave), carried
+    on to the end at their middle slope: an eave is level, a gable's edge is not. A
+    side measured only further off gives its height if it is level.
+    """
+    order = np.argsort(along)
+    along, heights = along[order], heights[order]
+    k = int((along <= CORNER_REACH).sum())
+    if not k:
+        if not len(along) or float(np.ptp(heights)) > STEP_UP:
+            return None
+        return _End(float(np.median(heights)), float(along[0]), len(along))
+    a, h = along[:k], heights[:k]
+    # A roof's edge climbs no steeper than 45 degrees; more between neighbours is a jump.
+    jump = np.nonzero(np.abs(np.diff(h)) > np.maximum(np.diff(a), STEP_UP))[0]
+    if len(jump):
+        a, h = a[:jump[0] + 1], h[:jump[0] + 1]
+    slope = 0.0
+    if len(a) >= 4:
+        i, j = np.triu_indices(len(a), 1)
+        slope = float(np.median((h[j] - h[i]) / (a[j] - a[i])))
+    return _End(float(np.median(h - slope * a)), float(a[0]), len(a))
+
+
+def _levels(sides: Sequence[_End]) -> List[float]:
+    """
+    Return the heights at a corner from its sides', in the outline's order.
+
+    Two only where both sides were measured CLOSE to it, more than once, and differ by
+    STEP_UP: a roof there meets a higher one. Else the side with more than one measure
+    says, or the one measured nearer.
+    """
+    if len(sides) < 2:
+        return [s.height for s in sides]
+    p, q = sides
+    if abs(p.height - q.height) <= STEP_UP:
+        return [(p.height + q.height) / 2]
+    if min(p.count, q.count) > 1 and max(p.near, q.near) <= CLOSE:
+        return [p.height, q.height]
+    return [min(sides, key=lambda s: (s.count < 2, s.near)).height]
+
+
+def measure(m: Marked, hm: Any) -> List[Corner]:
+    """
+    Return the outline's corners at the heights of the roof as the depth cameras measured it.
+
+    hm: the height map of the scans that measure the house (HeightMap). The mark says
+    along which ray from the camera a corner lies; its height says how far down the
+    ray. Along each side of the outline the height is the measured roof's at its edge
+    nearest the mark (_edge_height), and at a corner that of each of the two sides
+    there (_at_end, _levels): where a low roof meets a higher one, the corner is two,
+    one on each level, in the outline's order. Only what the frozen rules call roof
+    counts (heightmap.roof_cells), not a crown over the edge. A corner neither of whose
+    sides was measured within CORNER_REACH of it takes the height its sides have
+    further off, or the nearest corner's along the outline, and is marked not seen.
+    Empty if nothing was measured, or there is no outline.
+    """
+    from wukong_perception.heightmap import roof_cells
+    if not m.ok or not np.isfinite(hm.top).any():
+        return []
+    px = np.array(m.pixels)
+    x, y = px[:, 0], px[:, 1]
+    if float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) < 0:
+        px = px[::-1]                  # so that the inside is on the same hand
+    count = len(px)
+    cam, rays = _sight(px, m.pose)
+    cam = cam - np.array([0.0, 0.0, hm.ground_level])
+    roof = roof_cells(hm)[0]
+    off = np.arange(REACH, -REACH - 0.05, -0.1)
+    level = m.height - hm.ground_level
+    ends: Dict[Tuple[int, int], _End] = {}          # (side, which of its ends)
+    for k in range(count):
+        a, b = px[k], px[(k + 1) % count]
+        size = float(np.linalg.norm(b - a))
+        if size < 1.0:
+            continue
+        # Metres a pixel at the outline's level; close enough for the steps.
+        mpp = float(np.linalg.norm(rays[(k + 1) % count] - rays[k])) * (cam[2] - level) / size
+        length = size * mpp
+        u = (b - a) / size
+        inward = np.array([-u[1], u[0]])
+        at = np.arange(SPACING / 2, length, SPACING) if length > SPACING else [length / 2]
+        found = []
+        for s in at:
+            line = a + u * (s / mpp) + inward * (off / mpp)[:, None]
+            h = _edge_height(*_first_below(cam, _sight(line, m.pose)[1], hm, roof), off)
+            if h is not None:
+                found.append((s, h))
+        if not found:
+            continue
+        along, heights = np.array(found).T
+        for end, d in ((0, along), (1, length - along)):
+            side = _at_end(d, heights)
+            if side is not None:
+                ends[k, end] = side
+    if not ends:
+        return []
+    # At each corner, the side that ends there and the side that starts there.
+    sides = [[v for v in (ends.get(((k - 1) % count, 1)), ends.get((k, 0))) if v is not None]
+             for k in range(count)]
+    own = [_levels(v) for v in sides]
+    out = []
+    for k in range(count):
+        hs = own[k]
+        seen = any(v.near <= CORNER_REACH for v in sides[k])
+        for d in range(1, count):
+            if hs:
+                break
+            # The nearest corner that has one, before or after; its level next to this.
+            hs = own[(k - d) % count][-1:] or own[(k + d) % count][:1]
+        for h in hs:
+            n, e = cam[:2] + rays[k] * (cam[2] - h)
+            out.append(Corner(float(n), float(e), float(h + hm.ground_level), seen))
+    return out

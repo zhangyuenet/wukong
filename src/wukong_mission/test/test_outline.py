@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from wukong_mission import outline
 from wukong_perception.geometry import photo_project
+from wukong_perception.heightmap import HeightMap
 
 POSE = (3.0, -2.0, 30.0, 0.7, 0.02, -0.03, math.radians(-90.0), 0.0)
 ROOF = [(10.0, 5.0, 3.0), (10.0, -9.0, 3.0), (-2.0, -9.0, 3.0), (-2.0, 5.0, 3.0)]
@@ -78,3 +79,105 @@ def test_the_question_carries_the_height_the_lens_the_grid_and_the_owner_s_word(
     assert 'The owner says the home is a detached house: it shares no wall or roof' in e.text
     assert "every roof that touches the home's roof is part of the home" in e.text
     assert out['kind'] == 'detached' and 'seconds' in out
+
+
+# A house two levels high: the main roof at 5.5 m, a wing at 2.6 m on its east side. The
+# outline as a picture from above shows it: where the wing meets the main roof, its
+# edges end at the main roof's eave.
+MAIN, WING = (10.0, 20.0, -6.0, 6.0), (12.0, 18.0, 6.0, 11.0)      # north from, to; east
+TWO_LEVELS = [(20.0, -6.0, 5.5), (20.0, 6.0, 5.5), (18.0, 6.0, 5.5), (18.0, 11.0, 2.6),
+              (12.0, 11.0, 2.6), (12.0, 6.0, 5.5), (10.0, 6.0, 5.5), (10.0, -6.0, 5.5)]
+OVER = (15.0, 1.0, 30.0, 0.1, 0.0, 0.0, math.radians(-90.0), 0.0)
+
+
+def _inside(n, e, box, grow=0.0):
+    return ((n > box[0] - grow) & (n < box[1] + grow) & (e > box[2] - grow) & (e < box[3] + grow))
+
+
+def _measured(wing=True, ground=True, ground_level=0.0):
+    """Return the height map of that house's scans; without the wing or the ground if not seen."""
+    n, e = (v.ravel() for v in np.meshgrid(np.arange(4.0, 26.0, 0.1), np.arange(-12.0, 17.0, 0.1),
+                                           indexing='ij'))
+    main, low = _inside(n, e, MAIN), _inside(n, e, WING)
+    z = np.where(main, 5.5, np.where(low, 2.6, 0.0))
+    keep = main | (low if wing else False) | (~main & ~low if ground else False)
+    return HeightMap.from_points(np.column_stack([n, e, z + ground_level])[keep],
+                                 ground_level=ground_level)
+
+
+def _mark(points=TWO_LEVELS, level=6.2, pose=OVER):
+    answer = {'target': [{'x': float(x), 'y': float(y)} for x, y in _pixels(points, pose)]}
+    return outline.place('a.jpg', pose, 1.0, answer, level)
+
+
+def _near(corners, n, e, h, by=0.3):
+    return [c for c in corners if math.hypot(c.north - n, c.east - e) <= by
+            and abs(c.height - h) <= 0.1]
+
+
+@pytest.mark.parametrize('turn', [1, -1])
+def test_each_corner_comes_to_lie_at_the_height_of_the_roof_there(turn):
+    """Whichever way round the model drew it; a low roof's corner moves out to its eave."""
+    m = _mark(TWO_LEVELS[::turn])
+    flat = np.array(m.outline)
+    assert np.hypot(*(flat - (18.0, 11.0)).T).min() > 1.0        # on one level, too near
+    corners = outline.measure(m, _measured())
+    assert all(c.seen for c in corners)
+    for n, e, h in TWO_LEVELS:
+        assert _near(corners, n, e, h), (n, e, h)
+    # Where the wing meets the main roof the outline steps down: a corner on each level.
+    step = [c for c in corners if math.hypot(c.north - 18.0, c.east - 6.0) < 1.0]
+    assert sorted(round(c.height, 1) for c in step) == [2.6, 5.5]
+    assert len(corners) == len(TWO_LEVELS) + 2
+
+
+def test_heights_are_above_the_takeoff_point_where_the_ground_is_not_level_with_it():
+    low = [(n, e, h - 0.7) for n, e, h in TWO_LEVELS]
+    corners = outline.measure(_mark(low), _measured(ground_level=-0.7))
+    assert _near(corners, 18.0, 11.0, 1.9) and _near(corners, 20.0, -6.0, 4.8)
+
+
+def test_a_roof_with_nothing_measured_past_its_edge_still_gives_its_height():
+    """The ground beside a wall is often out of range (tree_corner's porch)."""
+    corners = outline.measure(_mark(), _measured(ground=False))
+    assert _near(corners, 18.0, 11.0, 2.6) and _near(corners, 20.0, -6.0, 5.5)
+    assert all(c.seen for c in corners)
+
+
+def test_a_corner_never_measured_says_so():
+    """The wing was not scanned: its outer corners take the nearest height, not seen."""
+    corners = outline.measure(_mark(), _measured(wing=False, ground=False))
+    assert sum(not c.seen for c in corners) == 2
+    assert all(abs(c.height - 5.5) < 0.1 for c in corners)
+    m = _mark()
+    m.corners = corners
+    assert [c[3] for c in m.as_dict()['corners']].count(False) == 2
+
+
+def test_nothing_is_measured_without_an_outline_or_a_roof():
+    few = outline.place('a.jpg', OVER, 1.0, {'target': []}, 6.2)
+    assert outline.measure(few, _measured()) == []
+    n, e = (v.ravel() for v in np.meshgrid(np.arange(0.0, 30.0, 0.1), np.arange(-15.0, 15.0, 0.1)))
+    assert outline.measure(_mark(), HeightMap.from_points(np.column_stack([n, e, n * 0]))) == []
+
+
+def test_a_side_s_height_at_its_end_follows_a_gable_and_stops_at_a_jump():
+    along = np.arange(0.2, 4.0, 0.4)
+    eave = outline._at_end(along, 2.6 + 0.47 * along)            # a gable's edge, climbing
+    assert eave.height == pytest.approx(2.6) and eave.near == pytest.approx(0.2)
+    # The porch's side runs on under the main roof's eave.
+    porch = outline._at_end(np.array([0.2, 0.6, 1.0, 1.4]), np.array([2.6, 2.7, 5.7, 5.7]))
+    assert porch.height == pytest.approx(2.65) and porch.count == 2
+    # Measured far from the end only: its height if it is level, and how far off.
+    level = outline._at_end(np.array([5.0, 6.0]), np.array([5.5, 5.6]))
+    assert level.height == pytest.approx(5.55) and level.near == 5.0
+    assert outline._at_end(np.array([5.0, 6.0]), np.array([5.5, 2.6])) is None
+
+
+def test_two_sides_make_two_levels_only_where_both_were_measured_at_the_corner():
+    end = outline._End
+    assert outline._levels([end(5.5, 0.2, 6), end(5.7, 0.2, 6)]) == [pytest.approx(5.6)]
+    assert outline._levels([end(5.5, 0.2, 6), end(2.6, 0.2, 6)]) == [5.5, 2.6]
+    assert outline._levels([end(2.6, 0.2, 6), end(5.7, 1.2, 2)]) == [2.6]     # seen further off
+    assert outline._levels([end(6.1, 0.2, 1), end(5.4, 1.4, 6)]) == [5.4]     # once only
+    assert outline._levels([end(2.6, 2.0, 3)]) == [2.6] and outline._levels([]) == []

@@ -558,22 +558,17 @@ def measure(scene: str, view: View, marked: str, truth: Truth, tris: np.ndarray,
     return row
 
 
-def score_plan(outline: Sequence[Point], truth: Truth, res: float = 0.05) -> Dict[str, Any]:
+def _plan(truth: Truth, tris: np.ndarray, lo: np.ndarray, size: Tuple[int, int], res: float
+          ) -> np.ndarray:
     """
-    Measure an outline on the map (north, east) against the target's true roofs in plan.
+    Return the mask of the target's true roofs seen from straight above, as a map has them.
 
-    The true roofs are their eave outlines seen from straight above, without
-    perspective, as a map has them. Returns ok, iou and the edge error's median, 95th
-    percentile and largest value in metres, both ways, as score does for a picture.
+    Drawn from the scene's triangles, not from the truth's footprints: those give a
+    shed roof an overhang at its ends and its back that it has not (tree_corner's
+    porch, 0.5 m at each end). One home of a row is its row within the home's part.
+    size: (columns, rows); lo: the (north, east) of the first cell's corner.
     """
     from PIL import Image, ImageDraw
-    mine = np.asarray(outline, float).reshape(-1, 2)
-    roofs = [np.asarray(c, float) for c, _ in (truth.whole and truth.target[:1] or truth.target)]
-    if len(mine) < 3 or not roofs:
-        return {'ok': False, 'why': 'fewer than three corners, or no roof'}
-    pts = np.vstack([mine] + roofs)
-    lo = pts.min(axis=0) - 2.0
-    size = tuple(int(v) for v in np.ceil((pts.max(axis=0) + 2.0 - lo) / res)[::-1])
 
     def mask(polys: Sequence[np.ndarray]) -> np.ndarray:
         img = Image.new('1', size, 0)
@@ -581,13 +576,45 @@ def score_plan(outline: Sequence[Point], truth: Truth, res: float = 0.05) -> Dic
         for p in polys:
             d.polygon([(float((e - lo[1]) / res), float((n - lo[0]) / res)) for n, e in p], fill=1)
         return np.asarray(img, bool)
+    mid = tris.mean(axis=1)[:, [1, 0]] if len(tris) else np.zeros((0, 2))
+    keep = np.zeros(len(tris), bool)
+    for corners, _ in truth.whole or truth.target:
+        keep |= _inside(mid, corners, 0.3)         # the gutters hang just outside the roof
+    out = mask(list(tris[keep][:, :, [1, 0]]))
+    if truth.whole:
+        out &= mask([np.asarray(truth.target[0][0], float)])
+    return out
 
-    def edge(m: np.ndarray) -> np.ndarray:
-        p = np.pad(m, 1)
-        inner = p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
-        return np.argwhere(m & ~inner)
-    a, b = mask([mine]), mask(roofs)
-    ea, eb = edge(a), edge(b)
+
+def _true_plan(truth: Truth, tris: np.ndarray, more: Sequence[Point] = (), res: float = 0.05
+               ) -> Tuple[np.ndarray, np.ndarray]:
+    """Return _plan's mask, with room for the points more too, and its first corner."""
+    roofs = [np.asarray(c, float) for c, _ in truth.target]
+    pts = np.vstack([np.asarray(more, float).reshape(-1, 2)] + roofs)
+    lo = pts.min(axis=0) - 2.0
+    size = tuple(int(v) for v in np.ceil((pts.max(axis=0) + 2.0 - lo) / res)[::-1])
+    return _plan(truth, tris, lo, size, res), lo
+
+
+def score_plan(outline: Sequence[Point], truth: Truth, tris: np.ndarray, res: float = 0.05
+               ) -> Dict[str, Any]:
+    """
+    Measure an outline on the map (north, east) against the target's true roofs in plan.
+
+    The true roofs are the scene's, seen from straight above, without perspective, as
+    a map has them (_plan). Returns ok, iou and the edge error's median, 95th
+    percentile and largest value in metres, both ways, as score does for a picture.
+    """
+    from PIL import Image, ImageDraw
+    mine = np.asarray(outline, float).reshape(-1, 2)
+    if len(mine) < 3 or not truth.target:
+        return {'ok': False, 'why': 'fewer than three corners, or no roof'}
+    b, lo = _true_plan(truth, tris, mine, res)
+    img = Image.new('1', b.shape[::-1], 0)
+    ImageDraw.Draw(img).polygon([(float((e - lo[1]) / res), float((n - lo[0]) / res))
+                                 for n, e in mine], fill=1)
+    a = np.asarray(img, bool)
+    ea, eb = _border(a), _border(b)
     if not len(ea) or not len(eb):
         return {'ok': False, 'why': 'no edge'}
     err = np.concatenate([_nearest(ea, eb)[0], _nearest(eb, ea)[0]]) * res
@@ -595,6 +622,42 @@ def score_plan(outline: Sequence[Point], truth: Truth, res: float = 0.05) -> Dic
             'edge_m': round(float(np.median(err)), 2),
             'edge_p95_m': round(float(np.percentile(err, 95)), 2),
             'edge_max_m': round(float(err.max()), 2)}
+
+
+def _border(m: np.ndarray) -> np.ndarray:
+    """Return the cells of a mask with one beside them that is not in it: (N, 2)."""
+    p = np.pad(m, 1)
+    return np.argwhere(m & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]))
+
+
+def height_errors(corners: Sequence[Sequence[float]], truth: Truth, tris: np.ndarray,
+                  near: float = 1.0, inset: float = 0.3, res: float = 0.05) -> List[float]:
+    """
+    Return how far (m) each corner's height is from the target's true roof at its edge.
+
+    corners: (north, east, height). The true height is the scene's surface inset
+    inside the edge of the true roofs in plan (clear of the gutter), within near of the
+    corner (else at the nearest such point); where two levels meet there, the one
+    closer in height.
+    """
+    import raycast
+    if not len(corners):
+        return []
+    inner, lo = _true_plan(truth, tris, res=res)
+    for _ in range(int(round(inset / res))):
+        p = np.pad(inner, 1)
+        inner = inner & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    edge = lo + (_border(inner)[::3] + 0.5) * res
+    # hit_triangles takes the rays of one origin, so each point is asked on its own.
+    down, sky = np.array([[0.0, 0.0, -1.0]]), 100.0
+    high = np.array([sky - raycast.hit_triangles(np.array([e, n, sky]), down, tris)[0]
+                     for n, e in edge])
+    out = []
+    for n, e, h in corners:
+        d = np.hypot(edge[:, 0] - n, edge[:, 1] - e)
+        mine = d <= max(near, float(d.min()) + 1e-6)
+        out.append(round(float(np.abs(high[mine] - h).min()), 2))
+    return out
 
 
 def score_flight(marks: Sequence[Dict[str, Any]], truth: Truth, tris: np.ndarray,
@@ -609,10 +672,13 @@ def score_flight(marks: Sequence[Dict[str, Any]], truth: Truth, tris: np.ndarray
     (poses: evaluate.TruePoses, a simulation's record); that is the model's mark
     alone. pose_error is the believed pose less the true one: north, east and height
     in metres, heading in degrees. placed: the outline the flight saved on its map,
-    every corner on the one level it was placed at (score_plan against the true eaves
-    in plan); a roof lower than that level lies too far out from below the camera
-    until depth gives each corner its height. With out_dir, the picture the model saw is written
-    with the truth by the true pose (green) and the outline (magenta) on it.
+    every corner on the one level it was placed at (score_plan against the true roofs
+    in plan); a roof lower than that level lies too near the point below the camera.
+    measured: the outline with each corner at the height the survey's depth gave it
+    (outline.measure), scored the same way, with how many corners were measured
+    and their heights' largest error (height_errors). With out_dir, the picture the
+    model saw is written with the truth by the true pose (green) and the outline
+    (magenta) on it.
     """
     rows = []
     for k, m in enumerate(marks, 1):
@@ -623,8 +689,13 @@ def score_flight(marks: Sequence[Dict[str, Any]], truth: Truth, tris: np.ndarray
         if len(px) >= 3:
             row['as_flown'] = score(px, see(truth, tris, pose))
         if len(m.get('outline') or []) >= 3:
-            row['placed'] = score_plan(m['outline'], truth)
+            row['placed'] = score_plan(m['outline'], truth, tris)
             row['placed_at_m'] = m.get('height')
+        corners = m.get('corners') or []
+        if corners:
+            row['measured'] = score_plan([c[:2] for c in corners], truth, tris)
+            off = height_errors([c[:3] for c in corners if c[3]], truth, tris)
+            row['measured'].update(corners=len(corners), seen=len(off), height_errors_m=off)
         true = poses.at(m.get('taken')) if poses is not None else None
         if true is not None:
             real = list(true[:4]) + pose[4:]
@@ -688,13 +759,27 @@ def flight(mission_dir: str, scene: str, poses_path: Optional[str] = None,
             print(f'  the outline as saved on the map, all on the level {r["placed_at_m"]:.1f} m: '
                   f'edge {p["edge_m"]:.2f} m, 95% {p["edge_p95_m"]:.2f} m, max '
                   f'{p["edge_max_m"]:.2f} m, IoU {p["iou"]:.3f}')
+        p = r.get('measured')
+        if p is not None and p['ok']:
+            print(f'  the outline with its heights by depth: edge {p["edge_m"]:.2f} m, 95% '
+                  f'{p["edge_p95_m"]:.2f} m, max {p["edge_max_m"]:.2f} m, IoU {p["iou"]:.3f}; '
+                  f'{p["seen"]} of {p["corners"]} corners measured, heights off by '
+                  f'{max(p["height_errors_m"], default=0.0):.2f} m at most')
     with open(os.path.join(mission_dir, 'outline_score.json'), 'w', encoding='utf-8') as f:
         json.dump(rows, f, indent=1)
     last = rows[-1].get('true_pose') or rows[-1].get('as_flown') if rows else None
     good = bool(last and last.get('ok') and last['edge_p95_m'] <= good_m
                 and last['in_picture'] >= WHOLE)
-    print(f'the last outline is {"within" if good else "NOT within"} {good_m:g} m of the truth '
-          f'at the 95th percentile with the target whole in the picture')
+    said_last = (f'the last outline is {"within" if good else "NOT within"} {good_m:g} m of the '
+                 f'truth at the 95th percentile with the target whole in the picture')
+    p = rows[-1].get('measured') if rows else None
+    if p is not None:
+        right = bool(p['ok'] and p['edge_p95_m'] <= good_m
+                     and max(p['height_errors_m'], default=math.inf) <= good_m)
+        good = good and right
+        said_last += (f'; on the map, with its heights by depth, it and they are '
+                      f'{"within" if right else "NOT within"} {good_m:g} m')
+    print(said_last)
     return 0 if good else 1
 
 
