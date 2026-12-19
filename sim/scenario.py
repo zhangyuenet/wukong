@@ -246,7 +246,7 @@ def build(cfg: dict, name: str) -> Tuple[str, dict, dict]:
         'houses': [{'name': 'house', 'approx_center': approx,
                     'radius': round(math.ceil(radius * 2) / 2, 1),
                     'max_height': round(math.ceil(h.ridge_h + 1.0), 1)}],
-        'limits': {'min_altitude': 1.5, 'max_altitude': 15.0, 'max_distance': 45.0,
+        'limits': {'min_altitude': 1.5, 'max_altitude': 30.0, 'max_distance': 45.0,
                    'margin': 2.0},
         'camera': {'horizontal_fov_deg': 69, 'vertical_fov_deg': 42},
     }

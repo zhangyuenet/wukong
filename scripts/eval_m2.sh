@@ -173,6 +173,13 @@ for sc in "${scenarios[@]}"; do
         result[$sc]="FAIL"
     fi
     tail -1 "$log/score.txt"
+    # The target marked from above, if the flight did (HouseTask, outline.json): how
+    # far from the truth, by the pose the drone believed and by its true pose.
+    if [ -f "$log/mission/outline.json" ]; then
+        python3 "$ROOT/sim/outline_check.py" "$sc" --flight "$log/mission" \
+            --poses "$log/truth_poses.jsonl" > "$log/outline_score.txt" 2>&1 || true
+        tail -1 "$log/outline_score.txt"
+    fi
     keep_if_skipped "$sc" "$log"
     stop_sim
 done

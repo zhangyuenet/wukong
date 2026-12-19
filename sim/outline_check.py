@@ -7,6 +7,7 @@ Measure how well an AI engine outlines the target home in a photo from above.
     python3 sim/outline_check.py                       # every scene, the engine in use
     python3 sim/outline_check.py tree_corner row_end   # some scenes
     python3 sim/outline_check.py --engine claude:<model> --photos log/outline_check/<run>
+    python3 sim/outline_check.py tree_corner --flight log/eval_m2/<run>/tree_corner/mission
 
 An operator of an inspection drone marks the structure before the close flight:
 on a picture from above, a polygon round the roof. This asks the model to do that,
@@ -25,6 +26,9 @@ is compared with the truth's roof outlines projected into the same picture:
 Rendering needs Gazebo and a display, as a flight does (docs/DEV_SETUP.md), and
 takes about a minute a scene; --photos reuses the photos of an earlier run. Asking
 needs the engine's API key: one request with a picture for each scene and view.
+
+--flight scores what a flight's model marked on the photos its drone took from
+above (HouseTask, outline.json), by the pose the drone believed and by its true pose.
 
 Prints each answer's measures and a summary by view, and writes photos, the marked
 pictures sent, the answers drawn over the truth (*_scored.jpg) and results.json
@@ -50,10 +54,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 GENERATED = os.path.join(HERE, 'generated')
 
+sys.path.insert(0, os.path.join(ROOT, 'src', 'wukong_mission'))
+sys.path.insert(0, os.path.join(ROOT, 'src', 'wukong_perception'))
+from wukong_mission import outline  # noqa: E402, I100
+from wukong_mission.outline import KINDS, mark, PIC_H, PIC_W  # noqa: E402, F401
+
 PHOTO_W, PHOTO_H = 1920, 1080      # the photo camera (sim/vehicle.py)
 PHOTO_HFOV = 1.204                 # rad
-PIC_W, PIC_H = 1568, 882           # the picture sent (llm.MAX_SIDE) and measured in
-GRID = 100                         # px between the grid's lines
 
 Point = Tuple[float, float]        # (north, east)
 Roof = Tuple[List[Point], float]   # a roof's outline and the height of its eave
@@ -165,17 +172,27 @@ def focal() -> float:
     return (PIC_W / 2) / math.tan(PHOTO_HFOV / 2)
 
 
-def project(points: Sequence[Point], height: float, camera: Sequence[float]) -> np.ndarray:
+def _pixels(points: np.ndarray, camera: Sequence[float]) -> np.ndarray:
     """
-    Return the picture's (x, y) of points (north, east) at a height.
+    Return the picture's (x, y) of points (north, east, height).
 
-    camera: (north, east, height), looking straight down with north up, so x runs
-    east and y runs south.
+    camera: (north, east, height) of a camera looking straight down with north up, so
+    x runs east and y runs south; or the pose of a photo the drone took with its
+    gimbal camera (eight values, geometry.photo_project).
     """
-    p = np.asarray(points, float).reshape(-1, 2)
-    k = focal() / (camera[2] - height)
+    p = np.asarray(points, float).reshape(-1, 3)
+    if len(camera) >= 8:
+        from wukong_perception.geometry import photo_project
+        return photo_project(p, camera)[:, :2] * (PIC_W / PHOTO_W)
+    k = focal() / (camera[2] - p[:, 2])
     return np.column_stack([PIC_W / 2 + k * (p[:, 1] - camera[1]),
                             PIC_H / 2 - k * (p[:, 0] - camera[0])])
+
+
+def project(points: Sequence[Point], height: float, camera: Sequence[float]) -> np.ndarray:
+    """Return the picture's (x, y) of points (north, east) at a height (camera: _pixels)."""
+    p = np.asarray(points, float).reshape(-1, 2)
+    return _pixels(np.column_stack([p, np.full(len(p), float(height))]), camera)
 
 
 WHOLE = 0.99                       # the share of the target in a picture that shows it whole
@@ -235,12 +252,9 @@ def _silhouette(tris: np.ndarray, roofs: Sequence[Roof], camera: Sequence[float]
     for corners, _ in roofs:
         keep |= _inside(ne, corners, 0.3)          # the gutters hang just outside the roof
     keep &= mid[:, 2] < camera[2] - 1.0
-    shapes = []
-    for t in tris[keep]:
-        k = focal() / (camera[2] - t[:, 2])
-        shapes.append(np.column_stack([PIC_W / 2 + k * (t[:, 0] - camera[1]),
-                                       PIC_H / 2 - k * (t[:, 1] - camera[0])]))
-    return _raster(shapes) > 0
+    kept = tris[keep]
+    px = _pixels(kept[:, :, [1, 0, 2]].reshape(-1, 3), camera).reshape(-1, 3, 2)
+    return _raster(list(px)) > 0
 
 
 def see(truth: Truth, tris: np.ndarray, camera: Sequence[float]) -> Seen:
@@ -449,35 +463,6 @@ def _stop(process: subprocess.Popen) -> None:
             return
 
 
-def mark(photo: str, out: str, grid: bool) -> str:
-    """Write the picture sent: the photo at PIC size, the centre marked, the grid if asked."""
-    from PIL import Image, ImageDraw
-    with Image.open(photo) as img:
-        img = img.convert('RGB').resize((PIC_W, PIC_H))
-    if grid:
-        over = Image.new('RGBA', img.size, (0, 0, 0, 0))
-        d = ImageDraw.Draw(over)
-        for x in range(GRID, PIC_W, GRID):
-            d.line([(x, 0), (x, PIC_H)], fill=(255, 255, 0, 110), width=1)
-        for y in range(GRID, PIC_H, GRID):
-            d.line([(0, y), (PIC_W, y)], fill=(255, 255, 0, 110), width=1)
-        img = Image.alpha_composite(img.convert('RGBA'), over).convert('RGB')
-        d = ImageDraw.Draw(img)
-        for x in range(GRID, PIC_W, GRID):
-            d.rectangle([x + 2, 2, x + 34, 14], fill=(0, 0, 0))
-            d.text((x + 4, 2), str(x), fill=(255, 255, 0))
-        for y in range(GRID, PIC_H, GRID):
-            d.rectangle([2, y + 2, 30, y + 14], fill=(0, 0, 0))
-            d.text((4, y + 2), str(y), fill=(255, 255, 0))
-    d = ImageDraw.Draw(img)
-    cx, cy = PIC_W / 2, PIC_H / 2
-    for a, b in (((cx - 14, cy), (cx + 14, cy)), ((cx, cy - 14), (cx, cy + 14))):
-        d.line([a, b], fill=(255, 255, 255), width=5)
-        d.line([a, b], fill=(255, 0, 0), width=3)
-    img.save(out, quality=90)
-    return out
-
-
 def draw_scored(marked: str, out: str, outline: Sequence[Sequence[float]], seen: Seen
                 ) -> str:
     """Write the picture with the true outline (green) and the model's (magenta) on it."""
@@ -498,68 +483,6 @@ def draw_scored(marked: str, out: str, outline: Sequence[Sequence[float]], seen:
 
 # ---------------------------------------------------------------- the question
 
-SYSTEM = """\
-You are the eyes of an autonomous drone that inspects the roof gutters of one home. \
-The drone has climbed over the home and photographed it looking straight down. Before \
-it flies close, you mark the home on the picture, as an operator marks the structure \
-to inspect: the drone will treat what lies inside your outline as the home it works \
-on and everything else as something to keep away from. What the drone measures with \
-its depth cameras is checked against your outline afterwards, so place the corners \
-as precisely as you can and say what you cannot see.
-"""
-
-QUESTION = """\
-The picture is {w} x {h} pixels. x runs right from 0 at the left edge, y runs down \
-from 0 at the top edge. North is up. It was taken {height:.0f} m above the ground \
-with a lens that sees {hfov:.0f} degrees across.{grid} The red cross at the centre \
-marks the point straight below the drone: the target home is the one under it.{site}
-
-Answer in the picture's pixel coordinates:
-- target: the outline of the target home's roofs as the picture shows them, a polygon \
-with its corners in order. It follows the outer edge of all of the home's roofs \
-(the eaves, where the gutters hang), with what is built onto it (a garage, a porch \
-roof). If the home is one of a row of joined homes, outline that one home only. \
-Where the roof runs out of the picture, follow the picture's edge and set \
-cut_by_picture. Where a tree hides the edge, draw the edge where you judge it runs \
-and list that stretch in hidden.
-- others: the outline of every other building in the picture.
-- trees: the outline of every tree's crown in the picture.
-- top_height_m: your estimate of how high the target's highest point is above the \
-ground, in metres.
-- kind: detached, or row if the home is one of a row of joined homes.
-"""
-
-SITE_NOTE = ' The owner says the home is {kind}.'
-KINDS = {'detached': 'a detached house', 'row': 'one of a row of joined homes'}
-GRID_NOTE = (' The yellow grid has a line every {g} pixels, with its x written along '
-             'the top and its y along the left edge.')
-
-
-def _schema() -> Any:
-    from pydantic import BaseModel, Field
-
-    class Pixel(BaseModel):
-        x: float
-        y: float
-
-    class Stretch(BaseModel):
-        start: Pixel
-        end: Pixel
-        by: str = Field(description='what hides it')
-
-    class Overview(BaseModel):
-        target: List[Pixel]
-        cut_by_picture: bool
-        hidden: List[Stretch]
-        others: List[List[Pixel]]
-        trees: List[List[Pixel]]
-        top_height_m: float
-        kind: str = Field(description='detached or row')
-        note: str = Field(description='one or two sentences: what was hard to tell')
-
-    return Overview
-
-
 def site_kind(scene: str, generated: str = GENERATED) -> Optional[str]:
     """Return what the owner said the home is before takeoff (the map's site.kind), if anything."""
     import yaml
@@ -573,19 +496,12 @@ def ask(engine: Any, marked: str, view: View, effort: str = 'medium',
     """
     Ask the engine to outline the target in a marked picture; return its answer as a dict.
 
-    site: what the owner said the home is (a key of KINDS), told to the model as the
-    flight tells it what the owner answered.
+    The question is the flight's (wukong_mission.outline). site: what the owner said
+    the home is (a key of KINDS), told to the model as the flight tells it what the
+    owner answered.
     """
-    from wukong_mission import llm
-    text = QUESTION.format(w=PIC_W, h=PIC_H, height=view.height,
-                           hfov=math.degrees(PHOTO_HFOV),
-                           grid=GRID_NOTE.format(g=GRID) if view.grid else '',
-                           site=SITE_NOTE.format(kind=KINDS[site]) if site else '')
-    t0 = time.time()
-    answer = engine.ask(SYSTEM, [llm.image(marked), llm.Text(text)], _schema(), effort=effort)
-    out = answer.model_dump()
-    out['seconds'] = round(time.time() - t0, 1)
-    return out
+    return outline.ask(engine, marked, view.height, math.degrees(PHOTO_HFOV),
+                       grid=view.grid, site=site, effort=effort)
 
 
 # ---------------------------------------------------------------- the run
@@ -642,6 +558,146 @@ def measure(scene: str, view: View, marked: str, truth: Truth, tris: np.ndarray,
     return row
 
 
+def score_plan(outline: Sequence[Point], truth: Truth, res: float = 0.05) -> Dict[str, Any]:
+    """
+    Measure an outline on the map (north, east) against the target's true roofs in plan.
+
+    The true roofs are their eave outlines seen from straight above, without
+    perspective, as a map has them. Returns ok, iou and the edge error's median, 95th
+    percentile and largest value in metres, both ways, as score does for a picture.
+    """
+    from PIL import Image, ImageDraw
+    mine = np.asarray(outline, float).reshape(-1, 2)
+    roofs = [np.asarray(c, float) for c, _ in (truth.whole and truth.target[:1] or truth.target)]
+    if len(mine) < 3 or not roofs:
+        return {'ok': False, 'why': 'fewer than three corners, or no roof'}
+    pts = np.vstack([mine] + roofs)
+    lo = pts.min(axis=0) - 2.0
+    size = tuple(int(v) for v in np.ceil((pts.max(axis=0) + 2.0 - lo) / res)[::-1])
+
+    def mask(polys: Sequence[np.ndarray]) -> np.ndarray:
+        img = Image.new('1', size, 0)
+        d = ImageDraw.Draw(img)
+        for p in polys:
+            d.polygon([(float((e - lo[1]) / res), float((n - lo[0]) / res)) for n, e in p], fill=1)
+        return np.asarray(img, bool)
+
+    def edge(m: np.ndarray) -> np.ndarray:
+        p = np.pad(m, 1)
+        inner = p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+        return np.argwhere(m & ~inner)
+    a, b = mask([mine]), mask(roofs)
+    ea, eb = edge(a), edge(b)
+    if not len(ea) or not len(eb):
+        return {'ok': False, 'why': 'no edge'}
+    err = np.concatenate([_nearest(ea, eb)[0], _nearest(eb, ea)[0]]) * res
+    return {'ok': True, 'iou': round(float((a & b).sum() / (a | b).sum()), 3),
+            'edge_m': round(float(np.median(err)), 2),
+            'edge_p95_m': round(float(np.percentile(err, 95)), 2),
+            'edge_max_m': round(float(err.max()), 2)}
+
+
+def score_flight(marks: Sequence[Dict[str, Any]], truth: Truth, tris: np.ndarray,
+                 poses: Any = None, out_dir: Optional[str] = None) -> List[Dict[str, Any]]:
+    """
+    Score the outlines a flight's model marked from above (the mission's outline.json).
+
+    Each is measured in its own picture twice. as_flown: against the truth drawn by
+    the pose the drone took the photo at, as it believed it; that is the mark with
+    the drone's pose error, each roof at its own height. true_pose: against the truth
+    drawn by the vehicle's true pose at that time
+    (poses: evaluate.TruePoses, a simulation's record); that is the model's mark
+    alone. pose_error is the believed pose less the true one: north, east and height
+    in metres, heading in degrees. placed: the outline the flight saved on its map,
+    every corner on the one level it was placed at (score_plan against the true eaves
+    in plan); a roof lower than that level lies too far out from below the camera
+    until depth gives each corner its height. With out_dir, the picture the model saw is written
+    with the truth by the true pose (green) and the outline (magenta) on it.
+    """
+    rows = []
+    for k, m in enumerate(marks, 1):
+        px = [(p['x'], p['y']) for p in (m.get('answer') or {}).get('target', [])]
+        pose = list(m['pose'])
+        row: Dict[str, Any] = {'photo': m.get('photo'), 'why': m.get('why', ''),
+                               'cut_by_picture': (m.get('answer') or {}).get('cut_by_picture')}
+        if len(px) >= 3:
+            row['as_flown'] = score(px, see(truth, tris, pose))
+        if len(m.get('outline') or []) >= 3:
+            row['placed'] = score_plan(m['outline'], truth)
+            row['placed_at_m'] = m.get('height')
+        true = poses.at(m.get('taken')) if poses is not None else None
+        if true is not None:
+            real = list(true[:4]) + pose[4:]
+            turn = (pose[3] - true[3] + math.pi) % (2 * math.pi) - math.pi
+            row['pose_error'] = [round(pose[0] - true[0], 2), round(pose[1] - true[1], 2),
+                                 round(pose[2] - true[2], 2), round(math.degrees(turn), 1)]
+            if len(px) >= 3:
+                seen = see(truth, tris, real)
+                row['true_pose'] = score(px, seen)
+                marked = os.path.join(out_dir or '', f'target_from_above_{k}_marked.jpg')
+                if out_dir and os.path.isfile(marked):
+                    draw_scored(marked, os.path.join(out_dir, f'target_from_above_{k}_scored.jpg'),
+                                px, seen)
+        rows.append(row)
+    return rows
+
+
+def flight(mission_dir: str, scene: str, poses_path: Optional[str] = None,
+           good_m: float = 0.5) -> int:
+    """Print the scores of a flight's outlines; return 0 if there is one and the last is good."""
+    import raycast
+    path = os.path.join(mission_dir, 'outline.json')
+    if not os.path.isfile(path):
+        print(f'[outline] no outline.json in {mission_dir}: no photo from above was marked')
+        return 1
+    with open(path, encoding='utf-8') as f:
+        marks = json.load(f)
+    poses = None
+    if poses_path is None:
+        near = [os.path.join(d, 'truth_poses.jsonl')
+                for d in (mission_dir, os.path.dirname(os.path.abspath(mission_dir)))]
+        poses_path = next((c for c in near if os.path.isfile(c)), None)
+    if poses_path:
+        from evaluate import TruePoses
+        poses = TruePoses(poses_path)
+    prepare(scene)
+    truth = load_truth(scene)
+    tris = raycast.load_triangles(os.path.join(GENERATED, scene, f'wukong_{scene}.sdf'))
+    rows = score_flight(marks, truth, tris, poses, mission_dir)
+
+    def said(r: Optional[Dict[str, Any]]) -> str:
+        if r is None:
+            return 'not scored'
+        if not r['ok']:
+            return r['why']
+        return (f'edge {r["edge_m"]:.2f} m, 95% {r["edge_p95_m"]:.2f} m, max '
+                f'{r["edge_max_m"]:.2f} m, IoU {r["iou"]:.3f}, on others {r["on_others"]:.3f}, '
+                f'in picture {r["in_picture"]:.3f}')
+    for k, r in enumerate(rows, 1):
+        print(f'photo {k} ({r["photo"]})' + (f': no outline: {r["why"]}' if r['why'] else '')
+              + (' [cut by the picture, it said]' if r.get('cut_by_picture') else ''))
+        if 'pose_error' in r:
+            e = r['pose_error']
+            print(f'  pose error (believed less true): north {e[0]:+.2f} m, east {e[1]:+.2f} m, '
+                  f'height {e[2]:+.2f} m, heading {e[3]:+.1f} deg')
+        if 'as_flown' in r:
+            print(f'  as flown (by the pose the drone believed): {said(r["as_flown"])}')
+            print(f'  the mark alone (by the true pose):         {said(r.get("true_pose"))}')
+        p = r.get('placed')
+        if p is not None and p['ok']:
+            print(f'  the outline as saved on the map, all on the level {r["placed_at_m"]:.1f} m: '
+                  f'edge {p["edge_m"]:.2f} m, 95% {p["edge_p95_m"]:.2f} m, max '
+                  f'{p["edge_max_m"]:.2f} m, IoU {p["iou"]:.3f}')
+    with open(os.path.join(mission_dir, 'outline_score.json'), 'w', encoding='utf-8') as f:
+        json.dump(rows, f, indent=1)
+    last = rows[-1].get('true_pose') or rows[-1].get('as_flown') if rows else None
+    good = bool(last and last.get('ok') and last['edge_p95_m'] <= good_m
+                and last['in_picture'] >= WHOLE)
+    print(f'the last outline is {"within" if good else "NOT within"} {good_m:g} m of the truth '
+          f'at the 95th percentile with the target whole in the picture')
+    return 0 if good else 1
+
+
 def summary(rows: Sequence[Dict[str, Any]], good_m: float) -> List[str]:
     """Return the summary's lines: by view, the medians and how many outlines are good."""
     lines = [f'{"view":<10} {"asked":>5} {"answered":>8} {"edge m":>7} {"p95 m":>6} '
@@ -679,7 +735,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('--repeat', type=int, default=1,
                     help='ask each picture this many times: answers vary from one ask to the next')
     ap.add_argument('-j', type=int, default=4, help='questions asked at once')
+    ap.add_argument('--flight', metavar='DIR',
+                    help='score the outlines of a flight instead: its mission directory '
+                         '(outline.json), for the one scene named')
+    ap.add_argument('--poses', help='with --flight: the true poses recorded by '
+                                    'sim/truth_pose.py (default: truth_poses.jsonl beside it)')
     args = ap.parse_args(argv)
+    if args.flight:
+        if len(args.scenes) != 1:
+            ap.error('--flight needs the one scene that was flown')
+        sys.path.insert(0, HERE)
+        return flight(args.flight, args.scenes[0], args.poses, args.good)
 
     sys.path[:0] = [HERE, os.path.join(ROOT, 'src', 'wukong_mission')]
     from wukong_mission import llm

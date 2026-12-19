@@ -361,7 +361,7 @@ NoFly = Union[Box, RotatedBox, Cylinder, HeightField]
 @dataclass(frozen=True)
 class Limits:
     min_altitude: float = 1.5        # m, lowest allowed except while landing
-    max_altitude: float = 20.0       # m
+    max_altitude: float = 30.0       # m
     max_distance: float = 50.0       # m, horizontal, from the takeoff point
     max_hover: float = 60.0          # s, per Hover skill
     max_skills: int = 40

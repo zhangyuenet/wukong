@@ -56,9 +56,11 @@ telling-things-apart:
   no_skill_yet: >-
     Frozen on 2026-12-04 (docs/OBSTACLE_AVOIDANCE.md, decision 18): the rules describe
     Gazebo's box trees and noise-free depth; no new ones are written. Asking a model
-    has two episodes so far: what a piece is, from a photo of it (2026-12-13, one scene),
-    and which roofs are the target's, on a photo from above (2026-12-18, simulated
-    photos of 15 scenes). Both are one model on Gazebo's pictures.
+    has three episodes so far: what a piece is, from a photo of it (2026-12-13, one scene),
+    which roofs are the target's, on a photo from above (2026-12-18, simulated
+    photos of 15 scenes), and the same asked in flight (2026-12-18, one scene, where the
+    owner's word had to be told with what it means). All are one model on Gazebo's
+    pictures.
 
 what-a-view-shows:
   about: >-

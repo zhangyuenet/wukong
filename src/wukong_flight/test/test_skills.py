@@ -32,7 +32,7 @@ def test_structure_rules():
 
 
 def test_altitude_and_distance_limits():
-    assert not check_plan([Takeoff(30), Land()], LIMITS).ok
+    assert not check_plan([Takeoff(40), Land()], LIMITS).ok
     assert not check_plan([Takeoff(5), GoTo(0, 0, 0.5), Land()], LIMITS).ok
     assert not check_plan([Takeoff(5), GoTo(60, 0, 5), Land()], LIMITS).ok
     assert not check_plan([Takeoff(5), Hover(600), Land()], LIMITS).ok

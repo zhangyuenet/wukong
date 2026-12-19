@@ -308,6 +308,21 @@ class ModelClassifier(_ClassifyHouse):
         return self.engine.ask(LOOK_PROMPT, parts, WhatIsIt, effort=self.effort,
                                max_tokens=2000)
 
+    def mark_target(self, photo: Photo, out: str, ground: float, hfov_deg: float,
+                    site: Optional[str] = None) -> dict:
+        """
+        Mark the target home on a photo taken straight down from above it (outline.py).
+
+        photo: its path and the gimbal photo's pose. out: where the picture is saved
+        as the model is shown it. ground: the ground's level in the pose's frame.
+        site: what the owner said the home is (a key of outline.KINDS). Returns the
+        answer, outline.Overview's fields, in the picture's pixels.
+        """
+        from . import outline as ol
+        path, pose = photo
+        return ol.ask(self.engine, ol.mark(path, out), pose[2] - ground, hfov_deg,
+                      ol.up_note(pose[3]), site=site, effort=self.effort)
+
 
 class RecordedClassifier(_ClassifyHouse):
     """
