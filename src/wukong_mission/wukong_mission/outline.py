@@ -379,22 +379,25 @@ def _at_end(along: np.ndarray, heights: np.ndarray) -> Optional[_End]:
     return _End(float(np.median(h - slope * a)), float(a[0]), len(a))
 
 
-def _levels(sides: Sequence[_End]) -> List[float]:
+def _levels(sides: Sequence[_End]) -> List[_End]:
     """
     Return the heights at a corner from its sides', in the outline's order.
+
+    Each with what it rests on, so that a height measured far off does not pass for
+    one measured here because the other side, set aside, was.
 
     Two only where both sides were measured CLOSE to it, more than once, and differ by
     STEP_UP: a roof there meets a higher one. Else the side with more than one measure
     says, or the one measured nearer.
     """
     if len(sides) < 2:
-        return [s.height for s in sides]
+        return list(sides)
     p, q = sides
     if abs(p.height - q.height) <= STEP_UP:
-        return [(p.height + q.height) / 2]
+        return [_End((p.height + q.height) / 2, min(p.near, q.near), p.count + q.count)]
     if min(p.count, q.count) > 1 and max(p.near, q.near) <= CLOSE:
-        return [p.height, q.height]
-    return [min(sides, key=lambda s: (s.count < 2, s.near)).height]
+        return [p, q]
+    return [min(sides, key=lambda s: (s.count < 2, s.near))]
 
 
 def measure(m: Marked, hm: Any) -> List[Corner]:
@@ -407,9 +410,9 @@ def measure(m: Marked, hm: Any) -> List[Corner]:
     nearest the mark (_edge_height), and at a corner that of each of the two sides
     there (_at_end, _levels): where a low roof meets a higher one, the corner is two,
     one on each level, in the outline's order. Only what the frozen rules call roof
-    counts (heightmap.roof_cells), not a crown over the edge. A corner neither of whose
-    sides was measured within CORNER_REACH of it takes the height its sides have
-    further off, or the nearest corner's along the outline, and is marked not seen.
+    counts (heightmap.roof_cells), not a crown over the edge. A corner whose height was
+    not measured within CORNER_REACH of it takes the one its sides have further off, or
+    the nearest corner's along the outline, and is marked not seen.
     Empty if nothing was measured, or there is no outline.
     """
     from wukong_perception.heightmap import roof_cells
@@ -459,13 +462,13 @@ def measure(m: Marked, hm: Any) -> List[Corner]:
     out = []
     for k in range(count):
         hs = own[k]
-        seen = any(v.near <= CORNER_REACH for v in sides[k])
         for d in range(1, count):
             if hs:
                 break
             # The nearest corner that has one, before or after; its level next to this.
             hs = own[(k - d) % count][-1:] or own[(k + d) % count][:1]
-        for h in hs:
-            n, e = cam[:2] + rays[k] * (cam[2] - h)
-            out.append(Corner(float(n), float(e), float(h + hm.ground_level), seen))
+        for v in hs:
+            n, e = cam[:2] + rays[k] * (cam[2] - v.height)
+            out.append(Corner(float(n), float(e), float(v.height + hm.ground_level),
+                              bool(own[k]) and v.near <= CORNER_REACH))
     return out

@@ -676,7 +676,9 @@ def score_flight(marks: Sequence[Dict[str, Any]], truth: Truth, tris: np.ndarray
     in plan); a roof lower than that level lies too near the point below the camera.
     measured: the outline with each corner at the height the survey's depth gave it
     (outline.measure), scored the same way, with how many corners were measured
-    and their heights' largest error (height_errors). With out_dir, the picture the
+    and their heights' largest error (height_errors). The flight measures its last
+    outline only: not ok if that has no corners; left out if the file is from before
+    there were any (2026-12-19). With out_dir, the picture the
     model saw is written with the truth by the true pose (green) and the outline
     (magenta) on it.
     """
@@ -696,6 +698,8 @@ def score_flight(marks: Sequence[Dict[str, Any]], truth: Truth, tris: np.ndarray
             row['measured'] = score_plan([c[:2] for c in corners], truth, tris)
             off = height_errors([c[:3] for c in corners if c[3]], truth, tris)
             row['measured'].update(corners=len(corners), seen=len(off), height_errors_m=off)
+        elif 'corners' in m and k == len(marks):
+            row['measured'] = {'ok': False, 'why': 'no corner was given a height by depth'}
         true = poses.at(m.get('taken')) if poses is not None else None
         if true is not None:
             real = list(true[:4]) + pose[4:]
@@ -760,7 +764,9 @@ def flight(mission_dir: str, scene: str, poses_path: Optional[str] = None,
                   f'edge {p["edge_m"]:.2f} m, 95% {p["edge_p95_m"]:.2f} m, max '
                   f'{p["edge_max_m"]:.2f} m, IoU {p["iou"]:.3f}')
         p = r.get('measured')
-        if p is not None and p['ok']:
+        if p is not None and not p['ok']:
+            print(f'  the outline with its heights by depth: {p["why"]}')
+        elif p is not None:
             print(f'  the outline with its heights by depth: edge {p["edge_m"]:.2f} m, 95% '
                   f'{p["edge_p95_m"]:.2f} m, max {p["edge_max_m"]:.2f} m, IoU {p["iou"]:.3f}; '
                   f'{p["seen"]} of {p["corners"]} corners measured, heights off by '

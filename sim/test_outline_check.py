@@ -256,9 +256,39 @@ def test_a_low_roof_placed_on_a_higher_level_is_right_again_once_it_has_its_heig
     row = oc.score_flight([m.as_dict()], t, tris)[0]
     assert row['as_flown']['edge_p95_m'] <= 0.05
     assert row['placed']['edge_max_m'] > 1.5 and row['placed_at_m'] == 8.0
-    assert 'measured' not in row
+    assert not row['measured']['ok']                                  # no corner has a height
     m.corners = [outline.Corner(n, e, 3.1 if k else 4.0, k != 1)
                  for k, (n, e) in enumerate(HOUSE)]
     row = oc.score_flight([m.as_dict()], t, tris)[0]['measured']
     assert row['edge_max_m'] <= 0.1 and (row['seen'], row['corners']) == (3, 4)
     assert row['height_errors_m'] == [1.0, 0.1, 0.1]                  # of those measured
+
+
+def test_a_flight_whose_outline_got_no_heights_does_not_pass(tmp_path, monkeypatch, capsys):
+    """A good mark is not enough; a flight from before there were heights is as it was."""
+    import raycast
+    from wukong_mission import outline
+    from wukong_perception.geometry import photo_project
+    tris = slab(HOUSE, 3.0)
+    monkeypatch.setattr(oc, 'prepare', lambda scene: None)
+    monkeypatch.setattr(oc, 'load_truth', lambda scene: oc.Truth([(HOUSE, 3.0)], [], 3.0, []))
+    monkeypatch.setattr(raycast, 'load_triangles', lambda path: tris)
+    pose = (15.0, 0.0, 30.0, 0.0, 0.0, 0.0, math.radians(-90.0), 0.0)
+    px = photo_project(np.array([(n, e, 3.0) for n, e in HOUSE]), pose)[:, :2] * (oc.PIC_W / 1920)
+    answer = {'target': [{'x': float(x), 'y': float(y)} for x, y in px]}
+    m = outline.place('a.jpg', pose, 1.0, answer, 3.0)
+
+    def flown(*marks):
+        (tmp_path / 'outline.json').write_text(json.dumps(marks))
+        code = oc.flight(str(tmp_path), 'house')
+        return code, capsys.readouterr().out
+    empty = m.as_dict()
+    assert empty['corners'] == []
+    code, said = flown(empty)
+    assert code == 1 and 'no corner was given a height by depth' in said
+    code, said = flown({k: v for k, v in empty.items() if k != 'corners'})
+    assert code == 0 and 'by depth' not in said
+    m.corners = [outline.Corner(n, e, 3.0, True) for n, e in HOUSE]
+    # Only the last outline is measured: an earlier one without heights is no failure.
+    code, said = flown(empty, m.as_dict())
+    assert code == 0 and 'no corner' not in said

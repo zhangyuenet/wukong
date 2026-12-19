@@ -176,8 +176,29 @@ def test_a_side_s_height_at_its_end_follows_a_gable_and_stops_at_a_jump():
 
 def test_two_sides_make_two_levels_only_where_both_were_measured_at_the_corner():
     end = outline._End
-    assert outline._levels([end(5.5, 0.2, 6), end(5.7, 0.2, 6)]) == [pytest.approx(5.6)]
-    assert outline._levels([end(5.5, 0.2, 6), end(2.6, 0.2, 6)]) == [5.5, 2.6]
-    assert outline._levels([end(2.6, 0.2, 6), end(5.7, 1.2, 2)]) == [2.6]     # seen further off
-    assert outline._levels([end(6.1, 0.2, 1), end(5.4, 1.4, 6)]) == [5.4]     # once only
-    assert outline._levels([end(2.6, 2.0, 3)]) == [2.6] and outline._levels([]) == []
+
+    def heights(*sides):
+        return [v.height for v in outline._levels(sides)]
+    assert heights(end(5.5, 0.2, 6), end(5.7, 0.2, 6)) == [pytest.approx(5.6)]
+    assert heights(end(5.5, 0.2, 6), end(2.6, 0.2, 6)) == [5.5, 2.6]
+    assert heights(end(2.6, 0.2, 6), end(5.7, 1.2, 2)) == [2.6]               # seen further off
+    assert heights(end(6.1, 0.2, 1), end(5.4, 1.4, 6)) == [5.4]               # once only
+    assert heights(end(2.6, 2.0, 3)) == [2.6] and heights() == []
+
+
+def test_a_height_is_as_near_as_the_side_it_comes_from():
+    """Not as the other side, whose one measure at the corner was set aside."""
+    end = outline._End
+    assert outline._levels([end(6.1, 0.2, 1), end(2.6, 5.0, 6)]) == [end(2.6, 5.0, 6)]
+    # Where the two agree, the nearer of them measured it.
+    assert outline._levels([end(5.5, 5.0, 6), end(5.7, 0.2, 1)])[0].near == 0.2
+
+
+def test_a_corner_whose_height_was_measured_far_from_it_is_not_seen(monkeypatch):
+    """One measure beside the corner, which was not taken, does not make it seen."""
+    m, hm = _mark(), _measured()
+    far = outline._End(2.6, outline.CORNER_REACH + 2.5, 6)
+    ends = iter([outline._End(6.1, 0.2, 1), far] * len(m.pixels))
+    monkeypatch.setattr(outline, '_at_end', lambda *a: next(ends))
+    corners = outline.measure(m, hm)
+    assert corners and all(c.height == pytest.approx(2.6) and not c.seen for c in corners)
