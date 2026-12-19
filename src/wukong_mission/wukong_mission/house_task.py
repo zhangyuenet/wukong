@@ -1048,8 +1048,9 @@ class HouseTask(GutterTask):
             self.log(f'[house] no outline from photo {k} from above: {m.why}')
             return self._after_top_view(pose)
         self.outline = m
-        ol.draw(marked, os.path.join(self.out_dir, f'target_from_above_{k}_outline.jpg'),
-                m.pixels)
+        if os.path.isfile(marked):       # a replayed answer comes without its picture
+            ol.draw(marked, os.path.join(self.out_dir, f'target_from_above_{k}_outline.jpg'),
+                    m.pixels)
         a = m.answer
         off, cut = m.off_centre(), bool(a.get('cut_by_picture'))
         p = np.array(m.outline)

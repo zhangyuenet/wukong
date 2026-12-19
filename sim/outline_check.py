@@ -558,18 +558,60 @@ def measure(scene: str, view: View, marked: str, truth: Truth, tris: np.ndarray,
     return row
 
 
+def score_plan(outline: Sequence[Point], truth: Truth, res: float = 0.05) -> Dict[str, Any]:
+    """
+    Measure an outline on the map (north, east) against the target's true roofs in plan.
+
+    The true roofs are their eave outlines seen from straight above, without
+    perspective, as a map has them. Returns ok, iou and the edge error's median, 95th
+    percentile and largest value in metres, both ways, as score does for a picture.
+    """
+    from PIL import Image, ImageDraw
+    mine = np.asarray(outline, float).reshape(-1, 2)
+    roofs = [np.asarray(c, float) for c, _ in (truth.whole and truth.target[:1] or truth.target)]
+    if len(mine) < 3 or not roofs:
+        return {'ok': False, 'why': 'fewer than three corners, or no roof'}
+    pts = np.vstack([mine] + roofs)
+    lo = pts.min(axis=0) - 2.0
+    size = tuple(int(v) for v in np.ceil((pts.max(axis=0) + 2.0 - lo) / res)[::-1])
+
+    def mask(polys: Sequence[np.ndarray]) -> np.ndarray:
+        img = Image.new('1', size, 0)
+        d = ImageDraw.Draw(img)
+        for p in polys:
+            d.polygon([(float((e - lo[1]) / res), float((n - lo[0]) / res)) for n, e in p], fill=1)
+        return np.asarray(img, bool)
+
+    def edge(m: np.ndarray) -> np.ndarray:
+        p = np.pad(m, 1)
+        inner = p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+        return np.argwhere(m & ~inner)
+    a, b = mask([mine]), mask(roofs)
+    ea, eb = edge(a), edge(b)
+    if not len(ea) or not len(eb):
+        return {'ok': False, 'why': 'no edge'}
+    err = np.concatenate([_nearest(ea, eb)[0], _nearest(eb, ea)[0]]) * res
+    return {'ok': True, 'iou': round(float((a & b).sum() / (a | b).sum()), 3),
+            'edge_m': round(float(np.median(err)), 2),
+            'edge_p95_m': round(float(np.percentile(err, 95)), 2),
+            'edge_max_m': round(float(err.max()), 2)}
+
+
 def score_flight(marks: Sequence[Dict[str, Any]], truth: Truth, tris: np.ndarray,
                  poses: Any = None, out_dir: Optional[str] = None) -> List[Dict[str, Any]]:
     """
     Score the outlines a flight's model marked from above (the mission's outline.json).
 
-    Each is measured twice in its own picture. as_flown: against the truth drawn by
-    the pose the drone took the photo at, as it believed it; that is how far the
-    outline, placed in the drone's map by that pose, lies from the true roofs.
-    true_pose: against the truth drawn by the vehicle's true pose at that time
+    Each is measured in its own picture twice. as_flown: against the truth drawn by
+    the pose the drone took the photo at, as it believed it; that is the mark with
+    the drone's pose error, each roof at its own height. true_pose: against the truth
+    drawn by the vehicle's true pose at that time
     (poses: evaluate.TruePoses, a simulation's record); that is the model's mark
     alone. pose_error is the believed pose less the true one: north, east and height
-    in metres, heading in degrees. With out_dir, the picture the model saw is written
+    in metres, heading in degrees. placed: the outline the flight saved on its map,
+    every corner on the one level it was placed at (score_plan against the true eaves
+    in plan); a roof lower than that level lies too far out from below the camera
+    until depth gives each corner its height. With out_dir, the picture the model saw is written
     with the truth by the true pose (green) and the outline (magenta) on it.
     """
     rows = []
@@ -580,6 +622,9 @@ def score_flight(marks: Sequence[Dict[str, Any]], truth: Truth, tris: np.ndarray
                                'cut_by_picture': (m.get('answer') or {}).get('cut_by_picture')}
         if len(px) >= 3:
             row['as_flown'] = score(px, see(truth, tris, pose))
+        if len(m.get('outline') or []) >= 3:
+            row['placed'] = score_plan(m['outline'], truth)
+            row['placed_at_m'] = m.get('height')
         true = poses.at(m.get('taken')) if poses is not None else None
         if true is not None:
             real = list(true[:4]) + pose[4:]
@@ -638,6 +683,11 @@ def flight(mission_dir: str, scene: str, poses_path: Optional[str] = None,
         if 'as_flown' in r:
             print(f'  as flown (by the pose the drone believed): {said(r["as_flown"])}')
             print(f'  the mark alone (by the true pose):         {said(r.get("true_pose"))}')
+        p = r.get('placed')
+        if p is not None and p['ok']:
+            print(f'  the outline as saved on the map, all on the level {r["placed_at_m"]:.1f} m: '
+                  f'edge {p["edge_m"]:.2f} m, 95% {p["edge_p95_m"]:.2f} m, max '
+                  f'{p["edge_max_m"]:.2f} m, IoU {p["iou"]:.3f}')
     with open(os.path.join(mission_dir, 'outline_score.json'), 'w', encoding='utf-8') as f:
         json.dump(rows, f, indent=1)
     last = rows[-1].get('true_pose') or rows[-1].get('as_flown') if rows else None

@@ -39,7 +39,7 @@ from .classify import Classification, WhatIsIt
 from .explore import ExploreConfig
 from .gutter_task import GutterRequest
 from .house_task import (HouseTask, LOOK_AT, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT,
-                         SurveyConfig)
+                         SurveyConfig, TOP_VIEW)
 from .inspection import InspectionConfig
 from .judge import FakeJudge
 from .prior import save_heights, spec_of
@@ -339,7 +339,7 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
     steps: List[Step] = []
     for e in meta['events']:
         if e.get('photo') in (OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT) \
-                or str(e.get('photo', '')).startswith(LOOK_AT):
+                or str(e.get('photo', '')).startswith((LOOK_AT, TOP_VIEW)):
             task.on_photo(e['photo'], e['path'], tuple(e['pose']))
         if 'decide' not in e:
             continue

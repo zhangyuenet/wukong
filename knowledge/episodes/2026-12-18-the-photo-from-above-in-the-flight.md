@@ -62,8 +62,10 @@ Three causes, found one flight at a time.
   neighbour, so every roof that touches the home's roof is part of the home.
 - The altitude limit is 30 m (it was 20 m, and 18 m in the scenes' maps); the scenes'
   truth is the same with it.
-- `sim/outline_check.py --flight` scores a flight's outlines by the pose the drone
-  believed and by its true pose; `eval_m2.sh` runs it after each flight.
+- `sim/outline_check.py --flight` scores a flight's marks by the pose the drone
+  believed and by its true pose, and the saved outline in plan; `eval_m2.sh` runs it
+  after each flight. The recorder keeps the answers, and a replay gets the photos from
+  above again (58 decisions of 58 the same on one kept flight).
 - Positions 30 m above the house are not counted as places the drone has been, round
   which unseen cells are taken as known.
 
@@ -81,7 +83,13 @@ Eight flights of `tree_corner`, all landed at the takeoff point.
   roof, the wing was left out (4.5 m), the note said it might belong.
 - Four with the question as it now stands: the last outline's 95th percentile 0.25,
   0.43, 0.19 and 0.17 m by the true pose, 0.32, 0.60, 0.34 and 0.27 m by the pose the
-  drone believed; none of it on the neighbour's roof. The believed pose was within
+  drone believed; none of it on the neighbour's roof. These measure the mark in the
+  picture, each roof at its own height.
+- The outline as saved on the map, every corner on the level of the building's top as
+  seen (6.2 m): 1.2 m at the 95th percentile and 1.6 m at most in the last two
+  flights. The wing's and the porch's eaves are at 2.5 m, and placed 3.7 m too high
+  they lie too far out from below the camera. A reviewer found that the first score
+  never read the saved outline. The believed pose was within
   0.08 m and 2.3 degrees of the true one in all 15 photos of the six flights that took
   any; the heading was 1.3 to 2.3 degrees off, always the same way.
 - Of those four flights' first photos, which cut the roof, one outline took in the
@@ -97,7 +105,8 @@ Eight flights of `tree_corner`, all landed at the takeoff point.
   failures were the scene's known ones, the west gutter beside the neighbour missed or
   not explained and high ring stations skipped; before this the scene passed 2 of 13.
 
-What it does not show: that the survey is unchanged by the overview (six flights with
+What it does not show: an outline fit to plan by (its corners need their heights from
+depth first); that the survey is unchanged by the overview (six flights with
 it cannot tell 1 pass in 6 from 2 in 13); the drift between the overview and the close
 flight; any scene but this one; real roofs.
 

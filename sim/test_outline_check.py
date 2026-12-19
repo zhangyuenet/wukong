@@ -213,3 +213,29 @@ def test_a_flight_s_outline_is_scored_by_the_believed_pose_and_by_the_true_one(t
     # Without true poses only the believed pose is scored.
     alone = oc.score_flight(marks, truth, tris)[0]
     assert 'true_pose' not in alone and alone['as_flown'] == row['as_flown']
+
+
+def test_an_outline_on_the_map_is_measured_against_the_eaves_in_plan():
+    """As a map has it: no perspective, metres, both ways."""
+    t = oc.Truth([(HOUSE, 3.0)], [], 3.0, [])
+    same = oc.score_plan(HOUSE, t)
+    assert same['ok'] and same['edge_max_m'] <= 0.1 and same['iou'] > 0.98
+    wider = oc.score_plan([(n, e * 1.2) for n, e in HOUSE], t)       # a metre out, east and west
+    assert 0.9 <= wider['edge_max_m'] <= 1.1 and wider['edge_m'] < 0.5
+    assert not oc.score_plan(HOUSE[:2], t)['ok']
+
+
+def test_a_low_roof_placed_on_a_higher_level_shows_in_the_saved_outline_only():
+    """The mark is right in the picture; on the map the low roof lies too far out."""
+    import math
+    from wukong_mission import outline
+    from wukong_perception.geometry import photo_project
+    t = oc.Truth([(HOUSE, 3.0)], [], 3.0, [])
+    tris = slab(HOUSE, 3.0)
+    pose = (5.0, 0.0, 30.0, 0.0, 0.0, 0.0, math.radians(-90.0), 0.0)   # 10 m south of its middle
+    px = photo_project(np.array([(n, e, 3.0) for n, e in HOUSE]), pose)[:, :2] * (oc.PIC_W / 1920)
+    answer = {'target': [{'x': float(x), 'y': float(y)} for x, y in px]}
+    m = outline.place('a.jpg', pose, 1.0, answer, 8.0).as_dict()     # placed 5 m too high
+    row = oc.score_flight([m], t, tris)[0]
+    assert row['as_flown']['edge_p95_m'] <= 0.05
+    assert row['placed']['edge_max_m'] > 1.5 and row['placed_at_m'] == 8.0

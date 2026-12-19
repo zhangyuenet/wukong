@@ -369,9 +369,14 @@ one. The first photo is taken over what the look round saw, the porch and the fr
 the model's outline and photographs again, twice at most. In the four flights flown
 with the question as it now stands, the last outline lay within 0.5 m of the truth
 (95th percentile of the edge error 0.17, 0.19, 0.25 and 0.43 m by the vehicle's true
-pose) and none of it on the neighbour's roof, 2.5 m away. Placed by the pose the drone
+pose) and none of it on the neighbour's roof, 2.5 m away. Drawn by the pose the drone
 believed, which was within 0.08 m and 2.3 degrees of the true one in every photo, the
-same outlines measure 0.27, 0.34, 0.32 and 0.60 m. The overview adds about two minutes
+same marks measure 0.27, 0.34, 0.32 and 0.60 m. That is the mark in the picture. The
+outline as the flight saves it on its map is worse: every corner is put on one level,
+the building's top as seen so far (6.2 m), and the wing's and the porch's eaves, at
+2.5 m, then lie too far out from below the camera: 1.2 m at the 95th percentile and
+1.6 m at most in the last two flights. Step 4 gives each corner its height from depth;
+until then the saved outline is not used. The overview adds about two minutes
 to a flight and two or three questions of 10 to 21 s each. Three things were learned on
 the way:
 

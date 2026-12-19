@@ -506,9 +506,10 @@ Wukong runs in simulation only. What works there:
   2026-12-18; nothing is planned by the outline yet). In Gazebo on `tree_corner` the
   drone climbs to 30 m once it has found the house, photographs it straight down, and
   moves above the middle of the model's outline to photograph again; in four flights
-  the last outline lay 0.17 to 0.43 m from the truth at the 95th percentile, none of
-  it on the neighbour's roof, and the drone's own pose was within 0.08 m and 2.3
-  degrees of the true one at each photo. The offline measure: Shown a photo looking straight down with the point below the drone
+  the model's last mark lay 0.17 to 0.43 m from the truth at the 95th percentile, none
+  of it on the neighbour's roof, and the drone's own pose was within 0.08 m and 2.3
+  degrees of the true one at each photo. Saved on the map on one level, the outline
+  is up to 1.6 m out at the lower roofs, until depth gives its corners their heights. The offline measure: Shown a photo looking straight down with the point below the drone
   marked, `claude-opus-5-5` drew the outline of the target's roofs. On the 13 scenes
   with a detached house, from 30 m and from 45 m, 52 outlines of 52 lay within 0.5 m of
   the true one, most within 0.2 m, and no outline took in any of a neighbour's roof,
