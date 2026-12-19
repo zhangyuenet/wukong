@@ -127,6 +127,10 @@ class Recorder:
             # Without one, the task refuses to inspect at discovery. 没有分类器时，
             # 任务在发现阶段就拒绝检查。
             'classifier': getattr(task, 'classifier', None) is not None,
+            # Whether it could mark the target from above: then the flight went up
+            # for the photo, also where no answer came of it (the way not seen
+            # free, no photo).
+            'marks': hasattr(getattr(task, 'classifier', None), 'mark_target'),
             'depth_range': geometry.DEPTH_RANGE}
         decide, photo = task.on_decide, task.on_photo
 
@@ -231,11 +235,13 @@ class ReplayDepth:
 class ReplayClassifier:
     """Gives the recorded answers (or failures) again, in order: house type, looks, outlines."""
 
-    def __init__(self, events: Sequence[dict]) -> None:
+    def __init__(self, events: Sequence[dict], marks: Optional[bool] = None) -> None:
+        # marks: whether the flight's classifier could mark the target from above
+        # (the record's 'marks'); None for a record without it: as its answers show.
         self.answers = [e for e in events if 'house' in e or 'house_error' in e]
         self.looks = [e for e in events if 'look' in e or 'look_error' in e]
         self.marks = [e for e in events if 'mark' in e or 'mark_error' in e]
-        if self.marks:
+        if marks or (marks is None and self.marks):
             self.mark_target = self._mark_target
 
     def _mark_target(self, *args: object, **kwargs: object) -> dict:
@@ -334,7 +340,7 @@ def replay(run_dir: str, out_dir: str, until: Optional[int] = None,
     task.gimbal = bool(meta.get('gimbal'))      # records before the gimbal had none
     task.depth = depth
     if meta.get('classifier', True):
-        task.classifier = ReplayClassifier(meta['events'])
+        task.classifier = ReplayClassifier(meta['events'], meta.get('marks'))
     task.plan()
     steps: List[Step] = []
     for e in meta['events']:

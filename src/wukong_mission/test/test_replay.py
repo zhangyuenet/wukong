@@ -146,6 +146,10 @@ def test_outline_answers_are_given_again_in_order_and_failures_too():
     # A flight that marked nothing is replayed without a photo from above.
     assert not hasattr(_RecordingClassifier(object(), []), 'mark_target')
     assert not hasattr(ReplayClassifier([]), 'mark_target')
+    # One that could mark and never came to (the way up not seen free, no photo) is
+    # replayed as able to: the task then goes up for the photo as the flight did.
+    assert hasattr(ReplayClassifier([], marks=True), 'mark_target')
+    assert not hasattr(ReplayClassifier(events, marks=False), 'mark_target')
 
 
 def test_settings_the_code_no_longer_has_are_left_out_and_named():
