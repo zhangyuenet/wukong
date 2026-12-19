@@ -17,7 +17,7 @@ vehicle can go.
 
 ### Where the project stands
 
-As of **2026-12-14**, Wukong runs in simulation only. The milestones of the
+As of **2026-12-18**, Wukong runs in simulation only. The milestones of the
 [roadmap](docs/PLAN.md):
 
 | Milestone | State |
@@ -70,6 +70,16 @@ What works in simulation today:
   drone standing at the very edge of a tree's margin finds its way on (it had found none
   and left nine segments not inspected, once); the scene still fails most flights, for
   other reasons (docs/PLAN.md, section 10).
+- **Decisions by AI, safety by geometry: the target's outline comes first**
+  (2026-12-18). The next step changes the order of the flight: before flying close, the
+  drone climbs until the whole house fits its photo camera, and the model marks the
+  target's roofs on that picture, as an operator would; the depth cameras then check
+  the mark. Measured offline so far, not yet flown: shown such photos of the 13 scenes
+  with a detached house from 30 m and 45 m, the model drew 52 outlines of 52 within
+  0.5 m of the truth (most within 0.2 m) and none on a neighbour's roof. One home of a
+  townhouse row it cannot mark from above, since the roof shows no line between homes;
+  and the scenes' roofs are plain red on plain ground, so real photos will measure
+  worse. `sim/outline_check.py` repeats the measure for any model.
 
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
@@ -254,7 +264,7 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
 
 ### 当前进度
 
-截至 **2026-12-14**，Wukong 只在仿真中运行。[路线图](docs/PLAN.md)中的里程碑：
+截至 **2026-12-18**，Wukong 只在仿真中运行。[路线图](docs/PLAN.md)中的里程碑：
 
 | 里程碑 | 状态 |
 |---|---|
@@ -295,6 +305,13 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   结束。它对着邻居的西侧水槽，不再被不是树的东西挡住俯拍视点（2026-12-17）；无人机正好
   停在树的余量边缘时，也能找到接着飞的路（曾有一次找不到，9 段没有检查）；这个场景
   多数飞行仍然不过，原因是别的（见 docs/PLAN.md 第 10 节）。
+- **决策靠 AI，安全靠几何：先定目标房屋的轮廓**（2026-12-18）。下一步要改变飞行的顺序：
+  靠近之前，无人机先爬升到整栋房子能装进照相机画面的高度，由模型像操作员那样在这张照片上
+  标出目标房屋的屋顶轮廓，再由深度相机核对。目前只做了离线测量，还没有飞：给模型看 13 个
+  独栋场景从 30 米和 45 米俯拍的照片，52 次标注全部落在真值 0.5 米以内（多数在 0.2 米
+  以内），没有一次圈到邻居的屋顶。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
+  分界；仿真场景的屋顶是纯红色、地面是纯色，真实照片的结果会差一些。
+  `sim/outline_check.py` 可以对任何模型重做这项测量。
 
 **当前重点：业主自己的房子。** 根据当地公开激光雷达数据建的业主房屋私有场景，是真正的
 目标，也是迄今最难的场景：两条长边都紧挨邻居，陡峭的屋面朝邻居倾斜，后面是树林，后院

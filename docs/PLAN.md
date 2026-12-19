@@ -87,9 +87,20 @@ What the first scenario does not do:
 
 1. **Simulation first**: every feature runs in simulation first, before the real drone is
    considered.
-2. **Safety from geometry, not from recognition**: obstacle avoidance relies on depth
-   measurement, not on "recognising" what an obstacle is, and it must also work when the
-   network is down.
+2. **Decisions by AI, safety by geometry** (the wording of 2026-12-18; until then
+   "safety from geometry, not from recognition"). The two halves hold together.
+   - *Decisions by AI.* What the operator of an inspection drone decides, the model
+     decides, before takeoff and in flight: which building is the target and where its
+     outline runs, what a thing seen is, where to look again, which viewpoint to take,
+     when a section is given up as not inspected. The project is built on the belief
+     that models keep getting better at this. Where a model is not good enough today,
+     the answer is a better question, a better picture, or a measured check that the next
+     model is put through, not a hand-written rule in the model's place.
+   - *Safety by geometry.* What keeps the drone from hitting anything is measurement
+     alone: depth, margins, space seen free, the plan check. A model's answer may add an
+     obstacle, widen a margin, or choose among options that geometry has found safe. It
+     never makes space free and never narrows a margin, and obstacle avoidance works
+     when the network is down.
 3. **Large models never block**: language understanding and image judgement do not enter
    any real-time loop. When the cloud slows down or is unreachable, the drone hovers or
    returns home.
@@ -293,6 +304,27 @@ owner's):
   neighbours before the real flights (section 11). Since 2026-12-12 a hold that nobody
   takes over goes back the way it came and lands at the takeoff point.
 
+**The direction of 2026-12-18** (the owner's, after the research in
+[references](references/README.md)):
+
+- **The target's outline comes first.** Every system the research found fixes which
+  building is the target, and where its edge runs, before it flies close, and has an
+  operator do it on a picture from above. Wukong did it the other way round: it grew the
+  house's outline from depth scans while already flying beside it, 10 m at a time, and
+  most of `tree_corner`'s failures follow from an outline that was never known to be
+  whole (section 10). From now on the first thing after takeoff is a climb to where the
+  whole house fits the photo camera's lens, and a closed outline of the target before
+  any close flying.
+- **The model is the operator** (principle 2). It marks the target on that picture;
+  the depth cameras check the mark and give it its heights; where the two disagree, or
+  the model says it is unsure, the drone looks again from somewhere the model chooses
+  among the places geometry allows. After that, whether a thing seen belongs to the
+  target is a question of where it lies, inside the outline or outside, not of what it
+  looks like.
+- **Measured before it is relied on.** `sim/outline_check.py` puts a model through this
+  on every public scene, and is run again for each new model. The first measure is in
+  section 8.
+
 **Steps** (in this order):
 
 1. This direction. Done 2026-12-04.
@@ -307,6 +339,11 @@ owner's):
    trees grown, a structure missing, snow). Done 2026-12-06.
 6. Reading the lidar point clouds (done 2026-12-08), and a private scene of the owner's
    house, never committed: flown since 2026-12-08, not yet complete (section 8).
+7. The target's outline first (the direction of 2026-12-18). 7a, the measure of a model
+   marking the target on a photo from above: done 2026-12-18. 7b, the overview as the
+   flight's first step: the climb, the photo, the model's outline checked against the
+   down-looking depth camera, and the survey and the photos planned against that outline
+   ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L0). Next.
 
 Then, not started, in the order of section 13's dates: the injected faults (low battery,
 lost link, lost localization) and wind; lighting; depth noise measured on real data and
@@ -434,7 +471,7 @@ reason.
 - Evaluate moving some of the models onboard
 - Explore a second scenario beyond houses, to verify that the platform is general
 
-## 8. Where it stands (2026-12-15)
+## 8. Where it stands (2026-12-18)
 
 Wukong runs in simulation only. What works there:
 
@@ -463,7 +500,25 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo all 15 have
-  passed, some not every time. The knowledge base holds 76 episodes and 2 skills.
+  passed, some not every time. The knowledge base holds 77 episodes and 2 skills.
+- **The model marking the target from above** (measured offline, 2026-12-18; not yet
+  part of a flight). Shown a photo looking straight down with the point below the drone
+  marked, `claude-opus-5-5` drew the outline of the target's roofs. On the 13 scenes
+  with a detached house, from 30 m and from 45 m, 52 outlines of 52 lay within 0.5 m of
+  the true one, most within 0.2 m, and no outline took in any of a neighbour's roof,
+  the nearest 2 m from the target's. From 18 m, the highest the scenes' maps allow today, the house
+  does not fit the picture in 10 of the 13 scenes, and an attached garage was left out
+  of 12 outlines of 26. From 30 m with the camera 3.6 m off the house's middle, 2 of 26
+  left the garage out, the model saying in both that it might belong. On the two
+  townhouse rows the outline of one home cannot be read from above: the roof shows no
+  line between homes, and 2 answers of 20 outlined the one home. The height of the roof
+  guessed from the picture was 0.8 m off in the middle case and up to 4.4 m. An answer
+  took 10 s in the middle case and 19 s at the longest. The scenes' roofs are plain red
+  on plain ground under one sun, so these numbers are the best case; the same check runs
+  on real photos once there are any (M6).
+- **Research reports** are kept in [references](references/README.md): what other
+  projects, papers and products do about a problem, read before a rule is designed for
+  a new class of failure.
 - **The owner's house** (a private scene): its three full flights of 2026-12-14, each with
   the simulation paused twice on purpose, all went through, with 22 right of 26 to 29
   reported sections (6 or 7 problems), each back at the takeoff point. In each, the
@@ -499,8 +554,9 @@ commands to see it.
 
 In the order the owner chooses:
 
-- `tree_corner`, which passed 2 flights of 13 (2026-12-16 and 17); `two_storey_below_lip`
-  passed 2 of 3 (2026-12-15);
+- the target's outline first (M4, step 7b): the overview as the flight's first step, on
+  `tree_corner` first, which passed 2 flights of 13 (2026-12-16 and 17) with its outline
+  grown from the side; `two_storey_below_lip` passed 2 of 3 (2026-12-15);
 - the rest of M4, by 2027-03-31, in the order of section 13.
 
 ## 10. Open issues and hard problems
@@ -517,6 +573,15 @@ In the order the owner chooses:
   may be, down to 0.2 m². What only the frames on the way saw, and a small piece
   standing alone further off, is not shown to it yet: replayed, such pieces still cost
   a survey station in 2 of those 8 flights.
+- **The target's outline, and what it leaves open.** From above, a model marks a
+  detached house well and a home of a row not at all (section 8); a row's ends still
+  come from the front, as today. What a tree hides of an eave the model draws by
+  judgement and lists as hidden; how wrong that is has one scene behind it. The climb
+  for the overview needs about 30 m, above today's 18 m limit and above the trees, and
+  the way up has to be seen free first. How far the drone's position drifts between
+  the overview and the close flight, which decides how far the outline can be trusted
+  beside a neighbour 3.5 m away, is not measured, and the research found nobody who
+  published it. All of it is measured on simulated photos only.
 - **Tight corners seen from above.** Short gutters on the pavilion and by the porch
   canopy: some ends are still missed. A survey station whose way towards the ridge a
   margin closes now moves up to 2 m along the edge; where none of those spots is free
@@ -590,6 +655,12 @@ In the order the owner chooses:
 - [x] Real drone sensors: class A+D, a forward and a down-looking stereo depth camera and a
   photo camera on a tilt gimbal; no lidar for now (2026-12-04)
 - [x] Site data: open data only; Google Maps Platform content is not used (2026-12-04)
+- [x] Decisions by AI, safety by geometry (2026-12-18, principle 2): the model does what
+  an operator would, starting with marking the target's outline before any close flying;
+  geometry alone keeps the drone clear of things. A check measures each such job before
+  a flight relies on it (`sim/engine_check.py`, `sim/outline_check.py`)
+- [x] Technical research is done before a rule is designed for a new class of failure,
+  and its report kept in [references](references/README.md) (2026-12-18)
 - [ ] Onboard computer and depth camera models (by 2027-03-15, section 13)
 - [x] Neighbours' lots (2026-12-04): planned routes stay over the owner's lot and roof,
   which the photos from above need anyway; today's survey rings still go round a close

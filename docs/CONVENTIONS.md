@@ -109,6 +109,13 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
 - Every wait has a timeout, and what happens on timeout is explicit: cancel before
   takeoff; after takeoff, brake first, then land.
 - Ctrl+C in flight means "stop and land", not "exit".
+- Decisions by AI, safety by geometry (PLAN.md principle 2). A model's answer reaches the
+  flight as an obstacle added, a margin widened, a choice among options that geometry
+  has found safe, or the target to work on; no code path lets it make space free or
+  narrow a margin. When a model answers wrongly, look first at the question and the
+  picture it was given, and measure the job with a check that the next model can be put
+  through (`sim/engine_check.py`, `sim/outline_check.py`); do not write a rule that
+  tells what a thing is in the model's place.
 - The LLM only proposes plans. Every plan, whatever its source, must pass the geometric
   checks of `check_plan()` before takeoff. LLM calls never enter the flight control loop:
   planning finishes before takeoff, and photo judging runs in a background thread.

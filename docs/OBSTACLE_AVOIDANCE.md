@@ -16,6 +16,11 @@ down-looking stereo camera (sensor class A+D, section 3); photos from above with
 0 of the viewpoint ladder; a site prior from open data that only adds caution; an abort
 lands at the nearest spot known to be safe.
 
+Revised on 2026-12-18 for the direction set after the research on how other systems fix
+their target ([references](references/README.md); [PLAN.md](PLAN.md), principle 2 and
+M4): decisions by AI, safety by geometry; the target's outline is fixed from above, by
+the model, before any close flying (L0, "The target's outline first").
+
 ## 1. The problem
 
 To inspect gutters the drone must fly close to the house: the viewpoint is 4.5 m from
@@ -56,13 +61,17 @@ in the report that it was skipped.
 
 This follows the design principles in [PLAN.md](PLAN.md), made concrete as:
 
-1. **Safety comes from geometry, not recognition**. Obstacle avoidance depends only on
-   positions and distances: coordinates of known obstacles, points measured by depth. A
-   large model, or a site prior, may add an obstacle or widen a margin by itself, written
-   as a geometric shape; nothing either says can make a leg flyable, and a margin is
-   narrowed only where measured geometry agrees (PLAN.md principle 6). Until 2026-12-04 a
-   model's obstacle took effect only after a person confirmed it; from takeoff to landing
-   nobody is asked now.
+1. **Decisions by AI, safety by geometry** (PLAN.md principle 2). Obstacle avoidance
+   depends only on positions and distances: coordinates of known obstacles, points
+   measured by depth. What an operator would decide, the model decides: which building
+   is the target and where its outline runs, what a thing seen is, where to look again,
+   which viewpoint to take. Its answers reach the flight in three ways only: as an
+   obstacle added or a margin widened, written as a geometric shape; as a choice among
+   options that geometry has already found safe; and as the target to work on, every
+   approach to which geometry still checks. Nothing a model or a site prior says can
+   make a leg flyable, and a margin is narrowed only where measured geometry agrees
+   (PLAN.md principle 6). Until 2026-12-04 a model's obstacle took effect only after a
+   person confirmed it; from takeoff to landing nobody is asked now.
 2. **Observe first, then enter**. On arriving at a place, the first thing is to observe
    the surroundings: where to enter, roughly what the way to the target looks like, how to
    leave safely. The result is the site map and the way to evacuate, worked out by the
@@ -285,6 +294,78 @@ tree crown or under a porch roof are not.
 - Class A does not require the invariant; class A evacuates by returning the way it came
   (section 3).
 
+**The target's outline first** (2026-12-18; the model's part is measured, the flight is
+not built yet). Until now the drone learned the house's outline from depth scans taken
+beside it, 10 m at a time, and planned each survey ring by the house as known so far.
+With a neighbour 3.5 m away that order fails: a ring laid out by half a house puts
+stations over the neighbour's roof and over the house's own, a wall seen from the side
+is taken for a tree, and no later scan can say whether a piece belongs to the target.
+Other systems do not solve that question in flight; they fix the target's boundary
+before flying close, on a picture from above, by an operator's hand
+([references](references/README.md)). Here the model is the operator:
+
+1. *Before takeoff.* The request, the owner's answers (the kind of house) and the site
+   prior, where there is one, give a rough place and size for the target and the heights
+   of what stands round it. This sets how high the overview is flown: the lowest height
+   at which the target, by its rough size and a margin, fits the photo camera's lens,
+   and above everything the prior or the first look round has.
+2. *The climb.* From where the first look round saw the column overhead free, the drone
+   climbs to that height and flies to above the target, over space the down-looking
+   camera sees free as it goes. This is a flight through space seen, as every other.
+3. *The mark.* The gimbal camera photographs straight down. The model gets the photo,
+   the point below the drone marked on it, and what the owner said, and answers with the
+   outline of the target's roofs, the other buildings, the trees, and the stretches of
+   the outline it could not see (under a crown, cut by the picture's edge) or is unsure
+   about (a roof that touches the target's and may be its garage or a neighbour).
+4. *The check, by geometry.* The down-looking depth camera gives each corner of the
+   outline its height and place. Along the outline the height must step down from roof
+   to ground or to a lower roof; inside it must be roof. Where depth and the outline
+   disagree, where the model is unsure, and where a crown hides the edge, the drone
+   looks again, from a place the model chooses among those geometry allows (lower over
+   that stretch, or from the side), and asks again. A stretch that stays unseen is kept
+   as "judged, not seen": it gets a wider margin, and its gutter is reported as such.
+5. *After that.* The outline is closed and has heights. Whether a thing seen later
+   belongs to the target is decided by where it lies, inside the outline or outside,
+   not by what it looks like. The survey and the photos are planned against the whole
+   outline: several candidate viewpoints for each stretch of gutter, a candidate that
+   stands in a margin dropped and the next taken, a stretch with none left reported as
+   not inspected. The model chooses among candidates where the choice is one of what
+   will show; geometry alone decides which candidates exist.
+
+What this does not change: every leg is still flown only through space seen free, the
+margins are the same, and the outline, like a site prior, never makes space free. A
+wrong outline costs gutters missed or a neighbour's gutter reported; it cannot cost a
+collision.
+
+Measured on 2026-12-18 (`sim/outline_check.py`, 15 scenes, two answers a picture,
+`claude-opus-5-5`):
+
+| Photo from above | Detached house (13 scenes) | One home of a row (2 scenes) |
+|---|---|---|
+| 30 m, target in the middle | 26 of 26 outlines within 0.5 m of the truth (95th percentile of the edge error 0.06 to 0.21 m); none on a neighbour's roof | 1 of 4 outlined the one home; the others the row |
+| 45 m | 26 of 26 (0.10 to 0.21 m); none on a neighbour's roof | 0 of 4 |
+| 30 m, no grid drawn on the picture | 26 of 26 (0.05 to 0.23 m) | 0 of 4 |
+| 30 m, camera 3.6 m off the middle | 20 of 26; 2 left an attached garage out and said it might belong; 4 pictures cut the roof | 1 of 4 |
+| 18 m, today's altitude limit | the target fits the picture in 3 scenes of 13; 12 outlines of 26 left the garage out | the picture cuts the roof |
+
+So: the overview is flown at about 30 m, which the altitude limit below must allow; a
+detached house is marked from one photo; a row's home is not, because its roof shows no
+line between homes, and its ends keep coming from the front as today (L1); where the
+model left a garage out it named the garage in its note, in both cases from 30 m as
+something that might belong, and that is what step 4 looks at again.
+The model's guess of the roof's height from the picture was 0.8 m off in the middle case
+and up to 4.4 m: enough to choose the climb, never used for a margin. An answer took
+10 s in the middle case, 19 s at the longest, within the 30 s the drone hovers for a
+decision. The scenes' roofs are plain red on plain ground under one sun, with one tree
+over one corner; real roofs among lawns, shade and overhanging crowns will measure
+worse, and the check is run again on real photos (M6).
+
+Not known yet: how far the drone's position drifts between the overview and the close
+flight, which sets how far the outline can be trusted beside a neighbour; how well the
+model draws an eave under a crown; what the down-looking depth camera returns of a roof
+from 20 m above it, twice its range, so that step 4's check is made lower, over each
+stretch, and not from the overview's height.
+
 **How to observe**:
 
 - The owner gives the lot before takeoff, where neighbours are close (on the map, `lot`;
@@ -501,7 +582,8 @@ tree crown or under a porch roof are not.
   there, snow lies on the roof); where the observation disagrees with the map, take the
   more conservative value. Until 2026-12-04 a person confirmed the map once from a top
   view; from takeoff to landing nobody is asked now ([PLAN.md](PLAN.md) section 1).
-- **The altitude limit** is to be raised from 20 m to 30 m (`Limits.max_altitude` and the
+- **The altitude limit** (30 m is also what the overview of the target needs, see "The
+  target's outline first"; the public scenes' maps have 18 m today) is to be raised from 20 m to 30 m (`Limits.max_altitude` and the
   PX4 geofence; not done yet, the code still has 20 m). This covers big trees of about 25 m plus a margin. The M7 site needs
   about 20 m (section 7, decision 1: its spruce is about twice the ridge's height). When H_safe exceeds the limit, a class B or C mission is not
   feasible; tell the user why.
@@ -1181,6 +1263,13 @@ review, and items 12–16 were added)
     (L5); a safe abort is never a safety failure, and scoring never limits safety. Planned
     routes stay over the owner's lot; only an emergency crosses a neighbour's lot or lands
     in a neighbour's yard, as the owner agrees with the neighbours in advance.
+22. **Decisions by AI, safety by geometry** (2026-12-18, principle 1): the model does
+    what an operator would; geometry alone keeps the drone clear of things. Where a
+    model answers wrongly, the question and the picture are looked at first and the job
+    is measured by a check, before any rule is written in the model's place.
+23. **The target's outline is fixed from above before any close flying** (2026-12-18,
+    L0): by the model on a photo looking straight down, checked by the down-looking
+    depth camera. Afterwards a thing belongs to the target by where it lies.
 
 ## 8. Things to check during implementation
 
@@ -1348,8 +1437,13 @@ gimbal, class B):
    M4, step 6). The private scene made the same day, flown offline from the driveway: a
    narrower open column given by the site, and margins that stop at its edge (L0, "How
    to observe"); its long sides, on a lot 2 m wider than the house, next.
-9. Depth noise measured on real data; the way home under it (the trail home within 4.5 m
+9. The target's outline first (L0). 9a, the measure of the model's mark on photos from
+   above (`sim/outline_check.py`): done 2026-12-18. 9b, the overview in the flight: the
+   altitude limit, the climb, the photo, the mark checked by depth, the outline kept
+   through the flight, and the survey and photos planned against it with several
+   candidate viewpoints a stretch. Next.
+10. Depth noise measured on real data; the way home under it (the trail home within 4.5 m
    of a bare crown seen since, `log/eval_m2/20261203-172647`).
-10. Real-time braking (L3), evacuation and the failure table (L5) with fault injection,
+11. Real-time braking (L3), evacuation and the failure table (L5) with fault injection,
     landing at the nearest safe spot, the battery and wind; finally the acceptance test of
     PX4 automatic return (L4).
