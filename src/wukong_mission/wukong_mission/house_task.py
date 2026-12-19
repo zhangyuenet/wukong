@@ -69,6 +69,10 @@ OVERVIEW = 'house overview'
 # The overview photos turned aside (overview_shots).
 OVERVIEW_LEFT = OVERVIEW + ', turned left'
 OVERVIEW_RIGHT = OVERVIEW + ', turned right'
+# The target photographed straight down from above it, and the decision in which the
+# model marks its outline on that photo (_top_view, _outline_step).
+TOP_VIEW = 'target from above'
+OUTLINE = 'target outline'
 SURVEY_STEP = 'survey step'
 CONTINUE = 'continue'              # go on with the queued stops (seen_free_only)
 WAY_CHECK = 'way check'            # scan along the way before going on
@@ -261,6 +265,24 @@ class SurveyConfig:
     party_wall_margin: float = 1.5
     # The overview photos, left, straight and right, overlap this much (overview_shots).
     overview_overlap_deg: float = 10.0
+    # The target's outline first (docs/OBSTACLE_AVOIDANCE.md, L0): once the target is
+    # found, climb in the open column to top_view_altitude above the ground, fly to
+    # above the target, photograph straight down with the gimbal camera, and have the
+    # model mark the target's roofs (outline.py). Measured on photos from a fixed
+    # camera (sim/outline_check.py, 2026-12-18): from 30 m a detached house fits the
+    # picture and 26 outlines of 26 lay within 0.5 m of the truth; from 18 m the house
+    # fitted in 3 scenes of 13. So it is flown only where the map allows that height.
+    # Discovery has seen the near side only, so the first photo may not be over the
+    # middle: where the outline is cut by the picture, or its middle lies more than
+    # top_view_off from below the drone, the drone moves above that middle and
+    # photographs again, top_view_retakes times at most (3.6 m off the middle, 4
+    # pictures of 26 cut the roof). Two: on tree_corner in Gazebo the first photo was
+    # taken over the porch, 6 m from the middle, and cut the roof; the middle of what
+    # a cut picture shows is not yet the roof's.
+    top_view: bool = True
+    top_view_altitude: float = 30.0     # m above the ground
+    top_view_off: float = 2.0           # m
+    top_view_retakes: int = 2
 
 
 def overview_shots(here: Sequence[float], look: Sequence[float], hfov_deg: float,
@@ -653,6 +675,14 @@ class HouseTask(GutterTask):
         self._look_photo: Optional[Tuple[str, tuple]] = None
         self._after_look = SURVEY_STEP
         self.looks: List[dict] = []
+        # The target marked from above (_top_view): the photo just taken, as on_photo
+        # got it with the wall time, each answer placed (outline.Marked), and the
+        # last one that gave an outline. Kept and saved (outline.json); nothing is
+        # planned by it yet.
+        self._top_photo: Optional[Tuple[str, tuple, float]] = None
+        self._top_views = 0
+        self.marks: list = []
+        self.outline = None
         self._roof_looks: List[Tuple[float, float, float]] = []   # see _roof_look
         self.building_top = 0.0
         self.ring = 'high'             # high ring first, then the roof ring (A+D), then low
@@ -820,7 +850,11 @@ class HouseTask(GutterTask):
 
     def on_decide(self, label: str, pose: Sequence[float]
                   ) -> Tuple[Optional[list], Optional[Limits], str]:
-        self.visited.append((pose[0], pose[1]))
+        # Where the drone has been counts as known round it (visit_radius), at the
+        # heights it works at; high above the house for the photo from above it says
+        # nothing of what stands below.
+        if not (label == OUTLINE or (label == CONTINUE and self._queue_kind == 'top view')):
+            self.visited.append((pose[0], pose[1]))
         self._record_trail(pose)
         if label == WHAT_IT_IS:
             self._what_it_is()
@@ -831,6 +865,8 @@ class HouseTask(GutterTask):
                 return look
         if label == DISCOVERY:
             return self._after_discovery(pose)
+        if label == OUTLINE:
+            return self._outline_step(pose)
         if label == CONTINUE:
             return self._continue(pose)
         if label == SURVEY_STEP:
@@ -874,8 +910,14 @@ class HouseTask(GutterTask):
                  f'{r.length:.0f} x {r.width:.0f} m so far, at least {target.top:.1f} m high')
         if self.classifier is None:
             return self._refuse('no way to judge what kind of house this is')
-        # Face the building, take one photo, and judge what kind of house it is
-        # before choosing what to survey. 正对建筑拍一张照片，先判断房屋类型再决定扫描范围。
+        step = self._top_view(pose, hm)
+        if step is not None:
+            return step
+        return self._front_photos(pose, hm, target)
+
+    def _front_photos(self, pose, hm: HeightMap, target):
+        """Face the building and photograph it, to judge what kind of house it is."""
+        # Before choosing what to survey. 先判断房屋类型再决定扫描范围。
         limits = self._survey_limits(hm)
         planner = Planner(limits, home=self.start)
         cur = (round(pose[0], 2), round(pose[1], 2), round(pose[2], 2))
@@ -903,6 +945,127 @@ class HouseTask(GutterTask):
             home_legs = [GoTo(*p) for p in home]
         return (skills + home_legs + [ReturnHome()], self._flight_limits(limits),
                 'photographing the house to judge what kind it is')
+
+    def _top_view(self, pose, hm: HeightMap, over: Optional[Tuple[float, float]] = None):
+        """
+        Fly to above the target and photograph straight down for its outline; None if not.
+
+        The target's outline first (SurveyConfig.top_view): up the open column to
+        top_view_altitude, level to above the target (over: where, else the middle of
+        what has been seen of it), the picture's wider side along the building's
+        longer one, and a photo with the gimbal camera straight down; the model marks
+        the target on it next (OUTLINE, _outline_step). The way is flown as any other,
+        only through space seen free, a stop of the queue (_run_queue): at that height
+        nothing seen stands near, and the camera looks ahead as the drone goes.
+        None without a gimbal camera or a classifier that marks (classify), where the
+        map's altitude limit is below that height, or after the photos allowed.
+        """
+        s, lim = self.survey, self.world.limits
+        if not s.top_view or self._top_views > s.top_view_retakes or not self.has_gimbal() \
+                or not hasattr(self.classifier, 'mark_target') or self.full_rect is None:
+            return None
+        if lim.max_altitude < s.top_view_altitude - 1e-6:
+            if not self._top_views:
+                self.log(f'[house] no photo from above: it needs {s.top_view_altitude:g} m, '
+                         f'the map allows {lim.max_altitude:g} m')
+                self._top_views = s.top_view_retakes + 1
+            return None
+        # Above the ground, but no higher than the map allows above the takeoff point.
+        alt = round(min(hm.ground_level + s.top_view_altitude, lim.max_altitude), 2)
+        c = over if over is not None else self.full_rect.center
+        goal = (round(float(c[0]), 2), round(float(c[1]), 2), alt)
+        # The picture is wider than high: its top faces across the longer side, the
+        # way nearer north (the model was measured with north up).
+        up = math.radians(_long_axis(self.full_rect).bearing_deg + 90.0)
+        if math.cos(up) < 0.0:
+            up += math.pi
+        face = (round(goal[0] + 10.0 * math.cos(up), 2), round(goal[1] + 10.0 * math.sin(up), 2))
+        self._top_views += 1
+        label = TOP_VIEW if self._top_views == 1 else f'{TOP_VIEW} {self._top_views}'
+        self._top_photo = None
+        self._queue = [Stop(goal, face, (TakePhoto(label, gimbal_pitch=-90.0, steady=True),
+                                         Decide(OUTLINE)), label)]
+        self._queue_kind = 'top view'
+        note = (f'climbing to {alt:.0f} m to photograph the target from above, over '
+                f'N {goal[0]:.1f} E {goal[1]:.1f}, for its outline' if over is None else
+                f'photographing the target again from above the middle of its outline, '
+                f'N {goal[0]:.1f} E {goal[1]:.1f}')
+        self.log(f'[house] {note}')
+        return self._run_queue(pose, self._survey_limits(hm), note)
+
+    def _no_top_view(self, stop: Stop, why: str, pose):
+        """Go on without the photo from above that cannot be reached (_run_queue)."""
+        self.log(f'[house] no {stop.label}: {why}; going on without it')
+        self._queue = []
+        self._top_views = self.survey.top_view_retakes + 1
+        return self._after_top_view(pose)
+
+    def _after_top_view(self, pose):
+        """Go on to judging the kind of house, from wherever the drone is."""
+        hm = self._heightmap()
+        target = self._target(hm) if hm is not None else None
+        if target is None:
+            self.decide_note = 'lost the building after the photo from above'
+            return None, None, self.decide_note
+        self._update_building(hm, target)
+        return self._front_photos(pose, hm, target)
+
+    def _outline_step(self, pose):
+        """
+        Have the model mark the target on the photo from above, keep it, and go on.
+
+        The answer is placed on the level of the building's top as seen so far, by
+        the pose the photo was taken at (outline.place), and saved with every other
+        of the flight in outline.json, for the evaluator to score against the truth
+        (sim/outline_check.py --flight). Where the picture cuts the outline, or its
+        middle is not below the drone, another photo is taken from above that middle
+        (SurveyConfig.top_view_off). Then the flight goes on as before: nothing is
+        planned by the outline yet, and no answer, nor a failure to answer, changes
+        what the drone keeps away from.
+        """
+        from . import outline as ol
+        s = self.survey
+        photo = self._top_photo
+        self._top_photo = None
+        k = len(self.marks) + 1
+        if photo is None:
+            self.log('[house] no photo from above came: no outline')
+            return self._after_top_view(pose)
+        path, shot, taken = photo
+        ground = self._ground if self._ground is not None else 0.0
+        marked = os.path.join(self.out_dir, f'target_from_above_{k}_marked.jpg')
+        try:
+            answer = self.classifier.mark_target(
+                (path, shot), marked, ground, self.world.camera_hfov_deg,
+                ol.MAP_KINDS.get(self.world.house_kind or ''))
+            m = ol.place(os.path.basename(path), shot, taken, answer, self.building_top)
+        except Exception as e:   # noqa: B902 - network, model, image: no outline
+            m = ol.Marked(os.path.basename(path), tuple(shot), taken, why=str(e))
+        self.marks.append(m)
+        with open(os.path.join(self.out_dir, 'outline.json'), 'w', encoding='utf-8') as f:
+            json.dump([x.as_dict() for x in self.marks], f, indent=1)
+        if not m.ok:
+            self.log(f'[house] no outline from photo {k} from above: {m.why}')
+            return self._after_top_view(pose)
+        self.outline = m
+        ol.draw(marked, os.path.join(self.out_dir, f'target_from_above_{k}_outline.jpg'),
+                m.pixels)
+        a = m.answer
+        off, cut = m.off_centre(), bool(a.get('cut_by_picture'))
+        p = np.array(m.outline)
+        size = p.max(axis=0) - p.min(axis=0)
+        self.log(f'[house] the target marked from above (photo {k}, {a.get("seconds", 0):.0f} s'
+                 f'): {len(m.outline)} corners, {size[0]:.1f} m north to south by '
+                 f'{size[1]:.1f} m, its middle {off:.1f} m from below the drone'
+                 + (', cut by the picture' if cut else '')
+                 + f'; {len(a.get("others", []))} other building(s), '
+                 f'{len(a.get("trees", []))} tree(s); {a.get("kind", "?")}: {a.get("note", "")}')
+        if cut or off > s.top_view_off:
+            hm = self._heightmap()
+            step = self._top_view(pose, hm, m.middle()) if hm is not None else None
+            if step is not None:
+                return step
+        return self._after_top_view(pose)
 
     def _overview(self, cur: Tuple[float, float, float], hm: HeightMap, target,
                   planner: Planner
@@ -1331,6 +1494,8 @@ class HouseTask(GutterTask):
                 continue
             if self._queue_kind == 'station':
                 return self._skip_station(stop, why, pose)
+            if self._queue_kind == 'top view':
+                return self._no_top_view(stop, why, pose)
             self._skip_photos(stop, why)
             self._queue.pop(0)
         self._flying = flying
@@ -2047,6 +2212,15 @@ class HouseTask(GutterTask):
             return
         if label in (OVERVIEW_LEFT, OVERVIEW_RIGHT):
             self.overview_sides[label] = (path, pose)
+            return
+        if label.startswith(TOP_VIEW):     # for the model to mark the target (_top_view)
+            # Straight down, the roll the gimbal reports says nothing: at that pitch
+            # roll and heading are one turn, and the reading was -80 and +59 deg in
+            # one flight (20261218-200353). The gimbal holds the camera level and
+            # turns it with the body, so the picture's top faces the heading.
+            import time
+            shot = tuple(pose[:7]) + (0.0,) if len(pose) >= 8 else tuple(pose)
+            self._top_photo = (path, shot, time.time())
             return
         if label.startswith(LOOK_AT):      # for the model to say what it is (_look)
             self._look_photo = (path, tuple(pose))

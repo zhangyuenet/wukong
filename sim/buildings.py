@@ -614,7 +614,7 @@ def build(cfg: dict, name: str, out_dir: str) -> Tuple[str, dict, dict]:
         models.append(tree_models)
     rough = {'name': f'scenario {name}', 'search_radius': float(cfg.get('search_radius', 30.0)),
              'max_building_height': float(cfg.get('max_building_height', 12.0)),
-             'limits': {'min_altitude': 1.5, 'max_altitude': 18.0, 'max_distance': 45.0,
+             'limits': {'min_altitude': 1.5, 'max_altitude': 30.0, 'max_distance': 45.0,
                         'margin': 2.0},
              'camera': {'horizontal_fov_deg': 69, 'vertical_fov_deg': 42}}
     if cfg.get('site'):

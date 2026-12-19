@@ -71,12 +71,15 @@ What works in simulation today:
   and left nine segments not inspected, once); the scene still fails most flights, for
   other reasons (docs/PLAN.md, section 10).
 - **Decisions by AI, safety by geometry: the target's outline comes first**
-  (2026-12-18). The next step changes the order of the flight: before flying close, the
+  (2026-12-18). This changes the order of the flight: before flying close, the
   drone climbs until the whole house fits its photo camera, and the model marks the
   target's roofs on that picture, as an operator would; the depth cameras then check
-  the mark. Measured offline so far, not yet flown: shown such photos of the 13 scenes
-  with a detached house from 30 m and 45 m, the model drew 52 outlines of 52 within
-  0.5 m of the truth (most within 0.2 m) and none on a neighbour's roof. One home of a
+  the mark. Measured offline: shown such photos of the 13 scenes with a detached house
+  from 30 m and 45 m, the model drew 52 outlines of 52 within 0.5 m of the truth (most
+  within 0.2 m) and none on a neighbour's roof. And flown in Gazebo on one scene: the
+  drone climbs to 30 m, photographs the house straight down and has the model mark it;
+  in four flights the outline lay 0.17 to 0.43 m from the truth. The outline is kept
+  with the flight; planning by it is the next step. One home of a
   townhouse row it cannot mark from above, since the roof shows no line between homes;
   and the scenes' roofs are plain red on plain ground, so real photos will measure
   worse. `sim/outline_check.py` repeats the measure for any model.
@@ -305,11 +308,12 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   结束。它对着邻居的西侧水槽，不再被不是树的东西挡住俯拍视点（2026-12-17）；无人机正好
   停在树的余量边缘时，也能找到接着飞的路（曾有一次找不到，9 段没有检查）；这个场景
   多数飞行仍然不过，原因是别的（见 docs/PLAN.md 第 10 节）。
-- **决策靠 AI，安全靠几何：先定目标房屋的轮廓**（2026-12-18）。下一步要改变飞行的顺序：
+- **决策靠 AI，安全靠几何：先定目标房屋的轮廓**（2026-12-18）。飞行的顺序由此改变：
   靠近之前，无人机先爬升到整栋房子能装进照相机画面的高度，由模型像操作员那样在这张照片上
-  标出目标房屋的屋顶轮廓，再由深度相机核对。目前只做了离线测量，还没有飞：给模型看 13 个
-  独栋场景从 30 米和 45 米俯拍的照片，52 次标注全部落在真值 0.5 米以内（多数在 0.2 米
-  以内），没有一次圈到邻居的屋顶。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
+  标出目标房屋的屋顶轮廓，再由深度相机核对。离线测量：给模型看 13 个独栋场景从 30 米和
+  45 米俯拍的照片，52 次标注全部落在真值 0.5 米以内（多数在 0.2 米以内），没有一次圈到
+  邻居的屋顶。并且已经在 Gazebo 的一个场景里飞过：无人机爬升到 30 米，垂直向下拍照，由
+  模型标注；四次飞行中轮廓与真值相差 0.17 到 0.43 米。轮廓随飞行保存，下一步才用它来规划。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
   分界；仿真场景的屋顶是纯红色、地面是纯色，真实照片的结果会差一些。
   `sim/outline_check.py` 可以对任何模型重做这项测量。
 

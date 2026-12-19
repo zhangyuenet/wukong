@@ -1672,3 +1672,169 @@ def test_a_cell_not_seen_is_no_taller_than_the_air_seen_free_over_all_that_was_s
     t._update_voxels = lambda: High(0.0)
     seen = (HeightField((0.0, 0.0), 0.5, {(40, 0): 6.0}, SEEN_BUILDINGS),)
     assert {round(h, 3) for h in t._unknown_cells(hm, 0.5, seen).cells.values()} == {10.7}
+
+
+# -- the target's outline first: the photo from above -----------------------------------
+
+def _roof_answer(corners, pose, height, cut=False):
+    """Return what a model would answer for a roof with these corners (north, east)."""
+    from wukong_mission import outline
+    from wukong_perception.geometry import photo_project
+    pts = np.array([(n, e, height) for n, e in corners])
+    px = photo_project(pts, pose)[:, :2] * (outline.PIC_W / 1920)
+    return {'target': [{'x': float(x), 'y': float(y)} for x, y in px], 'cut_by_picture': cut,
+            'hidden': [], 'others': [], 'trees': [], 'top_height_m': 5.0, 'kind': 'detached',
+            'note': 'a test', 'seconds': 1.0}
+
+
+class _Marks(_Classifier):
+    """Marks a roof on the photo from above, as ModelClassifier.mark_target would."""
+
+    def __init__(self, corners, height=5.0, error=None):
+        super().__init__()
+        self.corners, self.height, self.fails = corners, height, error
+        self.asked = []
+
+    def mark_target(self, photo, out, ground, hfov_deg, site=None):
+        self.asked.append((photo, ground, site))
+        if self.fails:
+            raise self.fails
+        return _roof_answer(self.corners, photo[1], self.height)
+
+
+ROOF = [(19.0, 4.0), (19.0, -4.0), (11.0, -4.0), (11.0, 4.0)]
+
+
+def _above(tmp_path, classifier, max_altitude=30.0):
+    """Return a task that has just looked round and found a house 11 m to 19 m north."""
+    w = WorldMap('test', (), Limits(max_altitude=max_altitude, max_distance=45), 69, 42,
+                 search_radius=30.0, house_kind='detached')
+    t = HouseTask(w, GutterRequest('x', 'nearest', []), (0.0, 0.0), str(tmp_path), FakeJudge(),
+                  'x')
+    t.classifier, t.gimbal = classifier, True
+    # Discovery saw the near half of the roof only.
+    t.depth = _Scans(_open_ground(radius=9.0), _block((13.0, 0.0), (4.0, 8.0), 5.0),
+                     rays=_look_around((0.0, 0.0, 6.0)))
+    t._record_trail((0.0, 0.0, 6.0))
+    return t
+
+
+def _fly(t, skills, pose):
+    """Fly skills up to the first Decide; return (its label, the pose there, the photos)."""
+    photos = []
+    heading = pose[3]
+    at = pose[:3]
+    for s in skills:
+        if isinstance(s, GoTo):
+            at = (s.north, s.east, s.altitude)
+            if s.look_at is not None:
+                heading = math.atan2(s.look_at[1] - at[1], s.look_at[0] - at[0])
+        elif isinstance(s, Scan):
+            t.depth.rays.append(_frame(at, heading))
+        elif isinstance(s, TakePhoto):
+            shot = (*at, heading, 0.0, 0.0)
+            if s.gimbal_pitch is not None:            # straight down its roll says nothing
+                shot += (math.radians(s.gimbal_pitch), 1.2 if s.gimbal_pitch == -90.0 else 0.0)
+            photos.append(s)
+            t.on_photo(s.label, f'/tmp/{s.label}.jpg', shot)
+        elif isinstance(s, Decide):
+            return s.label, (*at, heading), photos
+    return None, (*at, heading), photos
+
+
+def _to_outline(t, monkeypatch):
+    """Fly from discovery to the decision that marks the target; return (pose, plans)."""
+    from wukong_mission import house_task, outline
+    monkeypatch.setattr(outline, 'draw', lambda marked, out, pixels: out)
+    pose, label, plans = (0.0, 0.0, 6.0, 0.0), DISCOVERY, []
+    for _ in range(8):
+        skills, limits, note = t.on_decide(label, pose)
+        assert skills is not None, note
+        assert check_plan(skills, limits, initial=pose[:3], flown=t.trail).ok
+        plans.append(skills)
+        label, pose, photos = _fly(t, skills, pose)
+        if label == house_task.OUTLINE:
+            return pose, plans, photos
+    raise AssertionError('never came to mark the target')
+
+
+def test_the_target_is_photographed_from_above_before_anything_else(tmp_path, monkeypatch):
+    """Up the open column to 30 m, over what was seen of it, the gimbal straight down."""
+    from wukong_mission.house_task import TOP_VIEW
+    t = _above(tmp_path, _Marks(ROOF))
+    pose, plans, photos = _to_outline(t, monkeypatch)
+    first = [s for s in plans[0] if isinstance(s, GoTo)][0]
+    assert (first.north, first.east, first.altitude) == (0.0, 0.0, 30.0)   # up the column
+    goes = [s for plan in plans for s in plan if isinstance(s, GoTo)]
+    assert all(g.altitude in (6.0, 30.0) or (g.north, g.east) == (0.0, 0.0) for g in goes)
+    assert [p.label for p in photos] == [TOP_VIEW] and photos[0].gimbal_pitch == -90.0
+    assert pose[2] == 30.0 and 11.0 <= pose[0] <= 15.0 and abs(pose[1]) < 0.5
+    assert math.cos(pose[3]) > 0.99                       # the roof's long side across: north up
+    # Having been 30 m above it says nothing of what stands there.
+    assert all(math.hypot(n, e) < 1.0 for n, e in t.visited)
+
+
+def test_the_model_s_outline_is_kept_and_the_flight_goes_on(tmp_path, monkeypatch):
+    """Marked, placed by the photo's pose, saved; then the house is judged as before."""
+    import json
+    c = _Marks(ROOF)
+    t = _above(tmp_path, c)
+    t.survey = dataclasses.replace(t.survey, top_view_retakes=0)
+    pose, _, _ = _to_outline(t, monkeypatch)
+    skills, limits, _ = t.on_decide('target outline', pose)
+    assert len(c.asked) == 1 and c.asked[0][2] == 'detached'     # what the owner said
+    assert np.allclose(sorted(t.outline.outline), sorted(ROOF), atol=0.05)
+    saved = json.load(open(tmp_path / 'outline.json'))
+    assert len(saved) == 1 and saved[0]['pose'][2] == 30.0 and len(saved[0]['outline']) == 4
+    # On: back to the open column, down it, and the photos that judge the kind of house.
+    assert check_plan(skills, limits, initial=pose[:3], flown=t.trail).ok
+    k = next(k for k, s in enumerate(skills) if isinstance(s, Decide))
+    assert OVERVIEW in [s.label for s in skills[:k] if isinstance(s, TakePhoto)]
+    down = [s for s in skills[:k] if isinstance(s, GoTo)][-1]
+    assert (down.north, down.east) == (0.0, 0.0) and down.altitude < 6.0
+
+
+def test_an_outline_off_the_middle_is_photographed_again_from_above_it(tmp_path, monkeypatch):
+    """Discovery saw the near half: the second photo is taken over the outline's middle."""
+    from wukong_mission.house_task import OUTLINE, TOP_VIEW
+    c = _Marks(ROOF)
+    t = _above(tmp_path, c)
+    pose, _, _ = _to_outline(t, monkeypatch)
+    assert t.marks == [] and math.hypot(pose[0] - 15.0, pose[1]) > 1.5
+    label, photos = OUTLINE, []
+    for _ in range(4):
+        skills, limits, note = t.on_decide(label, pose)
+        assert check_plan(skills, limits, initial=pose[:3], flown=t.trail).ok
+        label, pose, photos = _fly(t, skills, pose)
+        if label == OUTLINE:
+            break
+    assert [p.label for p in photos] == [f'{TOP_VIEW} 2']
+    assert pose[:3] == pytest.approx((15.0, 0.0, 30.0), abs=0.1)
+    skills, _, _ = t.on_decide(label, pose)                      # no third: on with the flight
+    assert len(t.marks) == 2 and t.outline is t.marks[-1]
+    assert OVERVIEW in [s.label for s in skills if isinstance(s, TakePhoto)]
+
+
+@pytest.mark.parametrize('classifier, max_altitude, gimbal', [
+    (_Marks(ROOF), 18.0, True),            # the map allows no such height
+    (_Marks(ROOF), 30.0, False),           # no gimbal camera
+    (_Classifier(), 30.0, True),           # nothing that marks
+])
+def test_without_what_it_needs_no_photo_from_above_is_taken(tmp_path, classifier, max_altitude,
+                                                            gimbal):
+    """Then the flight is as it was: straight to the photos that judge the house."""
+    t = _above(tmp_path, classifier, max_altitude)
+    t.gimbal = gimbal
+    skills, _, _ = t.on_decide(DISCOVERY, (0.0, 0.0, 6.0, 0.0))
+    assert all(s.altitude <= 6.0 for s in skills if isinstance(s, GoTo))
+    assert OVERVIEW in [s.label for s in skills if isinstance(s, TakePhoto)]
+
+
+def test_a_model_that_fails_leaves_no_outline_and_the_flight_goes_on(tmp_path, monkeypatch):
+    """No answer changes nothing the drone keeps away from: it goes on without one."""
+    t = _above(tmp_path, _Marks(ROOF, error=RuntimeError('no network')))
+    pose, _, _ = _to_outline(t, monkeypatch)
+    skills, limits, _ = t.on_decide('target outline', pose)
+    assert t.outline is None and t.marks[0].why == 'no network'
+    assert check_plan(skills, limits, initial=pose[:3], flown=t.trail).ok
+    assert OVERVIEW in [s.label for s in skills if isinstance(s, TakePhoto)]

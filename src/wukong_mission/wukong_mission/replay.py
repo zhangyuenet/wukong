@@ -51,12 +51,23 @@ PRIOR = 'site_prior.npz'        # the site prior's heights the flight had, if an
 
 
 class _RecordingClassifier:
-    """Passes classify_house and what_is_it on, and keeps each answer (or failure)."""
+    """Passes classify_house, what_is_it and mark_target on, and keeps each answer or failure."""
 
     def __init__(self, inner, events: List[dict]) -> None:
         self.inner, self.events = inner, events
         if hasattr(inner, 'what_is_it'):
             self.what_is_it = self._what_is_it
+        if hasattr(inner, 'mark_target'):
+            self.mark_target = self._mark_target
+
+    def _mark_target(self, *args: object, **kwargs: object) -> dict:
+        try:
+            a = self.inner.mark_target(*args, **kwargs)
+        except Exception as e:  # noqa: B902 - kept, then raised again as it was
+            self.events.append({'mark_error': str(e), 'error_type': type(e).__name__})
+            raise
+        self.events.append({'mark': a})
+        return a
 
     def _what_is_it(self, *args: object, **kwargs: object) -> WhatIsIt:
         try:
@@ -218,11 +229,22 @@ class ReplayDepth:
 
 
 class ReplayClassifier:
-    """Gives the recorded answers (or failures) again, in order: house type, and looks."""
+    """Gives the recorded answers (or failures) again, in order: house type, looks, outlines."""
 
     def __init__(self, events: Sequence[dict]) -> None:
         self.answers = [e for e in events if 'house' in e or 'house_error' in e]
         self.looks = [e for e in events if 'look' in e or 'look_error' in e]
+        self.marks = [e for e in events if 'mark' in e or 'mark_error' in e]
+        if self.marks:
+            self.mark_target = self._mark_target
+
+    def _mark_target(self, *args: object, **kwargs: object) -> dict:
+        if not self.marks:
+            raise ReplayError('the task asked for the outline more often than the flight did')
+        e = self.marks.pop(0)
+        if 'mark_error' in e:
+            raise RuntimeError(e['mark_error'])
+        return dict(e['mark'])
 
     def what_is_it(self, *args: object, **kwargs: object) -> WhatIsIt:
         if not self.looks:

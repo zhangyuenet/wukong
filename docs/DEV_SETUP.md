@@ -813,6 +813,16 @@ python3 sim/outline_check.py --repeat 2                       # render, ask, sco
 python3 sim/outline_check.py --engine gemini --photos log/outline_check/<run>
 ```
 
+A flight asks the same question of the photo its own drone takes from above the target
+(`outline.json` in the mission's directory). `eval_m2.sh` scores it after each flight
+into `outline_score.txt`, twice: by the pose the drone believed it took the photo at,
+which is how far the outline lies from the true roofs in the drone's own map, and by
+the vehicle's true pose, which is the model's mark alone. To score a flight again:
+
+```bash
+python3 sim/outline_check.py tree_corner --flight log/eval_m2/<run>/tree_corner/mission
+```
+
 Measured on 2026-12-10, three rounds of the cases:
 
 | Engine | Right and in time | The house (the drone waits 30 s) | Other failures |

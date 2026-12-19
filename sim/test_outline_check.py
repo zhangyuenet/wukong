@@ -183,3 +183,33 @@ def test_a_missing_scene_is_generated_from_its_scenario(tmp_path):
     oc.prepare('basic', str(tmp_path))
     t = oc.load_truth('basic', str(tmp_path))
     assert len(t.target) == 1 and os.path.exists(tmp_path / 'basic' / 'wukong_basic.sdf')
+
+
+def test_a_flight_s_outline_is_scored_by_the_believed_pose_and_by_the_true_one(tmp_path):
+    """The mark alone by the true pose; with the drone's pose error by the believed one."""
+    import math
+    from wukong_mission import outline
+    from wukong_perception.geometry import photo_project
+    truth = oc.Truth([(HOUSE, 3.0)], [(NEIGHBOUR, 3.0)], 3.0, [])
+    tris = np.concatenate([slab(HOUSE, 3.0), slab(NEIGHBOUR, 3.0)])
+    true = (15.0, 0.0, 30.0, math.radians(20.0), 0.0, 0.0)          # where the photo was taken
+    down = (math.radians(-90.0), 0.0)
+    pts = np.array([(n, e, 3.0) for n, e in HOUSE])
+    px = photo_project(pts, true + down)[:, :2] * (outline.PIC_W / 1920)
+    believed = (15.5, 0.0, 30.0, math.radians(20.0), 0.0, 0.0) + down   # half a metre north
+
+    class Poses:
+        def at(self, t):
+            return true if t == 100.0 else None
+
+    marks = [{'photo': 'a.jpg', 'pose': list(believed), 'taken': 100.0,
+              'answer': {'target': [{'x': float(x), 'y': float(y)} for x, y in px],
+                         'cut_by_picture': False}}]
+    row = oc.score_flight(marks, truth, tris, Poses())[0]
+    assert row['pose_error'] == [0.5, 0.0, 0.0, 0.0]
+    assert row['true_pose']['edge_p95_m'] <= 0.05 and row['true_pose']['iou'] > 0.98
+    assert 0.4 <= row['as_flown']['edge_max_m'] <= 0.6
+    assert row['as_flown']['in_picture'] == 1.0
+    # Without true poses only the believed pose is scored.
+    alone = oc.score_flight(marks, truth, tris)[0]
+    assert 'true_pose' not in alone and alone['as_flown'] == row['as_flown']

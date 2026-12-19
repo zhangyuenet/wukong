@@ -294,8 +294,8 @@ tree crown or under a porch roof are not.
 - Class A does not require the invariant; class A evacuates by returning the way it came
   (section 3).
 
-**The target's outline first** (2026-12-18; the model's part is measured, the flight is
-not built yet). Until now the drone learned the house's outline from depth scans taken
+**The target's outline first** (2026-12-18; steps 1 to 3 are flown, and the outline is
+kept with the flight; steps 4 and 5 are not built yet, so nothing is planned by it). Until now the drone learned the house's outline from depth scans taken
 beside it, 10 m at a time, and planned each survey ring by the house as known so far.
 With a neighbour 3.5 m away that order fails: a ring laid out by half a house puts
 stations over the neighbour's roof and over the house's own, a wall seen from the side
@@ -360,8 +360,38 @@ decision. The scenes' roofs are plain red on plain ground under one sun, with on
 over one corner; real roofs among lawns, shade and overhanging crowns will measure
 worse, and the check is run again on real photos (M6).
 
+In the flight (2026-12-18, `tree_corner` in Gazebo, `HouseTask._top_view`): once the
+target is found the drone climbs the open column to 30 m, flies level to above what it
+has seen of the target, facing ahead and looking before each stretch not yet seen free,
+and photographs straight down with the picture's wider side along the building's longer
+one. The first photo is taken over what the look round saw, the porch and the front,
+6 m from the roof's middle, and cuts the roof; the drone then moves above the middle of
+the model's outline and photographs again, twice at most. In the four flights flown
+with the question as it now stands, the last outline lay within 0.5 m of the truth
+(95th percentile of the edge error 0.17, 0.19, 0.25 and 0.43 m by the vehicle's true
+pose) and none of it on the neighbour's roof, 2.5 m away. Placed by the pose the drone
+believed, which was within 0.08 m and 2.3 degrees of the true one in every photo, the
+same outlines measure 0.27, 0.34, 0.32 and 0.60 m. The overview adds about two minutes
+to a flight and two or three questions of 10 to 21 s each. Three things were learned on
+the way:
+
+- Straight down, the roll the gimbal reports means nothing (at that pitch roll and
+  heading are one turn; it read -80 and +59 degrees in one flight). The picture's top
+  faces the vehicle's heading.
+- Told only that the owner calls the home detached, the model left the one-storey wing
+  out, "given the owner calls the home detached", and said it might belong. The
+  question now says what detached means for the mark: no wall or roof shared with a
+  neighbour, so every roof touching the home's roof is the home's. With that the wing
+  was in every outline of a picture showing the whole roof (and, asked again about the
+  earlier flights' pictures, in 3 of 3). The owner's word is input to the decision; it
+  is not a rule about what a thing is.
+- A picture that cuts the roof is not to be relied on: of four first photos asked with
+  the new wording, one outline took in the neighbour's roof as "touching". Only an
+  outline of a picture that shows the target whole is kept as the outline.
+
 Not known yet: how far the drone's position drifts between the overview and the close
-flight, which sets how far the outline can be trusted beside a neighbour; how well the
+flight minutes later, which sets how far the outline can be trusted beside a neighbour
+(at the moment of the photo the pose was 0.08 m and 2.3 degrees off); how well the
 model draws an eave under a crown; what the down-looking depth camera returns of a roof
 from 20 m above it, twice its range, so that step 4's check is made lower, over each
 stretch, and not from the overview's height.
@@ -582,9 +612,10 @@ stretch, and not from the overview's height.
   there, snow lies on the roof); where the observation disagrees with the map, take the
   more conservative value. Until 2026-12-04 a person confirmed the map once from a top
   view; from takeoff to landing nobody is asked now ([PLAN.md](PLAN.md) section 1).
-- **The altitude limit** (30 m is also what the overview of the target needs, see "The
-  target's outline first"; the public scenes' maps have 18 m today) is to be raised from 20 m to 30 m (`Limits.max_altitude` and the
-  PX4 geofence; not done yet, the code still has 20 m). This covers big trees of about 25 m plus a margin. The M7 site needs
+- **The altitude limit** is 30 m (`Limits.max_altitude` and the public scenes' maps,
+  since 2026-12-18; it was 20 m and 18 m): what the overview of the target needs (see
+  "The target's outline first"). PX4's own geofence is not set yet; it is set to the
+  same height before a real flight. This covers big trees of about 25 m plus a margin. The M7 site needs
   about 20 m (section 7, decision 1: its spruce is about twice the ridge's height). When H_safe exceeds the limit, a class B or C mission is not
   feasible; tell the user why.
 
@@ -1439,9 +1470,10 @@ gimbal, class B):
    to observe"); its long sides, on a lot 2 m wider than the house, next.
 9. The target's outline first (L0). 9a, the measure of the model's mark on photos from
    above (`sim/outline_check.py`): done 2026-12-18. 9b, the overview in the flight: the
-   altitude limit, the climb, the photo, the mark checked by depth, the outline kept
-   through the flight, and the survey and photos planned against it with several
-   candidate viewpoints a stretch. Next.
+   altitude limit, the climb, the photo and the model's outline kept with the flight:
+   done 2026-12-18 (`tree_corner` in Gazebo). 9c, the mark checked by depth, and the
+   survey and photos planned against the outline with several candidate viewpoints a
+   stretch. Next.
 10. Depth noise measured on real data; the way home under it (the trail home within 4.5 m
    of a bare crown seen since, `log/eval_m2/20261203-172647`).
 11. Real-time braking (L3), evacuation and the failure table (L5) with fault injection,

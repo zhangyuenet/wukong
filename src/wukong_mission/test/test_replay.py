@@ -118,6 +118,36 @@ def test_look_answers_are_given_again_in_order_and_failures_too():
     assert not hasattr(_RecordingClassifier(object(), []), 'what_is_it')
 
 
+def test_outline_answers_are_given_again_in_order_and_failures_too():
+    """What the model marked from above is recorded and replayed as the flight had it."""
+    from wukong_mission.replay import _RecordingClassifier
+
+    class _Live:
+        def __init__(self):
+            self.n = 0
+
+        def mark_target(self, photo, out, ground, hfov_deg, site=None):
+            self.n += 1
+            if self.n == 2:
+                raise RuntimeError('timed out')
+            return {'target': [{'x': 1.0, 'y': 2.0}], 'kind': 'detached'}
+
+    events = []
+    live = _RecordingClassifier(_Live(), events)
+    assert live.mark_target(('a.jpg', ()), 'out.jpg', 0.0, 69.0)['kind'] == 'detached'
+    with pytest.raises(RuntimeError):
+        live.mark_target(('a.jpg', ()), 'out.jpg', 0.0, 69.0)
+    c = ReplayClassifier(events)
+    assert c.mark_target(('b.jpg', ()), 'x.jpg', 0.0, 69.0)['target'] == [{'x': 1.0, 'y': 2.0}]
+    with pytest.raises(RuntimeError, match='timed out'):
+        c.mark_target(('b.jpg', ()), 'x.jpg', 0.0, 69.0)
+    with pytest.raises(ReplayError):
+        c.mark_target(('b.jpg', ()), 'x.jpg', 0.0, 69.0)
+    # A flight that marked nothing is replayed without a photo from above.
+    assert not hasattr(_RecordingClassifier(object(), []), 'mark_target')
+    assert not hasattr(ReplayClassifier([]), 'mark_target')
+
+
 def test_settings_the_code_no_longer_has_are_left_out_and_named():
     unknown = []
     s = _config(SurveyConfig, {'low_offset': 6.0, 'end_strip': [0.5, 2.0], 'gone': 1}, unknown)
