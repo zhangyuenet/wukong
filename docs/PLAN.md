@@ -261,6 +261,12 @@ able to photograph; refusing to go anywhere does not pass
 the report stays right: a section the light keeps the model from judging is reported as
 not inspected, with the reason, never as clean.
 
+**How right the judging must be in simulation** (the owner's, 2026-12-20): no section with
+debris missed, and at most one in ten of the sections of a flight clean but said to need
+cleaning. `sim/evaluate.py` passes a flight by this. How the flight was planned and flown
+gets no such room. Better than this is not worked on in simulation; real photos decide
+what is worth doing.
+
 **The direction of 2026-12-04** (after an external review; the decisions are the
 owner's):
 
@@ -584,11 +590,11 @@ In the order the owner chooses:
 - the rest of M4, by 2027-03-31, in the order of section 13: the injected faults and
   wind first;
 - the owner's real photos, once there, put to the model: whether it takes shadows and
-  branches for debris there too decides what step 7d has to do. In simulation a shadow is
-  what still fails `tree_corner`: it passed 2 flights of 13 with its outline grown from the
+  branches for debris there too decides what step 7d has to do. With every judgement
+  required right, `tree_corner` passed 2 flights of 13 with its outline grown from the
   side (2026-12-16 and 17), 1 of 3 with the survey laid out by the outline, and 2 of 3
-  with the photos planned against it (2026-12-20). `two_storey_below_lip` passed 2 of 3
-  (2026-12-15).
+  with the photos planned against it (2026-12-20; a shadow failed the other, which passes
+  by the standard set since). `two_storey_below_lip` passed 2 of 3 (2026-12-15).
 
 ## 10. Open issues and hard problems
 
@@ -603,7 +609,7 @@ In the order the owner chooses:
   It costs an owner a needless cleaning, not a blocked gutter left unseen; what is done
   against it must not make the model miss debris that lies in the shade. Of the 179
   segments of those 6 flights 173 were judged right, and none with debris was called
-  clean. Step 7d, with real photos.
+  clean. Within the standard set for simulation (section 7, M4). Step 7d, with real photos.
 - **Telling a roof from a tree.** The hand-written rules are frozen and fit Gazebo's box
   trees. What they take for a crown is photographed and the model asked where the site
   prior has a building or, with no prior, where the scans measured a neighbour's roof:
