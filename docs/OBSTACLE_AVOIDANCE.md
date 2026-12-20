@@ -1302,8 +1302,12 @@ careful of those options: back the way it came.
 **Lost link**, two kinds:
 - The model cannot be reached: what needs no model goes on; a decision that needs it
   waits 60 s at most, then the fallback. Photos taken are kept and reported as not judged.
-- The mission's own process dies: PX4 hovers, drifting no more than 1 m, hitting
-  nothing. How that ends with no pilot is left for the real drone.
+- The mission's own process dies: PX4 holds. Watched for 120 s from the kill, on the
+  true poses: it stands still within 5 s and enters no margin while it stops, and from
+  where it stood still it drifts no more than 1 m to the end. The case ends there; the
+  test then lands the drone by command, as the pilot would, and that landing is not
+  judged (condition 2 does not apply). How it ends with no pilot is left for the real
+  drone.
 
 A satellite terminal at the site (a Starlink Mini, the owner's, 2026-12-20) gives the
 drone's computer a way to the model where the house's own network does not reach. It makes a lost link rarer.
