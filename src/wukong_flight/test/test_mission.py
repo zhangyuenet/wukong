@@ -678,6 +678,29 @@ def test_a_battery_no_longer_heard_in_flight_sends_the_drone_home():
     assert 0.97 < m.battery < 1.0                  # the last charge heard, not NaN
 
 
+def test_a_drone_returning_as_planned_is_not_turned_back_for_the_battery():
+    """
+    On the plan's own ReturnHome, neither a lost reading nor a short charge turns it.
+
+    Codex, PR 68: 10 m from home, 30 s without a reading sent it back along the trail.
+    """
+    plan = [Takeoff(5), GoTo(35, 0, 5), GoTo(35, 35, 5), GoTo(0, 35, 5), ReturnHome()]
+    for lost in (True, False):
+        drain, since = _draining(3000.0), []
+
+        def tick(i, mission, vehicle):
+            drain(i, mission, vehicle)
+            if isinstance(mission.plan[mission.index], ReturnHome):
+                since.append(vehicle.s.t)
+                vehicle.s = replace(vehicle.s, battery=math.nan if lost else 0.05)
+        m, v = Mission(plan, MissionConfig(max_speed=1.0)), FakeVehicle()
+        run(m, v, on_tick=tick)
+        assert since[-1] - since[0] > 31.0             # long enough for the reading to be missed
+        assert m.failure is None and m.phase == Phase.DONE
+        assert list(m.plan) == plan                    # no way back added
+        assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
 def test_the_charge_reported_is_the_one_the_drone_landed_with():
     """PX4's simulated battery is full again once disarmed: that is not what was left."""
     plan = [Takeoff(5), GoTo(30, 0, 5), ReturnHome()]

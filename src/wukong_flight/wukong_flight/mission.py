@@ -503,15 +503,25 @@ class Mission:
 
     def _battery_short(self, s: VehicleState) -> bool:
         """Whether the charge left no longer covers going on and coming home (battery_needed)."""
-        if math.isnan(s.battery) or self._backing_out or not self.flown \
+        if math.isnan(s.battery) or self._going_home() or not self.flown \
                 or self.phase not in (Phase.RUNNING, Phase.HOLD):
             return False
         cfg = self.config
         return s.battery - self.battery_needed(s)[0] < cfg.battery_reserve + cfg.battery_margin
 
+    def _going_home(self) -> bool:
+        """
+        Whether the drone is on its way home already: backing out, or at the plan's own end.
+
+        Turning it back along the trail then only makes the flight longer (Codex, PR 68:
+        10 m from home on ReturnHome, it went back 40 m to the last waypoint).
+        """
+        return self._backing_out or (self.index < len(self.plan) and isinstance(
+            self.plan[self.index], (ReturnHome, Land)))
+
     def _battery_lost(self, s: VehicleState) -> bool:
         """Whether the charge, heard earlier in this flight, has not been for battery_silent."""
-        return (self._charge_t is not None and not self._backing_out and bool(self.flown)
+        return (self._charge_t is not None and not self._going_home() and bool(self.flown)
                 and self.phase in (Phase.RUNNING, Phase.HOLD)
                 and s.t - self._charge_t > self.config.battery_silent)
 

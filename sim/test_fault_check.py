@@ -48,6 +48,15 @@ def test_a_flight_that_came_home_for_the_battery_and_said_what_it_left_passes():
     assert any('1 segment(s) judged, 1 reported as not inspected' in s for s in said)
 
 
+def test_a_true_pose_recording_with_nothing_in_it_fails(tmp_path):
+    path = tmp_path / 'truth_poses.jsonl'
+    path.write_text('')
+    report = {'flight_ok': False, 'flight_note': NOTE, 'photos': HALF}
+    problems = fault_check.battery(report, TRUTH, fault_check.evaluate.TruePoses(str(path)),
+                                   _log())[1]
+    assert [p[:13] for p in problems] == ['NO TRUE POSES']
+
+
 def test_landing_under_the_reserve_fails():
     assert any(p.startswith('CHARGE') for p in _check(HALF, _log(charge=14.9))[1])
 

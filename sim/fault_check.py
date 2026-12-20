@@ -89,7 +89,8 @@ def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
         if 'left offboard' in line or 'PX4 failsafe' in line:
             problems.append(f'PX4 ACTED: {line.strip()[-120:]}')
             break
-    if poses is None:
+    if poses is None or not poses.rows:
+        # A recording with nothing in it would pass every check made on it (Codex, PR 68).
         problems.append('NO TRUE POSES: where it flew and landed cannot be checked')
     rows, found, _ = evaluate.evaluate(report, truth, poses)
     # Where it flew and what it photographed besides, as for any flight; what it
