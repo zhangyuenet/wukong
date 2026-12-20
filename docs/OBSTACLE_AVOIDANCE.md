@@ -1606,7 +1606,9 @@ gimbal, class B):
    mark given its height by depth, done 2026-12-19 (`tree_corner` in Gazebo); the survey
    laid out by the outline, roof not measured looked at again, and what stays unmeasured
    named in the report, done 2026-12-19 (`tree_corner` in Gazebo); the photos planned
-   against it, with several candidate viewpoints a stretch, next.
+   against it, with several candidate viewpoints a stretch, done 2026-12-20
+   (`tree_corner` in Gazebo). 9d, telling a shadow in the channel, or a branch before it,
+   from debris: next.
 10. Depth noise measured on real data; the way home under it (the trail home within 4.5 m
    of a bare crown seen since, `log/eval_m2/20261203-172647`).
 11. Real-time braking (L3), evacuation and the failure table (L5) with fault injection,
