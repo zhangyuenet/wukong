@@ -295,7 +295,8 @@ tree crown or under a porch roof are not.
   (section 3).
 
 **The target's outline first** (2026-12-18; steps 1 to 3 are flown, and the outline is
-kept with the flight; steps 4 and 5 are not built yet, so nothing is planned by it). Until now the drone learned the house's outline from depth scans taken
+kept with the flight; of step 4 the corners get their heights, after the survey; looking
+again and step 5 are not built yet, so nothing is planned by it). Until now the drone learned the house's outline from depth scans taken
 beside it, 10 m at a time, and planned each survey ring by the house as known so far.
 With a neighbour 3.5 m away that order fails: a ring laid out by half a house puts
 stations over the neighbour's roof and over the house's own, a wall seen from the side
@@ -372,13 +373,27 @@ with the question as it now stands, the last outline lay within 0.5 m of the tru
 pose) and none of it on the neighbour's roof, 2.5 m away. Drawn by the pose the drone
 believed, which was within 0.08 m and 2.3 degrees of the true one in every photo, the
 same marks measure 0.27, 0.34, 0.32 and 0.60 m. That is the mark in the picture. The
-outline as the flight saves it on its map is worse: every corner is put on one level,
-the building's top as seen so far (6.2 m), and the wing's and the porch's eaves, at
-2.5 m, then lie too far out from below the camera: 1.2 m at the 95th percentile and
-1.6 m at most in the last two flights. Step 4 gives each corner its height from depth;
-until then the saved outline is not used. The overview adds about two minutes
-to a flight and two or three questions of 10 to 21 s each. Three things were learned on
-the way:
+outline as first saved on the map is worse: every corner is put on one level, the
+building's top as seen so far (6.2 m), and the wing's and the porch's eaves, at 2.5 m,
+then lie too near the point below the camera: 1.2 m at the 95th percentile and 1.7 m at
+most. The overview adds about two minutes to a flight and two or three questions of 10
+to 21 s each.
+
+*The corners' heights* (2026-12-19, `outline.measure`, `HouseTask._measure_outline`).
+After the survey each corner gets the height of the measured roof at its edge, and with
+it its place along the ray the mark gives. Every 0.4 m along each side, the roof's edge
+is looked for in the scans' height map within 0.8 m of the mark; a roof that ends with
+nothing measured past it counts too, since the ground beside a wall is often out of
+range. A corner where a low roof meets a higher one becomes two, one on each level, and
+a corner never measured takes the nearest height and is marked not seen. In three
+flights in a row on `tree_corner` the saved outline's 95th percentile went from 1.15 to
+1.20 m to 0.40, 0.45 and 0.50 m against the true roofs, by the pose the drone believed;
+41 corners of 42 were measured, none more than 0.18 m off in height. With depth made from
+the scenes' geometry, the model's 52 outlines of the 13 detached scenes lie within 0.10
+to 0.40 m. What is left is mostly the heading the photo was taken at, 1.3 to 2.3 degrees
+off.
+
+Three things were learned on the way to the mark:
 
 - Straight down, the roll the gimbal reports means nothing (at that pitch roll and
   heading are one turn; it read -80 and +59 degrees in one flight). The picture's top
@@ -399,7 +414,8 @@ flight minutes later, which sets how far the outline can be trusted beside a nei
 (at the moment of the photo the pose was 0.08 m and 2.3 degrees off); how well the
 model draws an eave under a crown; what the down-looking depth camera returns of a roof
 from 20 m above it, twice its range, so that step 4's check is made lower, over each
-stretch, and not from the overview's height.
+stretch, and not from the overview's height; how much of the outline has its heights
+early enough to lay out the rest of the survey by it.
 
 **How to observe**:
 
@@ -1476,9 +1492,11 @@ gimbal, class B):
 9. The target's outline first (L0). 9a, the measure of the model's mark on photos from
    above (`sim/outline_check.py`): done 2026-12-18. 9b, the overview in the flight: the
    altitude limit, the climb, the photo and the model's outline kept with the flight:
-   done 2026-12-18 (`tree_corner` in Gazebo). 9c, the mark checked by depth, and the
-   survey and photos planned against the outline with several candidate viewpoints a
-   stretch. Next.
+   done 2026-12-18 (`tree_corner` in Gazebo). 9c, in three steps: each corner of the
+   mark given its height by depth, done 2026-12-19 (`tree_corner` in Gazebo); the survey
+   laid out by the outline, looking again where depth and the mark disagree or nothing
+   was measured, next; the photos planned against it, with several candidate viewpoints
+   a stretch.
 10. Depth noise measured on real data; the way home under it (the trail home within 4.5 m
    of a bare crown seen since, `log/eval_m2/20261203-172647`).
 11. Real-time braking (L3), evacuation and the failure table (L5) with fault injection,

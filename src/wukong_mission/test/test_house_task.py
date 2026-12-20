@@ -1349,6 +1349,39 @@ def test_photos_keep_the_tree_margin_from_a_tree_seen_only_after_takeoff(tmp_pat
                                      no_fly=(tree,)), initial=here).ok
 
 
+def test_after_the_survey_the_outline_has_its_heights_and_the_plan_is_the_same(tmp_path):
+    """Marked from above and placed 2 m too high; measured, it lies on the roof's edge."""
+    import json
+    from wukong_mission import outline
+    roof = [(21.0, 7.0), (21.0, -7.0), (11.0, -7.0), (11.0, 7.0)]
+    over = (13.0, 2.0, 30.0, 0.0, 0.0, 0.0, math.radians(-90.0), 0.0)
+    n, e = np.meshgrid(np.arange(-6.0, 26.0, 0.2), np.arange(-14.0, 14.0, 0.2))
+    ground = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])
+    ground = ground[(ground[:, 0] < 10.5) | (ground[:, 0] > 21.5) | (abs(ground[:, 1]) > 7.5)]
+    plans = []
+    for marked in (False, True):
+        t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), str(tmp_path),
+                      FakeJudge(), 'x', facing=0.0)
+        t.register = False
+        t.survey = dataclasses.replace(t.survey, seen_free_only=False)
+        t.depth = _Scans(ground, *np.array_split(_block((16.0, 0.0), (10.0, 14.0), 6.0), 4))
+        t.depth.labels = ['look around 1'] + [f'high ring {k}' for k in range(1, 5)]
+        if marked:
+            t.outline = outline.place('a.jpg', over, 1.0, _roof_answer(roof, over, 6.0), 8.0)
+            t.marks = [t.outline]
+        hm = t._heightmap(survey_only=True)
+        t._update_building(hm, t._target(hm))
+        plans.append(t._after_survey((5.0, -12.0, 6.0, 0.0))[0])
+    assert plans[0] == plans[1]
+    saved = json.load(open(tmp_path / 'outline.json'))[0]
+    off = [min(math.dist(c, p[:2]) for p in saved['outline']) for c in roof]
+    assert max(off) > 0.5                                       # on one level: too near
+    assert len(saved['corners']) == 4 and all(seen for *_, seen in saved['corners'])
+    for c in roof:
+        assert min(math.dist(c, p[:2]) for p in saved['corners']) < 0.1
+    assert all(abs(h - 6.0) < 0.1 for _, _, h, _ in saved['corners'])
+
+
 def test_class_a_d_goes_straight_down_anywhere_and_back_up_only_a_column_it_came_down():
     """docs/OBSTACLE_AVOIDANCE.md section 3: its down camera sees below, nothing sees above."""
     t = _class_a([])

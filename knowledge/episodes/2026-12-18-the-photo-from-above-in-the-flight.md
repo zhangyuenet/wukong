@@ -117,3 +117,11 @@ the model: a sensor reading used where it has no meaning, a picture taken from w
 the look round happened to see, an owner's word passed on without what it implies.
 When the model says why it decided as it did, read that first: here its note named the
 wording. And an outline is to be taken only from a picture that shows the target whole.
+
+## Correction (2026-12-19)
+
+The wing's and the porch's corners, placed 3.7 m too high, lay too *near* the point below
+the camera, not too far out: the higher the plane, the sooner the ray meets it. The sizes
+of the errors stand, measured against the truth's footprints; against the scene's own
+roofs they are 1.2 m at the 95th percentile and 1.6 to 1.7 m at most. Since 2026-12-19
+each corner has its own height (2026-12-19-a-mark-on-a-picture-has-no-height).

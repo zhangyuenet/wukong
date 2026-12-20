@@ -342,9 +342,9 @@ owner's):
 7. The target's outline first (the direction of 2026-12-18). 7a, the measure of a model
    marking the target on a photo from above: done 2026-12-18. 7b, the overview as the
    flight's first step, the climb, the photo and the model's outline kept with the
-   flight: done 2026-12-18. 7c, the outline checked against the down-looking depth
-   camera, and the survey and the photos planned against it
-   ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L0). Next.
+   flight: done 2026-12-18. 7c, in three steps: the outline's corners given their
+   heights by depth, done 2026-12-19; the survey laid out by the outline, next; then the
+   photos planned against it ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L0).
 
 Then, not started, in the order of section 13's dates: the injected faults (low battery,
 lost link, lost localization) and wind; lighting; depth noise measured on real data and
@@ -472,7 +472,7 @@ reason.
 - Evaluate moving some of the models onboard
 - Explore a second scenario beyond houses, to verify that the platform is general
 
-## 8. Where it stands (2026-12-18)
+## 8. Where it stands (2026-12-19)
 
 Wukong runs in simulation only. What works there:
 
@@ -501,15 +501,18 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo all 15 have
-  passed, some not every time. The knowledge base holds 78 episodes and 2 skills.
+  passed, some not every time. The knowledge base holds 79 episodes and 2 skills.
 - **The model marking the target from above** (measured offline and flown,
   2026-12-18; nothing is planned by the outline yet). In Gazebo on `tree_corner` the
   drone climbs to 30 m once it has found the house, photographs it straight down, and
   moves above the middle of the model's outline to photograph again; in four flights
   the model's last mark lay 0.17 to 0.43 m from the truth at the 95th percentile, none
   of it on the neighbour's roof, and the drone's own pose was within 0.08 m and 2.3
-  degrees of the true one at each photo. Saved on the map on one level, the outline
-  is up to 1.6 m out at the lower roofs, until depth gives its corners their heights. The offline measure: Shown a photo looking straight down with the point below the drone
+  degrees of the true one at each photo. After the survey each corner gets the height
+  of the roof measured there (2026-12-19): in three flights in a row the outline on the
+  map then lay 0.40 to 0.50 m from the true roofs at the 95th percentile, where all on
+  one level it lay 1.15 to 1.20 m off, and one corner in 42, never measured, said so.
+  The offline measure: shown a photo looking straight down with the point below the drone
   marked, `claude-opus-5-5` drew the outline of the target's roofs. On the 13 scenes
   with a detached house, from 30 m and from 45 m, 52 outlines of 52 lay within 0.5 m of
   the true one, most within 0.2 m, and no outline took in any of a neighbour's roof,
@@ -561,11 +564,11 @@ commands to see it.
 
 In the order the owner chooses:
 
-- the target's outline first (M4, step 7c): the outline from the overview checked by
-  depth and given its heights, then the survey and the photos planned against it, on
+- the target's outline first (M4, step 7c): the survey laid out by the outline, now
+  that its corners have their heights, then the photos planned against it, on
   `tree_corner` first. With its outline grown from the side it passed 2 flights of 13
-  (2026-12-16 and 17), and 1 of the 6 flown on 2026-12-18 with the overview taken and
-  not yet used; `two_storey_below_lip` passed 2 of 3 (2026-12-15);
+  (2026-12-16 and 17), and 2 of the 9 flown on 2026-12-18 and 19 with the overview taken
+  and not yet used; `two_storey_below_lip` passed 2 of 3 (2026-12-15);
 - the rest of M4, by 2027-03-31, in the order of section 13.
 
 ## 10. Open issues and hard problems

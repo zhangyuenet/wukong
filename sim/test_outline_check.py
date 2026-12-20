@@ -11,6 +11,7 @@ outline stands in for a model.
 """
 
 import json
+import math
 import os
 import sys
 
@@ -187,7 +188,6 @@ def test_a_missing_scene_is_generated_from_its_scenario(tmp_path):
 
 def test_a_flight_s_outline_is_scored_by_the_believed_pose_and_by_the_true_one(tmp_path):
     """The mark alone by the true pose; with the drone's pose error by the believed one."""
-    import math
     from wukong_mission import outline
     from wukong_perception.geometry import photo_project
     truth = oc.Truth([(HOUSE, 3.0)], [(NEIGHBOUR, 3.0)], 3.0, [])
@@ -215,19 +215,34 @@ def test_a_flight_s_outline_is_scored_by_the_believed_pose_and_by_the_true_one(t
     assert 'true_pose' not in alone and alone['as_flown'] == row['as_flown']
 
 
-def test_an_outline_on_the_map_is_measured_against_the_eaves_in_plan():
+def test_an_outline_on_the_map_is_measured_against_the_roofs_in_plan():
     """As a map has it: no perspective, metres, both ways."""
     t = oc.Truth([(HOUSE, 3.0)], [], 3.0, [])
-    same = oc.score_plan(HOUSE, t)
+    tris = slab(HOUSE, 3.0)
+    same = oc.score_plan(HOUSE, t, tris)
     assert same['ok'] and same['edge_max_m'] <= 0.1 and same['iou'] > 0.98
-    wider = oc.score_plan([(n, e * 1.2) for n, e in HOUSE], t)       # a metre out, east and west
+    # A metre out, east and west.
+    wider = oc.score_plan([(n, e * 1.2) for n, e in HOUSE], t, tris)
     assert 0.9 <= wider['edge_max_m'] <= 1.1 and wider['edge_m'] < 0.5
-    assert not oc.score_plan(HOUSE[:2], t)['ok']
+    assert not oc.score_plan(HOUSE[:2], t, tris)['ok']
 
 
-def test_a_low_roof_placed_on_a_higher_level_shows_in_the_saved_outline_only():
-    """The mark is right in the picture; on the map the low roof lies too far out."""
-    import math
+def test_the_roof_in_plan_is_the_scene_s_not_the_footprint_s():
+    """A shed roof's footprint in the truth is half a metre longer than the roof."""
+    long = [(n + math.copysign(0.5, n - 15.0), e) for n, e in HOUSE]
+    t = oc.Truth([(long, 3.0)], [], 3.0, [])
+    assert oc.score_plan(HOUSE, t, slab(HOUSE, 3.0))['edge_max_m'] <= 0.1
+
+
+def test_one_home_of_a_row_is_measured_within_its_part_of_the_row():
+    row = [(20.0, 15.0), (20.0, -15.0), (10.0, -15.0), (10.0, 15.0)]
+    t = oc.Truth([(HOUSE, 3.0)], [], 3.0, [], [(row, 3.0)])
+    assert oc.score_plan(HOUSE, t, slab(row, 3.0))['edge_max_m'] <= 0.1
+    assert oc.score_plan(row, t, slab(row, 3.0))['edge_max_m'] > 9.0
+
+
+def test_a_low_roof_placed_on_a_higher_level_is_right_again_once_it_has_its_height():
+    """The mark is right in the picture; on the map the low roof lies too near the camera."""
     from wukong_mission import outline
     from wukong_perception.geometry import photo_project
     t = oc.Truth([(HOUSE, 3.0)], [], 3.0, [])
@@ -235,7 +250,45 @@ def test_a_low_roof_placed_on_a_higher_level_shows_in_the_saved_outline_only():
     pose = (5.0, 0.0, 30.0, 0.0, 0.0, 0.0, math.radians(-90.0), 0.0)   # 10 m south of its middle
     px = photo_project(np.array([(n, e, 3.0) for n, e in HOUSE]), pose)[:, :2] * (oc.PIC_W / 1920)
     answer = {'target': [{'x': float(x), 'y': float(y)} for x, y in px]}
-    m = outline.place('a.jpg', pose, 1.0, answer, 8.0).as_dict()     # placed 5 m too high
-    row = oc.score_flight([m], t, tris)[0]
+    m = outline.place('a.jpg', pose, 1.0, answer, 8.0)               # placed 5 m too high
+    far = max(m.outline)[0]
+    assert far < max(n for n, _ in HOUSE) - 1.5                       # nearer, not further out
+    row = oc.score_flight([m.as_dict()], t, tris)[0]
     assert row['as_flown']['edge_p95_m'] <= 0.05
     assert row['placed']['edge_max_m'] > 1.5 and row['placed_at_m'] == 8.0
+    assert not row['measured']['ok']                                  # no corner has a height
+    m.corners = [outline.Corner(n, e, 3.1 if k else 4.0, k != 1)
+                 for k, (n, e) in enumerate(HOUSE)]
+    row = oc.score_flight([m.as_dict()], t, tris)[0]['measured']
+    assert row['edge_max_m'] <= 0.1 and (row['seen'], row['corners']) == (3, 4)
+    assert row['height_errors_m'] == [1.0, 0.1, 0.1]                  # of those measured
+
+
+def test_a_flight_whose_outline_got_no_heights_does_not_pass(tmp_path, monkeypatch, capsys):
+    """A good mark is not enough; a flight from before there were heights is as it was."""
+    import raycast
+    from wukong_mission import outline
+    from wukong_perception.geometry import photo_project
+    tris = slab(HOUSE, 3.0)
+    monkeypatch.setattr(oc, 'prepare', lambda scene: None)
+    monkeypatch.setattr(oc, 'load_truth', lambda scene: oc.Truth([(HOUSE, 3.0)], [], 3.0, []))
+    monkeypatch.setattr(raycast, 'load_triangles', lambda path: tris)
+    pose = (15.0, 0.0, 30.0, 0.0, 0.0, 0.0, math.radians(-90.0), 0.0)
+    px = photo_project(np.array([(n, e, 3.0) for n, e in HOUSE]), pose)[:, :2] * (oc.PIC_W / 1920)
+    answer = {'target': [{'x': float(x), 'y': float(y)} for x, y in px]}
+    m = outline.place('a.jpg', pose, 1.0, answer, 3.0)
+
+    def flown(*marks):
+        (tmp_path / 'outline.json').write_text(json.dumps(marks))
+        code = oc.flight(str(tmp_path), 'house')
+        return code, capsys.readouterr().out
+    empty = m.as_dict()
+    assert empty['corners'] == []
+    code, said = flown(empty)
+    assert code == 1 and 'no corner was given a height by depth' in said
+    code, said = flown({k: v for k, v in empty.items() if k != 'corners'})
+    assert code == 0 and 'by depth' not in said
+    m.corners = [outline.Corner(n, e, 3.0, True) for n, e in HOUSE]
+    # Only the last outline is measured: an earlier one without heights is no failure.
+    code, said = flown(empty, m.as_dict())
+    assert code == 0 and 'no corner' not in said

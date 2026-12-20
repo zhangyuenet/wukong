@@ -677,8 +677,9 @@ class HouseTask(GutterTask):
         self.looks: List[dict] = []
         # The target marked from above (_top_view): the photo just taken, as on_photo
         # got it with the wall time, each answer placed (outline.Marked), and the
-        # last one that gave an outline. Kept and saved (outline.json); nothing is
-        # planned by it yet.
+        # last one that gave an outline, its corners given their heights after the
+        # survey (_measure_outline). Kept and saved (outline.json); nothing is planned
+        # by it yet.
         self._top_photo: Optional[Tuple[str, tuple, float]] = None
         self._top_views = 0
         self.marks: list = []
@@ -1042,8 +1043,7 @@ class HouseTask(GutterTask):
         except Exception as e:   # noqa: B902 - network, model, image: no outline
             m = ol.Marked(os.path.basename(path), tuple(shot), taken, why=str(e))
         self.marks.append(m)
-        with open(os.path.join(self.out_dir, 'outline.json'), 'w', encoding='utf-8') as f:
-            json.dump([x.as_dict() for x in self.marks], f, indent=1)
+        self._save_marks()
         if not m.ok:
             self.log(f'[house] no outline from photo {k} from above: {m.why}')
             return self._after_top_view(pose)
@@ -1067,6 +1067,28 @@ class HouseTask(GutterTask):
             if step is not None:
                 return step
         return self._after_top_view(pose)
+
+    def _save_marks(self) -> None:
+        with open(os.path.join(self.out_dir, 'outline.json'), 'w', encoding='utf-8') as f:
+            json.dump([x.as_dict() for x in self.marks], f, indent=1)
+
+    def _measure_outline(self, hm: HeightMap) -> None:
+        """
+        Give the outline's corners the heights the survey measured (outline.measure).
+
+        Placed on one level, the building's top as discovery saw it, the corners of a
+        low wing lay up to 1.6 m too near the point below the camera (tree_corner,
+        2026-12-18). Saved with the outline; nothing is planned by it yet.
+        """
+        if self.outline is None:
+            return
+        from .outline import measure
+        corners = self.outline.corners = measure(self.outline, hm)
+        self._save_marks()
+        seen = [c.height for c in corners if c.seen]
+        self.log(f"[house] the target's outline by depth: {len(corners)} corners, "
+                 f'{len(seen)} of them measured'
+                 + (f', {min(seen):.1f} to {max(seen):.1f} m high' if seen else ''))
 
     def _overview(self, cur: Tuple[float, float, float], hm: HeightMap, target,
                   planner: Planner
@@ -3751,6 +3773,7 @@ class HouseTask(GutterTask):
             **{f'scan{k:02d}': c.astype(np.float32) for k, c in enumerate(self.depth.clouds)},
             poses=np.array(getattr(self.depth, 'poses', []) or [[0.0] * 6]),
             labels=np.array(getattr(self.depth, 'labels', [])))
+        self._measure_outline(hm)
         target = self._target(hm)
         if target is None:
             self.decide_note = 'the building was lost after the survey'
