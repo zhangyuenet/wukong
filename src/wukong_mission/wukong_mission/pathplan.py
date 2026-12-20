@@ -278,15 +278,24 @@ class ViewConfig:
     # angle past a crown in front of it. At 6 m along and 8 m out the camera is
     # 10 m from the gutter, about 7 mm a pixel.
     side_shifts: Tuple[float, ...] = (2.0, -2.0, 3.0, -3.0, 4.0, -4.0, 5.0, -5.0, 6.0, -6.0)
-    side_points: int = 7            # points along the segment a side view is judged by
+    # Points along the segment a side view is judged by: no fewer, nor further apart (m).
+    side_points: int = 7
+    side_step: float = 0.1
     # The share of them it must see: 3 of 7. The prediction is strict where a side
     # view is used, by a crown's edge: any voxel holding a point blocks a ray. In
     # Gazebo (tree_corner) the best side view it gave 3 of 7 saw 6 of 7 in the scene.
     side_seen: float = 0.4
-    # m: and where something hides part of the segment, at least this much of it, as
-    # from above (AboveConfig.beside_least). Of 0.94 m of gutter with a conifer against
-    # it two fifths showed: the model called one such photo unclear, another clean.
+    # m: and where something hides part of the segment, at least this much of it in one
+    # piece, as from above (AboveConfig.beside_least). Of 0.94 m of gutter with a conifer
+    # against it two fifths showed: the model called one such photo unclear, another
+    # clean. Of 1.15 m half showed, 0.34 m left of the conifer and the rest right of it
+    # (20261220-101026): unclear.
     side_least: float = 0.5
+    # m out from the eave: what was seen in flight counts as hiding the gutter from here
+    # on. Those frames are not lined up as the scans are, and nearer in, the gutter's own
+    # points stand in its way: of 602 level photos with nothing in front of the gutter
+    # (kept flights, 2026-12-05 to 20), 56 looked blocked by them, 5 by those this far out.
+    side_front: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -599,6 +608,13 @@ class PointSight:
         self.grid = np.zeros(tuple(idx.max(axis=0) - self.low + 1), dtype=bool)
         self.grid[tuple((idx - self.low).T)] = True
 
+    def plus(self, points: np.ndarray) -> 'PointSight':
+        """Return what these points and the given ones hide."""
+        if not len(points):
+            return self
+        own = (np.argwhere(self.grid) + self.low + 0.5) * self.res
+        return PointSight(np.vstack([own, np.asarray(points, dtype=float)[:, :3]]), self.res)
+
     def clear(self, cam: Point3, target: Point3, stop_short: float = 0.3,
               over: float = 0.3, step: float = 0.1) -> bool:
         """
@@ -622,21 +638,26 @@ class PointSight:
 
 
 def points_shown(vp: Point3, a: Tuple[float, float], b: Tuple[float, float], height: float,
-                 sight: PointSight, cfg: ViewConfig = ViewConfig()) -> int:
-    """Return how many of side_points points from a to b the level camera at vp sees."""
-    k = max(2, cfg.side_points)
+                 sight: PointSight, cfg: ViewConfig = ViewConfig()) -> Tuple[bool, ...]:
+    """Return which of the points evenly from a to b the level camera at vp sees."""
+    k = max(2, cfg.side_points, math.ceil(math.dist(a, b) / cfg.side_step) + 1)
     cam = (vp[0], vp[1], vp[2] + CAMERA_ABOVE_BODY)
-    return sum(sight.clear(cam, (a[0] + (b[0] - a[0]) * i / (k - 1),
-                                 a[1] + (b[1] - a[1]) * i / (k - 1), height + 0.05))
-               for i in range(k))
+    return tuple(sight.clear(cam, (a[0] + (b[0] - a[0]) * i / (k - 1),
+                                   a[1] + (b[1] - a[1]) * i / (k - 1), height + 0.05))
+                 for i in range(k))
 
 
-def worth_it(shown: int, a: Tuple[float, float], b: Tuple[float, float],
+def worth_it(shown: Sequence[bool], a: Tuple[float, float], b: Tuple[float, float],
              cfg: ViewConfig = ViewConfig()) -> bool:
-    """Return whether a side photo showing so many of side_points points is worth flying."""
-    k = max(2, cfg.side_points)
-    return shown == k or (shown >= cfg.side_seen * k
-                          and shown / k * math.dist(a, b) >= cfg.side_least)
+    """Return whether a side photo that shows these of the points from a to b is worth flying."""
+    if all(shown):
+        return True
+    longest = run = 0
+    for seen in shown:
+        run = run + 1 if seen else 0
+        longest = max(longest, run)
+    return (sum(shown) >= cfg.side_seen * len(shown)
+            and (longest - 1) / (len(shown) - 1) * math.dist(a, b) >= cfg.side_least)
 
 
 def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, float],
@@ -648,9 +669,9 @@ def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, flo
     Find the viewpoint further along the eave that sees most of the segment a -> b.
 
     The ladder's next step when choose_viewpoint finds none. Each free
-    viewpoint is judged by side_points points from a to b, on the points seen
-    (PointSight); the one seeing most is taken if that is enough (worth_it),
-    the nearest and lowest of equals. seen_free(viewpoint), if given, must
+    viewpoint is judged by points from a to b, on the points seen (PointSight);
+    of those that show enough (worth_it) the one seeing most is taken, the
+    nearest and lowest of equals. seen_free(viewpoint), if given, must
     hold too: a side view goes further from the house, where less was looked
     at, and unknown space is transparent to the prediction and free to the
     planner. On tree_corner one stood in front of the neighbour, whose front
@@ -676,10 +697,10 @@ def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, flo
                       round(height + up, 2))
                 if not planner.free(vp) or (seen_free is not None and not seen_free(vp)):
                     continue
-                seen = points_shown(vp, a, b, height, sight, cfg)
-                if seen > most and others is not None and len(others) and shows_others(
-                        vp, a, b, height, others):
+                shown = points_shown(vp, a, b, height, sight, cfg)
+                if sum(shown) <= most or not worth_it(shown, a, b, cfg):
                     continue
-                if seen > most:
-                    best, most = vp, seen
-    return best if worth_it(most, a, b, cfg) else None
+                if others is not None and len(others) and shows_others(vp, a, b, height, others):
+                    continue
+                best, most = vp, sum(shown)
+    return best

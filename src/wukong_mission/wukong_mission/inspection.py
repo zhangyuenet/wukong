@@ -409,7 +409,8 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                     building: Optional[Sequence[HeightField]] = None,
                     seen_free: Optional[Callable[[Tuple[float, float, float]], bool]] = None,
                     others: Optional['np.ndarray'] = None, gimbal: bool = False,
-                    above: Optional['AboveConfig'] = None
+                    above: Optional['AboveConfig'] = None,
+                    trees: Optional['np.ndarray'] = None
                     ) -> Tuple[List[Skill], Dict[str, PhotoTarget], List[Skipped]]:
     """
     Photograph every segment of the given eaves, flying around whatever is there.
@@ -419,8 +420,10 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     viewpoint in front of a segment works, one further along is looked for
     (side_viewpoint), where seen_free says the space round it was seen free,
     its judged part showing nothing of others (points of the other buildings,
-    pathplan.shows_others). building: the house alone, for where an eave runs
-    into a taller part of it (default: surfaces); where it meets a higher one of
+    pathplan.shows_others). trees: points of trees seen in flight, where they
+    stand out in front of an eave added to points. building: the house alone,
+    for where an eave runs into a taller part of it (default: surfaces); where it
+    meets a higher one of
     `eaves`, under_margin past that eave's line (under_line). A segment
     that cannot be photographed is skipped, with the reason recorded. Ends at
     home's position at a safe altitude, so a following ReturnHome only has to
@@ -446,6 +449,18 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     targets: Dict[str, PhotoTarget] = {}
     skipped: List[Skipped] = []
 
+    sights: dict = {}
+
+    def sight_of(e: Eave) -> Optional['PointSight']:
+        """Return the points seen, and of the trees seen in flight what stands before e."""
+        if points is None or trees is None or not len(trees):
+            return points
+        if e.name not in sights:
+            out = ((trees[:, 0] - e.start[0]) * e.outward[0]
+                   + (trees[:, 1] - e.start[1]) * e.outward[1])
+            sights[e.name] = points.plus(trees[out > view.side_front])
+        return sights[e.name]
+
     def view_of(e: Eave, a: Point, b: Point):
         """Return (point to face, viewpoint, gimbal pitch) for a..b; no viewpoint: None."""
         mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
@@ -454,11 +469,12 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
         vp, pitch = found if found is not None else (None, None)
         if vp is None:
             # What stands against the gutter hides it too, seen on the points alone.
+            sight = sight_of(e)
             vp = choose_viewpoint(planner, mid, e.height, e.outward, surfaces, view,
-                                  None if points is None else lambda p: worth_it(
-                                      points_shown(p, a, b, e.height, points, view), a, b, view))
+                                  None if sight is None else lambda p: worth_it(
+                                      points_shown(p, a, b, e.height, sight, view), a, b, view))
         if vp is None and points is not None:
-            vp = side_viewpoint(planner, a, b, e.height, e.outward, points, view,
+            vp = side_viewpoint(planner, a, b, e.height, e.outward, sight, view,
                                 seen_free, others)
         return mid, vp, pitch
 

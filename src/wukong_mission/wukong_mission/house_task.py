@@ -4182,13 +4182,13 @@ class HouseTask(GutterTask):
         view = {'points': points, 'building': [house], 'seen_free': seen_free,
                 'others': apart_pts, 'gimbal': gimbal}
         skills, targets, skipped = plan_inspection(chosen, [sight], here, self.start, limits, cfg,
-                                                   **view)
+                                                   trees=self._trees_seen(limits), **view)
         if unit_rect is None:
             bearings = {e.name: e.side_bearing_deg for e in chosen}
             whole = dataclasses.replace(cfg, end_margin=0.0, wall_margin=0.0, under_margin=0.0)
             self._plan_photos = lambda t, cur, lim: plan_inspection(
                 [Eave(t.gutter, t.start, t.end, t.height, bearings[t.gutter])], [sight], cur,
-                self.start, lim, whole, **view)
+                self.start, lim, whole, trees=self._trees_seen(lim), **view)
         skills.append(ReturnHome())          # ends at home already: replaces the rest
         if here != cur and not self.survey.seen_free_only:
             # Out of the margin first; seen_free_only, _run_queue does so.
@@ -4212,6 +4212,23 @@ class HouseTask(GutterTask):
             self._queue, self._queue_kind = stops_of(skills), 'inspect'
             return self._run_queue(pose, limits, self.decide_note)
         return skills, limits, self.decide_note
+
+    def _trees_seen(self, limits: Limits, same: float = 0.5) -> np.ndarray:
+        """
+        Return the points of the voxel map within `same` of the trees' zones in limits.
+
+        What the frames in flight saw of them, for what hides a gutter from the side:
+        the scans miss branches that stand apart. In Gazebo (20261220-102811) two of
+        tree_corner's spruce stood before a piece of the south gutter that the scans
+        said would show whole; half of it did. The frames flown during the survey had
+        seen them.
+        """
+        pts = self.voxels.occupied() if self.voxels is not None else np.empty((0, 3))
+        held = np.zeros(len(pts), bool)
+        for z in limits.no_fly:
+            if isinstance(z, HeightField) and z.name in (SEEN_OTHER, SEEN_BARE):
+                held |= self._gaps(z, pts, same) <= same
+        return pts[held]
 
     def _eave_pieces(self, hm: HeightMap, pieces: Sequence[EdgePiece],
                      building: np.ndarray) -> List[Skipped]:

@@ -825,8 +825,9 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
      move further back and higher (the shooting distance still within what the camera
      allows). Implemented 2026-12-03 (`pathplan.side_viewpoint`): when no front
      viewpoint works, viewpoints 2 to 6 m along the eave at the front's distances and
-     heights; the one seeing most of seven points along the section, if it sees at least
-     3 of them, by the prediction below on the survey's points (`PointSight`). Only
+     heights; the one seeing most of the section, if it sees at least two fifths of it
+     and 0.5 m of it in one piece, by the prediction below on the survey's points
+     (`PointSight`). Only
      where the space round it, out to the house margin, was seen free (L2): it goes
      where less was looked at, and there a building never seen is neither a no-fly zone
      nor in the way of the prediction. And the part of the photo that is judged must
@@ -844,7 +845,13 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
      views from the front as well: what stands against the gutter and higher than it
      hides it. The conifer against `tree_corner`'s south gutter was passed over before,
      and 0.5 to 0.9 m of gutter inside it was photographed from the side in three flights
-     of three, for pictures of the tree; now it is reported as not inspected.
+     of three, for pictures of the tree; now it is reported as not inspected. What the
+     frames in flight saw of trees counts as well, from 0.5 m out from the eave on: the
+     scans miss branches that stand apart (two of the spruce's hid half of 0.92 m that the
+     scans said would show whole). Nearer in it does not count, since those frames are not
+     lined up and the gutter's own points would stand in its way: checked on the 602 level
+     photos of the kept flights with nothing in front of the gutter, 5 looked blocked,
+     where 56 did with all points counted.
      Until 2026-12-03 a point counted as seen only if
      the line to it kept the margin from every other building: that gave up every view
      of a gutter facing a neighbour 3.5 m away, also those where the neighbour's gutter

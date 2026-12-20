@@ -274,13 +274,16 @@ def test_what_stands_against_the_gutter_hides_it():
     bare, hidden = PointSight(np.array(roof)), PointSight(np.array(roof + conifer))
     ahead = (5.5, -1.0, 6.5)
     behind, beside = ((10.0, -1.35), (10.0, -0.65)), ((10.0, 1.0), (10.0, 3.0))
-    assert points_shown(ahead, *behind, 5.6, bare) == 7      # the roof behind hides nothing
-    assert points_shown(ahead, *behind, 5.6, hidden) == 0
-    assert points_shown((5.5, 2.0, 6.5), *beside, 5.6, hidden) == 7
-    # Where part of it is hidden, half a metre must show; a short piece in full is enough.
-    piece = ((10.0, -1.94), (10.0, -1.0))
-    assert not worth_it(3, *piece) and worth_it(4, *piece) and worth_it(7, *behind)
-    assert worth_it(3, (10.0, -5.0), (10.0, -2.2)) and not worth_it(2, (10.0, -5.0), (10.0, -2.2))
+    assert all(points_shown(ahead, *behind, 5.6, bare))      # the roof behind hides nothing
+    assert not any(points_shown(ahead, *behind, 5.6, hidden))
+    assert all(points_shown((5.5, 2.0, 6.5), *beside, 5.6, hidden))
+    # Where part of it is hidden, half a metre must show in one piece; a short piece in
+    # full is enough.
+    piece, (y, n) = ((10.0, -2.0), (10.0, -1.0)), (True, False)
+    assert not worth_it([y] * 5 + [n] * 6, *piece) and worth_it([y] * 6 + [n] * 5, *piece)
+    assert not worth_it([y] * 4 + [n] * 3 + [y] * 4, *piece) and worth_it([y] * 7, *behind)
+    long = ((10.0, -5.0), (10.0, -2.0))
+    assert worth_it([y] * 13 + [n] * 18, *long) and not worth_it([y] * 12 + [n] * 19, *long)
     # The height map leaves its last 0.6 m out, and has a viewpoint in front of it.
     eave = Eave('south gutter', (10.0, -1.35), (10.0, -0.65), 5.6, 180.0)
     lim = Limits(max_altitude=15, max_distance=45, max_skills=200)
@@ -291,6 +294,27 @@ def test_what_stands_against_the_gutter_hides_it():
                                               InspectionConfig(end_margin=0.0), points=points,
                                               seen_free=lambda p: abs(p[1] + 1.0) < 1.5)
         assert (len(targets), len(skipped)) == ((1, 0) if seen else (0, 1))
+
+
+def test_a_branch_seen_only_in_flight_hides_the_gutter_too():
+    """What stands out in front counts; what is seen at the gutter itself does not."""
+    roof = np.array([(n, e, 5.6 + 0.5 * (n - 10.0)) for n in np.arange(10.0, 14.0, 0.1)
+                     for e in np.arange(-5.0, 5.0, 0.1)])
+    eave = Eave('south gutter', (10.0, -1.0), (10.0, 0.0), 5.6, 180.0)
+    lim = Limits(max_altitude=15, max_distance=45, max_skills=200)
+    cells = {(int(n // 0.5), int(e // 0.5)): 5.6 for n, e, _ in roof}
+    house = HeightField((0.0, 0.0), 0.5, cells, 'house')
+
+    def photographed(north: float) -> bool:
+        screen = np.array([(north, e, z) for e in np.arange(-3.0, 2.0, 0.1)
+                           for z in np.arange(5.4, 7.0, 0.1)])
+        _, targets, _ = plan_inspection([eave], [house], (4.0, 4.0, 6.4), (0.0, 0.0), lim,
+                                        InspectionConfig(end_margin=0.0),
+                                        points=PointSight(roof), trees=screen,
+                                        seen_free=lambda p: abs(p[1] + 0.5) < 1.5)
+        return len(targets) == 1
+    assert not photographed(8.5)        # 1.5 m out from the eave
+    assert photographed(9.8)            # its own gutter, seen from a pose a little off
 
 
 def _hip(n0, n1, e0, e1, eave, name, res=0.5):
