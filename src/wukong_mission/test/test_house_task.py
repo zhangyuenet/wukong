@@ -635,6 +635,16 @@ def test_where_a_viewpoint_is_closed_on_the_way_the_next_one_is_taken():
     t, asked = task()
     t._run_queue((0.0, 0.0, 6.0, 0.0), limits, 'photos')
     assert asked == ['a'] and [s.label for s in t.skipped] == ['a']
+    # Two segments photographed from there: each is asked for by itself.
+    for goals, taken in ((((8.0, 0.0, 6.0),), 2), ((), 0)):
+        t, asked = task(*goals)
+        a, b = t._queue[0], _photo(t, 'b', closed, face)
+        t._queue = [dataclasses.replace(a, actions=a.actions + b.actions)]
+        skills, _, _ = t._run_queue((0.0, 0.0, 6.0, 0.0), limits, 'photos')
+        assert asked == ['a', 'b'] and len(t.targets) == taken
+        assert [s.label for s in skills if isinstance(s, TakePhoto)] == [
+            'a, part 1 of 2', 'b, part 1 of 2'][:taken]
+        assert len(t.skipped) == 2
 
 
 def test_class_a_flies_what_it_has_seen_and_looks_before_going_on():

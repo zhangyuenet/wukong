@@ -2009,8 +2009,12 @@ class HouseTask(GutterTask):
         that the new photos show in parts keeps its number. On tree_corner in Gazebo
         (20261220-005547) more of the spruce's top came into view on the way, and the
         west gutter's first 2.7 m were given up with a place 2 m higher free. Once for each
-        segment: what cannot be photographed then is reported.
+        segment: what cannot be photographed then is reported. A stop where several
+        segments are photographed (stops_of) comes back as one for each, to be asked in turn.
         """
+        if self._plan_photos is not None and len(stop.actions) > 1 and not planner.free(stop.goal):
+            return [dataclasses.replace(stop, actions=(a,), label=getattr(a, 'label', stop.label))
+                    for a in stop.actions]
         a = stop.actions[0] if len(stop.actions) == 1 else None
         t = self.targets.get(getattr(a, 'label', ''))
         if (self._plan_photos is None or t is None or t.label in self._replanned
