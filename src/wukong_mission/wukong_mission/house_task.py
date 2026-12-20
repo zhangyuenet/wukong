@@ -4076,6 +4076,8 @@ class HouseTask(GutterTask):
                     json.dump({'ground_level': hm.ground_level,
                                'eaves': [asdict(e) for e in self.eaves]}, f, indent=2)
                 chosen = chosen + short
+        if self._whole is not None and not self.is_row:
+            chosen = self._along_the_outline(hm, chosen, rest, voxels)
         # What has not been seen is still an obstacle while photographing: a
         # townhouse row's far ends were only glimpsed from afar, and a way round
         # them through unseen space ran along their walls.
@@ -4169,6 +4171,20 @@ class HouseTask(GutterTask):
             out.append(Skipped(f'eave piece {k} of {len(pieces)}', EAVE_PIECES, k, p.start,
                                p.end, why, len(pieces), p.height, points=p.points))
         return out
+
+    def _along_the_outline(self, hm: HeightMap, chosen: Sequence, pieces: Sequence[EdgePiece],
+                           voxels: VoxelMap) -> list:
+        """Return the eaves to photograph, carried on as far as the outline has them (run_on)."""
+        from .outline import run_on, unmeasured
+        told = [q for p in pieces for q in p.points]
+        longer = run_on(chosen, unmeasured(self.outline, hm, list(self.eaves) + list(chosen),
+                                           told, min_length=0.5),
+                        lambda points: voxels.states(points) == FREE)
+        for e, f in zip(chosen, longer):
+            if f.length > e.length + 0.05:
+                self.log(f'[house] {e.name}: carried on from {e.length:.1f} m to '
+                         f"{f.length:.1f} m, as the home's outline from above has it")
+        return longer
 
     def _outline_stretches(self, hm: HeightMap, eaves: Sequence, pieces: Sequence[EdgePiece]
                            ) -> List[Skipped]:

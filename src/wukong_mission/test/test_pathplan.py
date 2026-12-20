@@ -9,10 +9,12 @@ import pytest
 
 from wukong_flight.skills import (Box, check_plan, Cylinder, GoTo, HeightField, Land, Limits,
                                   ReturnHome, Takeoff, TakePhoto)
+from wukong_mission.gutter_task import crop_box
 from wukong_mission.inspection import (_together, InspectionConfig, lengthened,
                                        plan_inspection, runs_into_taller, under_line)
-from wukong_mission.pathplan import (CAMERA_ABOVE_BODY, choose_viewpoint, line_of_sight, Planner,
-                                     PointSight, shows_others)
+from wukong_mission.pathplan import (AboveConfig, beside_viewpoints, CAMERA_ABOVE_BODY,
+                                     choose_viewpoint, line_of_sight, Planner, PointSight,
+                                     shows_others)
 from wukong_perception.geometry import Eave, segments_for
 
 
@@ -429,7 +431,7 @@ def test_a_gutter_partly_under_a_tree_s_margin_is_photographed_as_far_as_it_can_
     # tree_corner (2026-12-14): a 15 m tree by the gutter's west end, its margin
     # over the viewpoints for the first equal part's middle. With the gimbal the
     # part next to it is photographed from just past the margin, 3 m long, and
-    # less of the gutter is skipped; without one the parts are as before.
+    # what is left of the gutter from beside it; without one the parts are as before.
     house = _hip(10.0, 18.0, -5.0, 5.0, 5.8, 'house')
     tree = HeightField((0.0, 0.0), 0.5, {(i, j): 15.0 for i in range(6, 18)
                                          for j in range(-14, -10)}, 'tree')
@@ -437,11 +439,18 @@ def test_a_gutter_partly_under_a_tree_s_margin_is_photographed_as_far_as_it_can_
     eave = Eave('south gutter', (10.0, -5.0), (10.0, 5.0), 5.8, 180.0)
     skills, targets, skipped = plan_inspection([eave], [house, tree], (4.0, 0.0, 6.4),
                                                (0.0, 0.0), lim, gimbal=True)
-    assert len(skipped) == 1 and skipped[0].segment == 1
-    assert -4.0 < skipped[0].end[1] < -3.5                  # equal parts: -2.65
     parts = sorted(targets.values(), key=lambda t: t.segment)
-    assert parts[0].start[1] == pytest.approx(skipped[0].end[1])
-    assert parts[0].end[1] - parts[0].start[1] == pytest.approx(3.0)
+    assert not skipped and parts[0].start[1] == pytest.approx(-5.3)
+    assert -4.0 < parts[0].end[1] < -3.5                    # equal parts: -2.65
+    assert parts[1].end[1] - parts[1].start[1] == pytest.approx(3.0)
+    # From beside it: past the margin, facing the house squarely, the part in the picture.
+    assert parts[0].viewpoint[1] >= -3.0 and parts[0].viewpoint[0] < 10.0
+    at = next(s for s in skills if isinstance(s, GoTo) and s.look_at is not None
+              and (s.north, s.east, s.altitude) == parts[0].viewpoint)
+    assert at.look_at == pytest.approx((13.0, parts[0].viewpoint[1]), abs=0.26)
+    box, (u0, u1) = crop_box(parts[0], (*parts[0].viewpoint, 0.0, 0.0, 0.0,
+                                        math.radians(parts[0].gimbal_pitch), 0.0))
+    assert 0 < box[0] and box[2] < 1920 and 0 < box[1] and box[3] < 1080 and u1 - u0 > 150
     assert all(t.gimbal_pitch is not None and t.end[1] - t.start[1] <= 3.0 + 1e-9
                for t in parts)
     assert all(b.start[1] == pytest.approx(a.end[1]) for a, b in zip(parts, parts[1:]))
@@ -450,6 +459,62 @@ def test_a_gutter_partly_under_a_tree_s_margin_is_photographed_as_far_as_it_can_
     _, _, skipped = plan_inspection([eave], [house, tree], (4.0, 0.0, 6.4), (0.0, 0.0), lim)
     assert [(s.segment, s.segments) for s in skipped] == [(1, 4)]
     assert skipped[0].end[1] == pytest.approx(-2.65)
+
+
+def _beside(spans, *others, east=(-10.0, 10.0), **cfg):
+    """Return what beside_viewpoints finds for the south gutter of a long house."""
+    import dataclasses
+    house = _hip(10.0, 18.0, *east, 5.8, 'house')
+    lim = Limits(max_altitude=25, max_distance=60, no_fly=(house, *others))
+    eave = Eave('south gutter', (10.0, east[0]), (10.0, east[1]), 5.8, 180.0)
+    planner = Planner(lim)
+    out = beside_viewpoints(planner, eave, spans, [house, *others], 3.0,
+                            dataclasses.replace(AboveConfig(), **cfg))
+    assert all(planner.free(vp) for _, vp, _, _ in out)
+    return out
+
+
+def _column(north, east, top, name):
+    return HeightField((0.0, 0.0), 0.5, {(int(n * 2), int(e * 2)): top for n in
+                                         np.arange(north[0], north[1], 0.5)
+                                         for e in np.arange(east[0], east[1], 0.5)}, name)
+
+
+def test_from_beside_a_stretch_as_low_as_shows_it_and_no_further_than_was_measured():
+    # A crown 20 m tall beside the gutter's west half: its margin ends at 2 m east.
+    crown = _column((3.0, 9.0), (-20.0, 0.0), 20.0, 'crown')
+    near = tuple(up for up in AboveConfig().farther if up <= 10.2)
+    found = _beside([(0.0, 12.0)], crown, farther=near)
+    # In parts of 3 m, the nearest photographed from lowest; what lies further along
+    # than the picture reaches from the greatest height is left.
+    assert len(found) == 2 and all(2.7 < b - a <= 3.0 + 1e-9 for (a, b), *_ in found)
+    assert all(b[0][0] == pytest.approx(a[0][1]) for a, b in zip(found, found[1:]))
+    assert found[-1][0][1] == pytest.approx(12.0) and 5.0 < found[0][0][0] < 6.5
+    ups = [vp[2] - 5.8 for _, vp, _, _ in found]
+    assert ups == sorted(ups, reverse=True) and ups[0] <= 10.2 + 1e-6
+    for (a, b), vp, pitch, face in found:
+        assert vp[1] >= 2.0 and pitch <= -60.0
+        assert face == pytest.approx((13.0, vp[1]))           # squarely at the house
+        up = vp[2] - 5.8 + 0.12
+        assert max(abs(x - 10.0 - vp[1]) for x in (a, b)) <= 0.9 * 0.69 * up + 0.3
+    # With no such height there is less of it, and from the last resort's a little more,
+    # the rest as before.
+    low = _beside([(0.0, 12.0)], crown, farther=(), higher=())
+    assert low[0][0][0] > found[0][0][0] + 2.0
+    more = _beside([(0.0, 12.0)], crown)
+    assert more[0][0][0] < found[0][0][0] - 1.5 and more[0][1][2] - 5.8 > 10.2
+    assert max(AboveConfig().farther) < 14.0
+
+
+def test_from_beside_only_what_nothing_seen_hides():
+    # A conifer by the gutter, taller than it: from everywhere clear of its margin it
+    # hides a stretch, and the stretch is left.
+    conifer = _column((9.0, 10.0), (-1.5, 1.5), 9.0, 'conifer')
+    found = _beside([(8.0, 12.0)], conifer)
+    shown = [x for x, *_ in found]
+    assert shown and not any(a < 10.0 < b for a, b in shown)
+    assert _beside([(9.8, 10.2)], conifer) == []              # less than is flown for
+    assert _beside([], conifer) == []
 
 
 def test_paths_keep_over_the_owner_s_lot():

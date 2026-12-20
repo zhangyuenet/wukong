@@ -244,6 +244,11 @@ MAX_DOWN_DEG = 16.0                       # below the level camera's centre
 ABOVE_OUTS = (0.7, 1.0, 1.4, 2.0)         # m out from the gutter
 ABOVE_ABOVES = (2.7, 3.2, 3.7, 4.2, 4.7)  # m above the lip
 ABOVE_MIN_DOWN_DEG = 60.0
+# From beside a segment too, as pathplan.beside_viewpoints: up to AboveConfig.farther's
+# highest above the lip, as far along as 0.9 of the picture's half width (hfov 1.204 rad).
+BESIDE_OUTS = (0.2, 0.7, 1.4)
+BESIDE_ABOVES = tuple(2.7 + 0.5 * k for k in range(16))
+BESIDE_IN_PICTURE = 0.9 * math.tan(1.204 / 2)
 GIMBAL_UP = 0.07                          # m, the gimbal camera's lens above the vehicle
 CAMERA_UP = 0.26                          # m above the vehicle's position
 LIP = 0.13                                # m: the lip above the gutter's bottom
@@ -358,7 +363,8 @@ def expectation(start: Point, end: Point, height: float, outward_bearing: float,
     below the camera. above: or else from above with the gimbal camera (sensor class
     A+D), as the drone's viewpoints from above are (pathplan.AboveConfig): straight
     out from the segment's middle, at least ABOVE_MIN_DOWN_DEG down to it, SEEN of the
-    points unhidden. Returns (True, "side" or "above"), or (False, why not). Whether
+    points unhidden; or from beside it and higher, the whole segment in the picture
+    (pathplan.beside_viewpoints). Returns (True, "side" or "above"), or (False, why not). Whether
     the drone can get there, seeing its way, is not asked: missing a segment this says
     can be photographed counts as over-cautious. 能否从一个与一切保持余量的视点拍到这段
     水槽：离建筑 HOUSE_MARGIN、离树 TREE_MARGIN、在高度和距离限制以内，有地块时在地块上方；
@@ -425,6 +431,17 @@ def expectation(start: Point, end: Point, height: float, outward_bearing: float,
                           if up + GIMBAL_UP >= steep * d]):
             if seen(cam + np.array([0.0, 0.0, GIMBAL_UP]), None) >= SEEN:
                 return True, 'above'
+        # From beside it, the whole segment in the picture, still facing it squarely.
+        half = float(np.linalg.norm(b - a)) / 2
+        for up in BESIDE_ABOVES:
+            reach = BESIDE_IN_PICTURE * (up + GIMBAL_UP) - half
+            if reach < 0:
+                continue
+            for cam in clear([(mid + s * along + d * out, lip + up) for d in BESIDE_OUTS
+                              for s in np.arange(-reach, reach + 1e-6, 0.5)
+                              if up + GIMBAL_UP >= steep * d]):
+                if seen(cam + np.array([0.0, 0.0, GIMBAL_UP]), None) >= SEEN:
+                    return True, 'above'
     nor = ', nor from above' if above else ''
     if not len(side):
         return False, (f'no viewpoint {HOUSE_MARGIN:g} m from the buildings and '
