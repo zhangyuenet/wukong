@@ -291,3 +291,22 @@ def test_a_level_edge_that_made_no_eave_is_named_and_a_gable_s_is_not():
     told = [(10.1, e) for e in np.arange(-5.9, 1.0, 0.2)]
     (p, q, _), = outline.unmeasured(m, hm, [north], told)
     assert math.dist(p, q) == pytest.approx(4.6, abs=0.6) and max(p[1], q[1]) > 5.5
+
+
+def test_an_eave_is_carried_on_along_the_outline_to_where_it_ends():
+    """A level edge measured over part of its length; the rest only marked from above."""
+    from wukong_perception.geometry import Eave
+    west = Eave('west', (16.0, -6.0), (20.0, -6.0), 5.5, 270.0)
+    left = [((10.2, -6.2), (12.9, -6.2), 5.4), ((13.0, -6.1), (15.5, -6.1), 5.6),
+            ((10.0, 6.0), (10.0, -6.0), 5.5)]
+    got, = outline.run_on([west], left)
+    assert got.start == pytest.approx((10.2, -6.0)) and got.end == west.end
+    assert (got.name, got.height, got.side_bearing_deg) == ('west', 5.5, 270.0)
+    # Not along another level, another line, another side of the house, or past a gap.
+    for s in ((10.2, -6.2), (15.5, -6.2), 2.6), ((10.2, -7.2), (15.5, -7.2), 5.5), \
+             ((15.5, -6.0), (10.2, -6.0), 5.5), ((10.2, -6.0), (14.0, -6.0), 5.5):
+        assert outline.run_on([west], [s]) == [west]
+    # As far as the air on its line was not seen free: what was seen goes first.
+    got, = outline.run_on([west], left, lambda p: p[:, 0] < 13.0)
+    assert got.start[0] == pytest.approx(13.0, abs=0.26)
+    assert outline.run_on([west], left, lambda p: np.ones(len(p), bool)) == [west]

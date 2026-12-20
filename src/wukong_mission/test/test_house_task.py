@@ -588,6 +588,65 @@ def _photo(t, label, goal, face):
     return Stop(goal, face, (TakePhoto(label),), label)
 
 
+def test_where_a_viewpoint_is_closed_on_the_way_the_next_one_is_taken():
+    """
+    Something seen since the plan stands too near a viewpoint: another is planned, once.
+
+    On tree_corner in Gazebo (20261220-005547) the spruce's top came into view on the way,
+    and 2.7 m of gutter were given up with a place 2 m higher free.
+    """
+    from wukong_mission.inspection import PhotoTarget, Skipped
+    closed, face = (8.0, 1.0, 6.0), (14.0, 0.0)
+
+    def task(*goals):
+        t = _class_a([_frame((0.0, 0.0, 6.0), 0.0)])
+        t._queue, t._queue_kind = [_photo(t, 'a', closed, face)], 'inspect'
+        asked = []
+
+        def plan(target, cur, limits):
+            asked.append(target.label)
+            skills, targets = [], {}
+            for k, g in enumerate(goals, 1):
+                label = f'north gutter segment {k} of 2'
+                skills += [GoTo(*g, look_at=face), TakePhoto(label, gimbal_pitch=-80.0)]
+                targets[label] = PhotoTarget(label, 'north gutter', k, 2, (14.0, k - 1.0),
+                                             (14.0, float(k)), 3.0, g, gimbal_pitch=-80.0)
+            rest = [] if not goals else [
+                Skipped('north gutter segment 2 of 2', 'north gutter', 2, (14.0, 1.0), (14.0, 2.0),
+                        'no safe viewpoint that can see it')]
+            return skills, targets, rest + [Skipped('return', '', 0, face, face, 'none')]
+        t._plan_photos = plan
+        return t, asked
+    tree = HeightField((0.0, 0.0), 0.5, {(16, 8): 6.0}, 'trees and the rest (seen)', 3.2)
+    limits = dataclasses.replace(world().limits, no_fly=(tree,))
+    t, asked = task((8.0, 0.0, 6.0))
+    skills, _, _ = t._run_queue((0.0, 0.0, 6.0, 0.0), limits, 'photos')
+    assert asked == ['a'] and TakePhoto('a, part 1 of 2', gimbal_pitch=-80.0) in skills
+    (label, target), = t.targets.items()
+    assert label == target.label == 'a, part 1 of 2'
+    assert (target.segment, target.segments) == (1, 1)
+    assert [(s.label, s.segment) for s in t.skipped] == [('a, part 2 of 2', 1)]
+    # A new one closed too is given up: once for each segment.
+    t, asked = task(closed)
+    skills, _, _ = t._run_queue((0.0, 0.0, 6.0, 0.0), limits, 'photos')
+    assert asked == ['a'] and not t.targets and not any(isinstance(s, TakePhoto) for s in skills)
+    assert [s.label for s in t.skipped] == ['a, part 2 of 2', 'a, part 1 of 2']
+    # And with none left, or a viewpoint that is free but has no way to it, as before.
+    t, asked = task()
+    t._run_queue((0.0, 0.0, 6.0, 0.0), limits, 'photos')
+    assert asked == ['a'] and [s.label for s in t.skipped] == ['a']
+    # Two segments photographed from there: each is asked for by itself.
+    for goals, taken in ((((8.0, 0.0, 6.0),), 2), ((), 0)):
+        t, asked = task(*goals)
+        a, b = t._queue[0], _photo(t, 'b', closed, face)
+        t._queue = [dataclasses.replace(a, actions=a.actions + b.actions)]
+        skills, _, _ = t._run_queue((0.0, 0.0, 6.0, 0.0), limits, 'photos')
+        assert asked == ['a', 'b'] and len(t.targets) == taken
+        assert [s.label for s in skills if isinstance(s, TakePhoto)] == [
+            'a, part 1 of 2', 'b, part 1 of 2'][:taken]
+        assert len(t.skipped) == 2
+
+
 def test_class_a_flies_what_it_has_seen_and_looks_before_going_on():
     """One frame looking north: the photo there is taken; the way east must be looked at first."""
     t = _class_a([_frame((0.0, 0.0, 6.0), 0.0)])
@@ -931,6 +990,30 @@ def test_what_is_seen_in_flight_of_a_bare_crown_or_a_neighbour_is_taken_in():
     t.full_rect = None                                            # no house yet: no neighbour
     assert [z.name for z in t._seen_in_flight((built, bare, spruce), ground=0.0)] == [SEEN_BARE]
     assert t._seen_in_flight((built, spruce), ground=0.0) == ()
+
+
+def test_a_dense_crown_is_as_tall_as_it_was_seen_in_flight():
+    """
+    Seen over the crown: the crown, with its margin; beside it, nothing new.
+
+    In Gazebo (tree_corner, 20261219-233819) the scans had the spruce 14 m tall and the
+    frames on the way 16 m: a photo from above was taken 2.6 m from its tip.
+    """
+    from wukong_mission.house_task import SEEN_OTHER
+    from wukong_perception.voxels import VoxelMap
+    t = _class_a([])
+    spruce = HeightField((0.0, 0.0), 0.5, {(i, j): 14.0 for i in range(18, 22)
+                                           for j in range(-22, -18)}, SEEN_OTHER, margin=3.0)
+    t.voxels = VoxelMap(t.start)
+    tip = [(10.1, -9.9, z) for z in (14.1, 14.6, 15.1, 15.6, 15.9)]
+    for p in tip + [(10.1, -7.8, 8.0)]:               # and a branch 1.2 m out of its side
+        t.voxels.add_rays((0.0, 0.0, 20.0), np.array([p]), np.array([True]))
+    top, = t._seen_in_flight((spruce,), ground=0.0)
+    assert top.name == SEEN_OTHER and top.margin == 3.0
+    assert top.height_at(10.1, -9.9) == pytest.approx(16.0, abs=0.15) and len(top.cells) == 1
+    beside = (11.0, -7.9, 17.4)                     # clear of 14 m and 3 m, not of the tip
+    assert not spruce.inflated(3.0).contains(*beside)
+    assert top.inflated(3.0).contains(*beside)
 
 
 def test_a_side_view_is_kept_from_the_edge_of_another_building_only():

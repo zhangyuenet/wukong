@@ -344,8 +344,10 @@ owner's):
    flight's first step, the climb, the photo and the model's outline kept with the
    flight: done 2026-12-18. 7c, in three steps: the outline's corners given their
    heights by depth, done 2026-12-19; the survey laid out by the outline, done
-   2026-12-19; the photos planned against it, next
-   ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L0).
+   2026-12-19; the photos planned against it, done 2026-12-20
+   ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L0). 7d, telling what is not debris
+   from debris: a tree's shadow in the channel, and a branch before it (section 10);
+   next. It must not make the model miss debris.
 
 Then, not started, in the order of section 13's dates: the injected faults (low battery,
 lost link, lost localization) and wind; lighting; depth noise measured on real data and
@@ -473,7 +475,7 @@ reason.
 - Evaluate moving some of the models onboard
 - Explore a second scenario beyond houses, to verify that the platform is general
 
-## 8. Where it stands (2026-12-19)
+## 8. Where it stands (2026-12-20)
 
 Wukong runs in simulation only. What works there:
 
@@ -502,7 +504,7 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo all 15 have
-  passed, some not every time. The knowledge base holds 81 episodes and 2 skills.
+  passed, some not every time. The knowledge base holds 83 episodes and 2 skills.
 - **The model marking the target from above** (measured offline and flown,
   2026-12-18). In Gazebo on `tree_corner` the
   drone climbs to 30 m once it has found the house, photographs it straight down, and
@@ -517,8 +519,15 @@ Wukong runs in simulation only. What works there:
   report names what of it was not measured: in the next three flights in a row no survey
   station was given up (4, 2 and 3 in the three before), no more than 0.3 m of a gutter
   was missing without the report saying so (3.7 and 4.7 m in two of the three before),
-  and the drone came no nearer than 2.2 m to a building (1.7 m before). The photos are
-  not planned against the outline yet.
+  and the drone came no nearer than 2.2 m to a building (1.7 m before).
+  Since 2026-12-20 the photos are planned against it too: where nothing straight out
+  from a gutter is free, it is photographed from further along the eave and from higher,
+  with the margins as they were. In three flights every stretch the scene says can be
+  photographed was, the gutter lay within 0.06 m of where each photo from above was
+  expected to show it, and the drone came no nearer than 3.2 m to a branch (margin 3 m).
+  Two of the three passed; in the other the spruce's shadow in the west gutter was judged
+  as debris. A fourth, between them, ended before its first photo of a gutter, the
+  virtual machine's disk having stalled for 8 s.
   The offline measure: shown a photo looking straight down with the point below the drone
   marked, `claude-opus-5-5` drew the outline of the target's roofs. On the 13 scenes
   with a detached house, from 30 m and from 45 m, 52 outlines of 52 lay within 0.5 m of
@@ -571,16 +580,25 @@ commands to see it.
 
 In the order the owner chooses:
 
-- the target's outline first (M4, step 7c): the photos planned against the outline, with
-  several candidate viewpoints a stretch, on `tree_corner` first. With its outline grown
-  from the side it passed 2 flights of 13 (2026-12-16 and 17), 2 of the 9 flown on
-  2026-12-18 and 19 with the overview taken and not yet used, and 1 of the 3 flown since
-  the survey goes round the outline, the other two missing 0.7 and 4.7 m of the west
-  gutter beside the spruce; `two_storey_below_lip` passed 2 of 3 (2026-12-15);
+- shadows and branches taken for debris (M4, step 7d), on `tree_corner` first, where a
+  shadow is what still fails a flight: with its outline grown from the side the scene
+  passed 2 flights of 13 (2026-12-16 and 17), with the survey laid out by the outline 1
+  of 3, with the photos planned against it 2 of 3 (2026-12-20). `two_storey_below_lip`
+  passed 2 of 3 (2026-12-15);
 - the rest of M4, by 2027-03-31, in the order of section 13.
 
 ## 10. Open issues and hard problems
 
+- **Shadows and branches taken for debris.** A tree's shadow lying in a clean gutter is
+  judged as silt by the model, from any height and the more often the higher: on
+  `tree_corner`'s west gutter, with the spruce's shadow on it, in 3 of 24 answers from
+  4.7 m above the lip and in 14 of 24 from 13.7 m (2026-12-20, rendered views, each
+  asked three times). No choice of viewpoint solves it, and real trees cast real shadows.
+  In Gazebo it happened in 3 of the 6 whole flights of that day's last two versions, and
+  once a branch between the camera and a clean gutter was taken for debris too: the part
+  of the photo the model is shown does not tell that the branch belongs to a tree.
+  It costs an owner a needless cleaning, not a blocked gutter left unseen; what is done
+  against it must not make the model miss debris that lies in the shade. Step 7d.
 - **Telling a roof from a tree.** The hand-written rules are frozen and fit Gazebo's box
   trees. What they take for a crown is photographed and the model asked where the site
   prior has a building or, with no prior, where the scans measured a neighbour's roof:
@@ -639,9 +657,9 @@ In the order the owner chooses:
   of a building seen, and the west and south eaves measured 5 to 7 m short, what the
   spruce hides of them in no report (twice); since 2026-12-19 the survey goes round the
   outline marked from above, no station is skipped in 3 flights of 3, and what stays
-  unmeasured is in the report; what is still missed there is photos of the west gutter,
-  from 3.3 m on, with no safe viewpoint found (2 of the 3); a gutter reported that is
-  none (once); on the owner's house, once in six flights (2026-12-14), the survey ended
+  unmeasured is in the report; the west gutter, of which 0.7 and 4.7 m had no safe
+  viewpoint in 2 of those 3, is photographed whole since 2026-12-20 (3 of 3); a gutter
+  reported that is none (once); on the owner's house, once in six flights (2026-12-14), the survey ended
   after 5 stations, the climb to the high ring closed by the margins of the crowns beside
   the driveway.
 - **Landings in place that remain.** When PX4 reports no valid position, when its

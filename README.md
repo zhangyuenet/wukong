@@ -59,8 +59,8 @@ What works in simulation today:
 - **Testing.** 15 public test scenes, each scored against its ground truth; every
   flight's decisions can be replayed offline. All 15 have passed in Gazebo, some not
   every time (townhouse rows, `tree_corner`, `two_storey_below_lip`). The simulator now draws the sun's shadows finer (2026-12-15):
-  the lip's shadow in a shaded gutter, once drawn in steps and specks, is no longer
-  taken for silt. `tree_corner` (the
+  the lip's shadow in a shaded gutter, once drawn in steps and specks, is seldom
+  taken for silt now. `tree_corner` (the
   gutters by a spruce, across a narrow gap from a neighbour) passed for the first time
   on 2026-12-16, 1 flight of 3: its porch's gutter is no longer carried on under the
   spruce's outline, where the camera had seen through to the wall, and no gutter that is
@@ -68,8 +68,8 @@ What works in simulation today:
   comes within the margin of something seen since. Its west gutter, facing the neighbour,
   is no longer closed to photos from above by what is not the tree (2026-12-17), and a
   drone standing at the very edge of a tree's margin finds its way on (it had found none
-  and left nine segments not inspected, once); the scene still fails most flights, for
-  other reasons (docs/PLAN.md, section 10).
+  and left nine segments not inspected, once). Since 2026-12-20 two flights of three
+  pass; what fails the others is the spruce's shadow (docs/PLAN.md, section 10).
 - **Decisions by AI, safety by geometry: the target's outline comes first**
   (2026-12-18). This changes the order of the flight: before flying close, the
   drone climbs until the whole house fits its photo camera, and the model marks the
@@ -85,8 +85,12 @@ What works in simulation today:
   outline from its first station on, where it used to go round the part of the house seen
   so far, and the report names what of the outline was not measured: in the next three
   flights no survey station was given up (4, 2 and 3 before) and no more than 0.3 m of a
-  gutter was missing without the report saying so. Planning the photos by it is the next
-  step. One home of a townhouse row it cannot mark from above, since the roof shows no
+  gutter was missing without the report saying so. The photos are planned by it too
+  (2026-12-20): where nothing straight out from a gutter is free, the drone photographs
+  it from further along the eave. In three flights beside the spruce of `tree_corner`,
+  the hardest scene, every stretch that can be photographed was, and two of the three
+  passed; in the third the tree's shadow in a clean gutter was taken for debris, which is
+  the next step. One home of a townhouse row it cannot mark from above, since the roof shows no
   line between homes; and the scenes' roofs are plain red on plain ground, so real photos
   will measure worse. `sim/outline_check.py` repeats the measure for any model.
 
@@ -256,8 +260,8 @@ roof's edge, photographed all 12 gutter sections from above and judged all 12 ri
 the debris in the 4 sections that have it among them; the true flight stayed over the
 lot and 3 m from every branch. Flown again on 2026-12-07 with the three overview photos:
 12 of 12. `tree_corner` (a neighbour 3.5 m away, a spruce in front
-of the gap) passes offline but not yet in Gazebo: its porch eave is carried on past the
-gutter under a columnar crown. This section follows the hardest scene Wukong can take on
+of the gap) passes offline, and 2 flights of 3 in Gazebo (2026-12-20): in the third the
+spruce's shadow in a clean gutter was taken for debris. This section follows the hardest scene Wukong can take on
 as that changes.
 
 **Simulation-stage software.** These results cover the test scenes and sensor
@@ -307,13 +311,13 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   一个错得太多）。
 - **测试。** 15 个公开测试场景，每个都按真值评分；每次飞行的决策都能离线重放。其中
   15 个都在 Gazebo 中通过过，有的并非每次都过（联排、`tree_corner`、`two_storey_below_lip`）。仿真器现在把太阳的阴影画得更细
-  （2026-12-15）：背阴处槽沿的影子以前被画成台阶和斑点、被当成泥沙，现在不会了。
+  （2026-12-15）：背阴处槽沿的影子以前被画成台阶和斑点、被当成泥沙，现在很少了。
   `tree_corner`（云杉旁、隔着窄缝对着邻居的水槽）在 2026-12-16 第一次通过（3 次飞行中
   1 次）：门廊的水槽不再沿着云杉树冠的轮廓被延长——相机其实已经从那里看穿到了墙，报告里
   不再有不存在的水槽；回家的原路进了后来才看到的东西的余量时，测绘也不再一张照片不拍就
   结束。它对着邻居的西侧水槽，不再被不是树的东西挡住俯拍视点（2026-12-17）；无人机正好
-  停在树的余量边缘时，也能找到接着飞的路（曾有一次找不到，9 段没有检查）；这个场景
-  多数飞行仍然不过，原因是别的（见 docs/PLAN.md 第 10 节）。
+  停在树的余量边缘时，也能找到接着飞的路（曾有一次找不到，9 段没有检查）。
+  2026-12-20 起三次飞行通过两次，没通过的原因是云杉的影子（见 docs/PLAN.md 第 10 节）。
 - **决策靠 AI，安全靠几何：先定目标房屋的轮廓**（2026-12-18）。飞行的顺序由此改变：
   靠近之前，无人机先爬升到整栋房子能装进照相机画面的高度，由模型像操作员那样在这张照片上
   标出目标房屋的屋顶轮廓，再由深度相机核对。离线测量：给模型看 13 个独栋场景从 30 米和
@@ -323,8 +327,10 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   测绘之后每个角点再按深度相机测到的屋顶定高度（2026-12-19）：三次飞行中，轮廓在无人机的
   地图上都落在真实屋顶的 0.5 米以内。测绘现在从第一站起就绕着这个轮廓飞，而不再绕着
   当时看到的那部分房屋；轮廓上没有测到的地方写进报告。随后的三次飞行中，没有一个测绘站点
-  中途放弃（之前三次分别是 4、2、3 个），漏了而报告没说的水槽不超过 0.3 米。下一步是按轮廓规划
-  照片。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
+  中途放弃（之前三次分别是 4、2、3 个），漏了而报告没说的水槽不超过 0.3 米。照片现在也按轮廓规划
+  （2026-12-20）：水槽正前方没有可用的位置时，无人机沿屋檐方向挪开，从旁边拍。在最难的场景
+  `tree_corner` 的云杉旁飞了三次，能拍到的水槽全部拍到，三次通过两次；另一次把树影当成了
+  杂物，这是下一步要解决的。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
   分界；仿真场景的屋顶是纯红色、地面是纯色，真实照片的结果会差一些。
   `sim/outline_check.py` 可以对任何模型重做这项测量。
 
@@ -445,7 +451,7 @@ python3 sim/evaluate.py RUN_DIR/report.json sim/generated/close_neighbours/truth
 最近一次评测（2026-12-06）中，它在 12 个站点测绘（其中 7 个在屋檐内侧的屋顶上方），
 从上方拍了全部 12 段水槽，12 段全部判对，包括有杂物的 4 段；真实航迹始终在地块上方，
 离每根树枝 3 米以外。2026-12-07 换成三张概览照后重飞：12 段全对。`tree_corner`（邻居隔 3.5 米，缝隙前有一棵云杉）离线已能通过，在
-Gazebo 中还不能：门廊屋檐在柱状树冠下被延伸到了没有水槽的地方。本节会随着 Wukong 能应对的最复杂场景更新。
+Gazebo 中三次通过两次（2026-12-20）：另一次把落在干净水槽里的云杉影子当成了杂物。本节会随着 Wukong 能应对的最复杂场景更新。
 
 **当前处于仿真阶段。** 已有结果适用于指南所述的场景和传感器假设，不能作为真机
 在住宅周边自主飞行的依据。

@@ -169,8 +169,10 @@ def test_a_gutter_behind_a_spruce_is_not_expected_seen_through_its_whorls():
             tris, boxes, LIMITS)
     assert trees.expectation(*args, envelopes=env, above=True) == (True, 'side')
     crowns = trees.dense_crowns(truth['obstacles'], truth['buildings'])
-    ok, why = trees.expectation(*args, envelopes=env, above=True, crowns=crowns)
+    ok, why = trees.expectation(*args, envelopes=env, crowns=crowns)
     assert not ok and 'branches or the house hide it' in why
+    # From beside it, 5 m along and high, over the spruce's lower branches.
+    assert trees.expectation(*args, envelopes=env, above=True, crowns=crowns) == (True, 'above')
 
 
 def _gap_scene():
@@ -186,8 +188,8 @@ def test_a_gutter_over_a_narrow_gap_is_expected_photographed_only_from_above():
     ok, why = trees.expectation(*seg, 5.4, 90.0, tris, boxes, LIMITS)
     assert not ok and 'nor from above' not in why
     assert trees.expectation(*seg, 5.4, 90.0, tris, boxes, LIMITS, above=True) == (True, 'above')
-    # Over the owner's lot only: its edge 0.5 m out from the gutter leaves no viewpoint.
-    # 只在业主地块上方：地块边缘离水槽 0.5 米时没有视点。
-    lot = ((0.0, -10.0), (0.0, 4.6), (30.0, 4.6), (30.0, -10.0))
+    # Over the owner's lot only: its edge 0.1 m out from the gutter leaves no viewpoint.
+    # 只在业主地块上方：地块边缘离水槽 0.1 米时没有视点。
+    lot = ((0.0, -10.0), (0.0, 4.2), (30.0, 4.2), (30.0, -10.0))
     ok, why = trees.expectation(*seg, 5.4, 90.0, tris, boxes, LIMITS, lot=lot, above=True)
     assert not ok and 'over the lot' in why and 'nor from above' in why

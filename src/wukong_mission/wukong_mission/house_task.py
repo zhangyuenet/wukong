@@ -678,6 +678,10 @@ class HouseTask(GutterTask):
         self._station_from = (0.0, 0.0)        # progress and angle when the station was chosen
         self._skipped_stations: List[Tuple[float, float, float]] = []
         self._via_column: set = set()          # stops already sent round by the open column
+        # Plans one eave's photos as _after_survey did, within the limits given; and the
+        # segments that took another viewpoint in flight (_next_viewpoint).
+        self._plan_photos = None
+        self._replanned: set = set()
         self._column_chosen: set = set()       # ... because that was shorter (_by_column)
         self._looks: List[Tuple[Tuple[float, float, float], float]] = []
         self.way_checks = 0
@@ -1535,8 +1539,12 @@ class HouseTask(GutterTask):
                 return self._skip_station(stop, why, pose)
             if self._queue_kind == 'top view':
                 return self._no_top_view(stop, why, pose)
-            self._skip_photos(stop, why)
             self._queue.pop(0)
+            again = self._next_viewpoint(stop, planner, cur)
+            if again:
+                self._queue[:0] = again
+            else:
+                self._skip_photos(stop, why)
         self._flying = flying
         self.decide_note = note
         home = legs_facing_ahead(cur, heading, self._way_home(cur, planner), None, x)
@@ -1990,6 +1998,52 @@ class HouseTask(GutterTask):
         moved = (self._angle(pose) - a0 + math.pi) % (2 * math.pi) - math.pi
         self.progress = before + max(moved, 0.0)
         return self._survey_step(pose)
+
+    def _next_viewpoint(self, stop: Stop, planner: Planner,
+                        cur: Tuple[float, float, float]) -> List[Stop]:
+        """
+        Return the stops to photograph a stop's segment from instead, where one may not stand.
+
+        Where the viewpoint now lies within a margin of something seen since the photos
+        were planned, the segment is planned again, by itself, with what is known now; one
+        that the new photos show in parts keeps its number. On tree_corner in Gazebo
+        (20261220-005547) more of the spruce's top came into view on the way, and the
+        west gutter's first 2.7 m were given up with a place 2 m higher free. Once for each
+        segment: what cannot be photographed then is reported. A stop where several
+        segments are photographed (stops_of) comes back as one for each, to be asked in turn.
+        """
+        if self._plan_photos is not None and len(stop.actions) > 1 and not planner.free(stop.goal):
+            return [dataclasses.replace(stop, actions=(a,), label=getattr(a, 'label', stop.label))
+                    for a in stop.actions]
+        a = stop.actions[0] if len(stop.actions) == 1 else None
+        t = self.targets.get(getattr(a, 'label', ''))
+        if (self._plan_photos is None or t is None or t.label in self._replanned
+                or planner.free(stop.goal)):
+            return []
+        skills, targets, skipped = self._plan_photos(t, cur, planner.limits)
+        if not targets:
+            return []
+        skipped = [sk for sk in skipped if sk.gutter]       # not its way home: the queue has one
+        del self.targets[t.label]
+        n, names = len(targets) + len(skipped), {}
+        for i, (old, new) in enumerate(
+                sorted([*targets.items(), *((sk.label, sk) for sk in skipped)],
+                       key=lambda p: math.dist(t.start, p[1].start)), 1):
+            names[old] = t.label if n == 1 else f'{t.label}, part {i} of {n}'
+            new.label, new.segment, new.segments = names[old], t.segment, t.segments
+        self.targets.update({g.label: g for g in targets.values()})
+        self._replanned.update(g.label for g in targets.values())
+        self.skipped += skipped
+        stops = [dataclasses.replace(
+                     s, label=names[s.label],
+                     actions=tuple(dataclasses.replace(b, label=names[b.label])
+                                   for b in s.actions)) for s in stops_of(skills)]
+        self.log(f'[house] {t.label}: its viewpoint is within a margin of what was seen since; '
+                 + ', '.join('from N {:.1f} E {:.1f} alt {:.1f}'.format(*s.goal) for s in stops)
+                 + ' instead')
+        for sk in skipped:
+            self.log(f'[house] skipping {sk.label}: {sk.reason}')
+        return stops
 
     def _skip_photos(self, stop: Stop, why: str) -> None:
         """Record the photos of a stop that cannot be reached as skipped."""
@@ -3095,9 +3149,13 @@ class HouseTask(GutterTask):
 
         The rest is left out, as it was. The house's own, within house_gap: the
         frames in flight are not lined up as the scans are (register.align_scans),
-        and a roof seen in them can stand a little off. A dense crown's: the
-        scans see it whole (87 to 94% of its outline's cells,
-        heightmap.bare_crowns). What no zone is nearest along what was seen. The
+        and a roof seen in them can stand a little off. A dense crown's sides: the
+        scans see them whole (87 to 94% of its outline's cells,
+        heightmap.bare_crowns). Not its top, which stands above where they look: what
+        was seen over the crown is the crown, with its margin. In Gazebo
+        (20261219-233819) the scans had tree_corner's spruce 14 m tall, the frames on
+        the way its 16 m, and a photo from above was taken 2.6 m from its tip. What no
+        zone is nearest along what was seen. The
         voxel map as it stands: see
         _roofs_seen.
         """
@@ -3152,6 +3210,11 @@ class HouseTask(GutterTask):
                                                        v.origin[1] + (ij[:, 1] + 0.5) * v.res,
                                                        high, v.res))
             agreed = {c for c, w in zip(cols, whole) if w}
+        # Over a dense crown: within `same` sideways of its cells.
+        low = np.column_stack([v.origin[:2] + (np.array(cols) + 0.5) * v.res,
+                               np.full(len(cols), -math.inf)])
+        over = [{c for c, g in zip(cols, self._gaps(z, low, same)) if g <= same}
+                if z.name == SEEN_OTHER else () for z in fields]
         groups: dict = {}
         for c, top in tops.items():
             k = kind.get(c)
@@ -3166,6 +3229,8 @@ class HouseTask(GutterTask):
                 groups.setdefault((SEEN_BUILDINGS, None), {})[c] = top
             elif name == SEEN_BARE:
                 groups.setdefault((SEEN_BARE, fields[k].margin), {})[c] = top
+            elif name == SEEN_OTHER and c in over[k]:
+                groups.setdefault((SEEN_OTHER, fields[k].margin), {})[c] = top
         out = []
         for (name, margin), cells in groups.items():
             key = (name, margin, tuple(sorted(cells.items())))
@@ -4076,6 +4141,8 @@ class HouseTask(GutterTask):
                     json.dump({'ground_level': hm.ground_level,
                                'eaves': [asdict(e) for e in self.eaves]}, f, indent=2)
                 chosen = chosen + short
+        if self._whole is not None and not self.is_row:
+            chosen = self._along_the_outline(hm, chosen, rest, voxels)
         # What has not been seen is still an obstacle while photographing: a
         # townhouse row's far ends were only glimpsed from afar, and a way round
         # them through unseen space ran along their walls.
@@ -4116,9 +4183,16 @@ class HouseTask(GutterTask):
         self.log('[house] photographing the gutters ' + (
             'from above with the gimbal camera' if gimbal else
             'from the side (no gimbal camera, or a townhouse unit): partly inspected only'))
-        skills, targets, skipped = plan_inspection(
-            chosen, [sight], here, self.start, limits, cfg, points=points, building=[house],
-            seen_free=seen_free, others=apart_pts, gimbal=gimbal)
+        view = {'points': points, 'building': [house], 'seen_free': seen_free,
+                'others': apart_pts, 'gimbal': gimbal}
+        skills, targets, skipped = plan_inspection(chosen, [sight], here, self.start, limits, cfg,
+                                                   trees=self._trees_seen(limits), **view)
+        if unit_rect is None:
+            bearings = {e.name: e.side_bearing_deg for e in chosen}
+            whole = dataclasses.replace(cfg, end_margin=0.0, wall_margin=0.0, under_margin=0.0)
+            self._plan_photos = lambda t, cur, lim: plan_inspection(
+                [Eave(t.gutter, t.start, t.end, t.height, bearings[t.gutter])], [sight], cur,
+                self.start, lim, whole, trees=self._trees_seen(lim), **view)
         skills.append(ReturnHome())          # ends at home already: replaces the rest
         if here != cur and not self.survey.seen_free_only:
             # Out of the margin first; seen_free_only, _run_queue does so.
@@ -4142,6 +4216,23 @@ class HouseTask(GutterTask):
             self._queue, self._queue_kind = stops_of(skills), 'inspect'
             return self._run_queue(pose, limits, self.decide_note)
         return skills, limits, self.decide_note
+
+    def _trees_seen(self, limits: Limits, same: float = 0.5) -> np.ndarray:
+        """
+        Return the points of the voxel map within `same` of the trees' zones in limits.
+
+        What the frames in flight saw of them, for what hides a gutter from the side:
+        the scans miss branches that stand apart. In Gazebo (20261220-102811) two of
+        tree_corner's spruce stood before a piece of the south gutter that the scans
+        said would show whole; half of it did. The frames flown during the survey had
+        seen them.
+        """
+        pts = self.voxels.occupied() if self.voxels is not None else np.empty((0, 3))
+        held = np.zeros(len(pts), bool)
+        for z in limits.no_fly:
+            if isinstance(z, HeightField) and z.name in (SEEN_OTHER, SEEN_BARE):
+                held |= self._gaps(z, pts, same) <= same
+        return pts[held]
 
     def _eave_pieces(self, hm: HeightMap, pieces: Sequence[EdgePiece],
                      building: np.ndarray) -> List[Skipped]:
@@ -4169,6 +4260,20 @@ class HouseTask(GutterTask):
             out.append(Skipped(f'eave piece {k} of {len(pieces)}', EAVE_PIECES, k, p.start,
                                p.end, why, len(pieces), p.height, points=p.points))
         return out
+
+    def _along_the_outline(self, hm: HeightMap, chosen: Sequence, pieces: Sequence[EdgePiece],
+                           voxels: VoxelMap) -> list:
+        """Return the eaves to photograph, carried on as far as the outline has them (run_on)."""
+        from .outline import run_on, unmeasured
+        told = [q for p in pieces for q in p.points]
+        longer = run_on(chosen, unmeasured(self.outline, hm, list(self.eaves) + list(chosen),
+                                           told, min_length=0.5),
+                        lambda points: voxels.states(points) == FREE)
+        for e, f in zip(chosen, longer):
+            if f.length > e.length + 0.05:
+                self.log(f'[house] {e.name}: carried on from {e.length:.1f} m to '
+                         f"{f.length:.1f} m, as the home's outline from above has it")
+        return longer
 
     def _outline_stretches(self, hm: HeightMap, eaves: Sequence, pieces: Sequence[EdgePiece]
                            ) -> List[Skipped]:

@@ -66,7 +66,7 @@ def _segment_summary(verdicts: List[Verdict]) -> str:
             if g == EAVE_PIECES else
             f"{len(ix)} stretch{'es' if len(ix) > 1 else ''} of the home's outline where no eave "
             'was measured' if g == OUTLINE_STRETCHES else
-            f'{g} segment{"s" if len(ix) > 1 else ""} ' + ', '.join(map(str, sorted(ix)))
+            f'{g} segment{"s" if len(set(ix)) > 1 else ""} ' + ', '.join(map(str, sorted(set(ix))))
             for g, ix in sorted(d.items()))
     # Set aside as a neighbour's: neither judged nor a failure to judge.
     # 判定为邻居家的段：既不是检查结果，也不算没看清。

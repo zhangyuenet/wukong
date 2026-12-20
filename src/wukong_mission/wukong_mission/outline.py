@@ -23,7 +23,7 @@ camera, against the scenes' truth.
 from dataclasses import dataclass, field
 import math
 import time
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -587,6 +587,68 @@ def unmeasured(m: Marked, hm: Any, eaves: Sequence[Any] = (),
             (p, h), (q, _) = ground(a), ground(b)
             out.append(((float(p[0]), float(p[1])), (float(q[0]), float(q[1])),
                         h + hm.ground_level))
+    return out
+
+
+def run_on(eaves: Sequence[Any], stretches: Sequence[Tuple[Sequence[float], Sequence[float],
+                                                           float]],
+           free: Optional[Callable[[np.ndarray], np.ndarray]] = None, off: float = 0.8,
+           gap: float = 1.0, level: float = 0.6, turn_deg: float = 15.0) -> List[Any]:
+    """
+    Return the eaves carried on along the outline where it runs on past their ends.
+
+    stretches: where the outline has an edge and no eave was measured (unmeasured). One
+    that lies on an eave's line (within off), faces as it does, starts within gap of its
+    end and is at its height (within level) is the same edge, not seen: the eave reaches
+    to the stretch's far end, so that its photos are planned as the rest's, or what
+    cannot be photographed is set aside as part of it. On tree_corner (20261219-212417)
+    the west eave was measured from 15.7 m north, the roof's edge marked from 11.9 m, the
+    rest under a spruce. free(points), (north, east, up): whether the air there was seen
+    free. Where it was, on the eave's line at its height, no roof is there, whatever the
+    outline says, and the eave stops.
+    """
+    out = []
+    for e in eaves:
+        if e.length < 1e-6:
+            out.append(e)
+            continue
+        a, b = np.array(e.start[:2], float), np.array(e.end[:2], float)
+        u = (b - a) / e.length
+        lo, hi = 0.0, e.length
+        mine = []
+        for p, q, height in stretches:
+            p, q = np.array(p[:2], float), np.array(q[:2], float)
+            o, way = outward(p, q), (q - p) / max(float(np.linalg.norm(q - p)), 1e-9)
+            if (abs(height - e.height) > level
+                    or o[0] * e.outward[0] + o[1] * e.outward[1] <= 0
+                    or abs(float(way @ u)) < math.cos(math.radians(turn_deg))
+                    or max(abs(float((c - a) @ np.array([-u[1], u[0]]))) for c in (p, q)) > off):
+                continue
+            mine.append(sorted((float((p - a) @ u), float((q - a) @ u))))
+        found = True
+        while found:                    # one stretch may go on from another
+            found = False
+            for s0, s1 in mine:
+                if s0 <= hi + gap and s1 > hi + 1e-6:
+                    hi, found = s1, True
+                if s1 >= lo - gap and s0 < lo - 1e-6:
+                    lo, found = s0, True
+
+        def reached(end: float, to: float) -> float:
+            n = int(abs(to - end) / 0.25)
+            if free is None or n < 1:
+                return to
+            s = end + np.arange(1, n + 1) * 0.25 * (1.0 if to > end else -1.0)
+            xy = a + s[:, None] * u
+            open_at = np.asarray(free(np.column_stack([xy, np.full(n, e.height)])), bool)
+            return to if not open_at.any() else float(s[np.argmax(open_at)]
+                                                      - 0.25 * np.sign(to - end))
+        lo, hi = reached(0.0, lo), reached(e.length, hi)
+        if lo > -1e-6 and hi < e.length + 1e-6:
+            out.append(e)
+            continue
+        ends = [tuple(round(float(v), 3) for v in a + s * u) for s in (lo, hi)]
+        out.append(type(e)(e.name, ends[0], ends[1], e.height, e.side_bearing_deg))
     return out
 
 
