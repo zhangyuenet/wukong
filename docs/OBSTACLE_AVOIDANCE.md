@@ -297,10 +297,11 @@ tree crown or under a porch roof are not.
 **The target's outline first** (2026-12-18; steps 1 to 3 are flown. Of step 4 the corners
 get their heights, after the survey, and roof inside the outline that no scan saw is
 looked at again; a place for another look chosen by the model is not built. Of step 5 the
-survey goes round the outline and the report names what of it was not measured; the
-photos are not planned against it yet). Before, the drone learned the house's outline
-from depth scans taken beside it, 10 m at a time, and planned each survey ring by the
-house as known so far.
+survey goes round the outline, the report names what of it was not measured, and the
+eaves are carried on along it for the photos, with several candidate viewpoints a
+stretch; the model does not choose among those, geometry takes the lowest that shows
+it). Before, the drone learned the house's outline from depth scans taken beside it, 10 m
+at a time, and planned each survey ring by the house as known so far.
 With a neighbour 3.5 m away that order fails: a ring laid out by half a house puts
 stations over the neighbour's roof and over the house's own, a wall seen from the side
 is taken for a tree, and no later scan can say whether a piece belongs to the target.
@@ -435,6 +436,16 @@ viewpoint was found (step 5). Offline the 15 scenes plan without a problem with 
 target marked from above (`mission_check.py --ceiling 30`). With 2 degrees and 0.1 m of
 pose error on `tree_corner`, five runs gave up no station, and two of them reported a
 short eave that is not there.
+
+*The photos planned against it* (2026-12-19, `outline.run_on`,
+`HouseTask._along_the_outline`). An eave whose measured end the outline carries on past,
+on the same line, at the same height and facing the same way, is photographed as far as
+the outline has it, as long as the air on its line was not seen free: what a crown
+hides from the depth cameras is photographed, or set aside segment by segment with the
+reason, as the rest of that eave. For each part of an eave there are then many
+candidate viewpoints, straight out from it and from beside it (L1, the viewpoint ladder);
+one in a margin is dropped and the next taken. A stretch of the outline that carries on
+no eave is reported, not photographed, as before.
 
 Three things were learned on the way to the mark:
 
@@ -769,6 +780,44 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
      middle the first spot with a viewpoint, so its photo reaches as far into the stretch
      as a photo can, and only what no photo reaches is skipped. On tree_corner's west
      gutter, by the spruce, 0.75 m more is photographed than with equal parts.
+
+     *From beside it* (2026-12-19, `pathplan.beside_viewpoints`). What then still has no
+     viewpoint straight out from it is photographed from further along the eave and
+     higher. The camera faces the house squarely, as from straight out, so the gutter runs
+     level across the picture, only not in its middle; looking along a channel hides
+     none of its bottom, so the 60° down are asked across it only. The places every
+     0.5 m along the eave are the candidates, at each height the first one out from the
+     gutter that is free; a photo is planned from the lowest that shows a whole segment, the
+     segment within 0.9 of the picture's half width and nothing seen in the way, and
+     further photos until no place shows another half metre. How high was measured, on
+     photos rendered at 3.2 to 13.5 m above the lip and judged as in flight: up to
+     10.5 m (7.5 mm a pixel) all 125 were judged right, from beside as from straight
+     out, debris 0.3 m long on the channel's bottom among them. At 13.5 m no debris was
+     missed in 56 answers, but a shadow on the ground along the lip was taken for silt
+     in 3 of 84 about clean gutters. So the candidates go up to 10.2 m, and to 13.7 m as
+     the last resort before the side views: a crown 16 m tall, its margin filled along
+     the whole gutter, is passed over at that height. The margins are the same, and
+     every leg there is flown through space seen free.
+
+     That was measured on a scene without trees. A tree's shadow lying in the channel is
+     taken for silt from any height, and the more often the higher: on `tree_corner`'s
+     west gutter, clean, with the spruce's shadow on it, in 3 of 24 answers from 4.7 m
+     above the lip, 5 from 7.7 m, 10 from 10.2 m and 14 from 13.7 m. Flying lower does not
+     solve it; telling a shadow from debris is open.
+
+     A viewpoint that comes to lie within a margin on the way, as more of a crown is
+     seen, is replaced (2026-12-20, `HouseTask._next_viewpoint`): its segment is planned
+     again by itself with what is known by then, once, and only with none left is it
+     reported as not inspected.
+
+     *Where the gutter is in such a photo* (2026-12-20, `geometry.gimbal_view`). Near
+     straight down the gimbal's roll and yaw are nearly the same turn: half a degree of
+     tilt reads as 10 degrees of roll, with a yaw of as much against it, which the
+     mission does not use. Taken as a turn of the picture, the roll left what lies in the
+     middle in place and put what lies 5 m aside up to 1.9 m off: the part cut out to
+     judge showed the spruce or the ground. What follows the vehicle's heading is the
+     picture's right side. Placed by that, the gutter was within 0.06 m of where it was
+     expected on each of 218 photos from above of nine flights.
   1. **Front, camera level**: the standard viewpoint until 2026-12-04, 4.5 m from the
      eave. It shows the gutter's outer face and what stands above the lip; a section seen
      only this way is reported as partly inspected, never as clean.
@@ -790,7 +839,13 @@ The existing `check_plan()` already supports boxes, rotated boxes and cylinders.
      another building may hide some of that building, its edge too: there it counts as
      the building's edge at the lowest edge near it (`HouseTask._against`; in Gazebo
      the spruce trimmed to tree_corner's neighbour hid the neighbour's front corner, 2.6
-     m from the nearest part of it seen). Until 2026-12-03 a point counted as seen only if
+     m from the nearest part of it seen). Since 2026-12-20 the prediction looks at the
+     last stretch before the gutter too, 0.3 m above the line of sight, and holds for
+     views from the front as well: what stands against the gutter and higher than it
+     hides it. The conifer against `tree_corner`'s south gutter was passed over before,
+     and 0.5 to 0.9 m of gutter inside it was photographed from the side in three flights
+     of three, for pictures of the tree; now it is reported as not inspected.
+     Until 2026-12-03 a point counted as seen only if
      the line to it kept the margin from every other building: that gave up every view
      of a gutter facing a neighbour 3.5 m away, also those where the neighbour's gutter
      is below or beside the part judged.
@@ -896,6 +951,12 @@ to fit the house. Extend this to:
   are, and a roof seen in them can stand a little off. A dense crown's is left out too:
   the scans see it whole. Replayed, no recorded house flight makes another decision for
   it.
+- **And the top of a dense crown** (2026-12-20): the scans see its sides whole, but look
+  from too low to see its tip. What was seen in flight over a dense crown's cells, within
+  0.5 m sideways of them and higher, is that crown and keeps its 3 m. With photos taken
+  from up to 13.7 m above the gutter this matters: in Gazebo the scans had
+  `tree_corner`'s spruce 14.0 m tall, the frames on the way its 16 m, and a photo was
+  taken 2.6 m from the tip. What was seen beside the crown stays left out.
 
 **No "free-ray capping"**: M3's `heightmap.FreeSpace` records, for each horizontal cell,
 the lowest height a ray crossed, and takes everything in the cell to be lower. This holds

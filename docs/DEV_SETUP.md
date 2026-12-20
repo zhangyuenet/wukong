@@ -253,7 +253,8 @@ repository). It flies with PX4's gimbal airframe (4019). The down-looking camera
 `/depth_down/image`, the gimbal camera `/gimbal/image_raw`; a `TakePhoto` with
 `gimbal_pitch` turns the gimbal and waits until PX4 measures it there. Since 2026-12-05 the
 mission photographs each gutter section from above with the gimbal camera where a
-viewpoint above is free (`pathplan.above_viewpoint`), and from the side otherwise; it
+viewpoint above is free (`pathplan.above_viewpoint`; since 2026-12-19 also from beside it
+and higher, `pathplan.beside_viewpoints`), and from the side otherwise; it
 scans with both depth cameras once the down camera's camera info has come
 (`GutterTask.has_down_camera`), maps both cameras' frames in flight, comes straight down
 where the down camera has seen the column free, and surveys from above the roof's edge

@@ -339,7 +339,9 @@ class AboveConfig:
     # reaches, debris of 0.3 m on the channel's bottom among them. At 13.5 m (9.7 mm) no
     # debris was missed in 56 answers, but a shadow on the ground beside the lip was
     # taken for silt in 3 of 84: for where nothing nearer is free, a crown's margin over
-    # all of a gutter, better than not inspected.
+    # all of a gutter, better than not inspected. No tree stood there: a tree's shadow in
+    # the channel is taken for silt from any height, the more often the higher
+    # (OBSTACLE_AVOIDANCE.md, L1).
     farther: Tuple[float, ...] = tuple(8.2 + 0.5 * k for k in range(12))   # m above the lip
     beside_step: float = 0.5        # m between the places along the eave tried
     in_picture: float = 0.9         # of the picture's half width, for the stretch's far end
