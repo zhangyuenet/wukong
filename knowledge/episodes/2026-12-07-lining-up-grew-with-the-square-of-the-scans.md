@@ -113,3 +113,13 @@ that pairs every item with every other out of a decision with a deadline: keep s
 that add up, and take one item away. To find why a step is slower in flight than
 offline, log the thread's processor time beside the time: it tells work that costs more
 from a thread kept waiting.
+
+## Correction (2026-12-19)
+
+One of the 53 surveys whose eaves were measured, `log/eval_m2/20261206-030808/tree_corner`
+with 106 scans, was read with most scans given another's pose
+(2026-12-19-scan-100-before-scan-11). Measured again with that day's code it misses one
+eave, not two, before the change and after it alike. So the totals are 54 missed and 6
+extra before, 53 and 7 after; the comparison stands. The headings against the truth came
+from the first 22 surveys done of the list, where this one was the 35th, and left out
+scans that do not fit the scene.

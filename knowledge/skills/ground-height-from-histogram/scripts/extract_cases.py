@@ -74,7 +74,8 @@ def main() -> None:
     index = []
     for c in CASES:
         z = np.load(os.path.join(REPO, c['run'], 'mission', 'scans.npz'))
-        names = sorted(k for k in z.files if k.startswith('scan'))[:c['upto'] + 1]
+        names = sorted((k for k in z.files if k.startswith('scan')),
+                       key=lambda k: int(k[4:]))[:c['upto'] + 1]
         clouds = [z[k].astype(np.float32) for k in names]
         points = np.concatenate(clouds)
         scan = np.concatenate([np.full(len(p), i, np.uint16) for i, p in enumerate(clouds)])
