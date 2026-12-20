@@ -105,6 +105,7 @@ LIP = 0.13
 FLAT_WIDTH = 0.13
 NEAREST_BAND = 1.5     # m: gutters this much further than the nearest one are not judged
 NOT_INSPECTED = ('skipped', 'neighbour')
+OUTLINE = 'outline stretches'      # wukong_mission.inspection.OUTLINE_STRETCHES
 
 
 def _excused(g: dict, gimbal: bool = True) -> List[Tuple[float, float, str]]:
@@ -549,6 +550,11 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None,
                 main = max(parts, key=lambda q: q[2] - q[1])[0]
                 rows.append((main['name'], x['segment'], 'skip (the scene)', said, True,
                              p.get('findings', '')))
+                continue
+            if not parts and x['gutter'] == OUTLINE:
+                # The home's edge was not measured there, the report says, and a gutter
+                # may hang: none does. Nothing is claimed, so nothing is wrong.
+                rows.append((x['gutter'], x['segment'], '(no gutter there)', said, True, ''))
                 continue
         if said != 'skipped':
             for g, lo, hi in parts:

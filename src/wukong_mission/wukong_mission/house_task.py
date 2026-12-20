@@ -52,8 +52,8 @@ from wukong_perception.voxels import Column, FREE, VoxelConfig, VoxelMap
 from .explore import (back_along, ExploreConfig, FRAME_SIDE_DEG, FRAME_VIEW_DEG,
                       legs_facing_ahead, reach, sloped, Stop, stops_of, too_steep)
 from .gutter_task import DOWN_LABEL, GutterRequest, GutterTask, matching_gutters
-from .inspection import (EAVE_PIECES, InspectionConfig, lengthened, plan_inspection, Skipped,
-                         surfaces_from_heightmap)
+from .inspection import (EAVE_PIECES, InspectionConfig, lengthened, OUTLINE_STRETCHES,
+                         plan_inspection, Skipped, surfaces_from_heightmap)
 from .judge import Judge
 from .pathplan import CAMERA_ABOVE_BODY, Planner, PointSight, route_home
 from .prior import (agreed_pieces, building_labels, heights_at, measured_as_given,
@@ -85,6 +85,7 @@ ROOF_LOOK = 'roof look'
 LOOK_AT = 'what was measured'
 WHAT_IT_IS = 'what it is'
 UNSEEN_HOUSE = 'house (not seen yet)'   # no-fly zone of the building's unseen cells
+MARKED_OTHERS = 'other buildings (marked from above)'   # for choosing stations only
 SEEN_BUILDINGS = 'buildings (seen)'      # no-fly zones of what was seen
 SEEN_OTHER = 'trees and the rest (seen)'
 SEEN_BARE = 'bare crowns (seen)'
@@ -256,6 +257,15 @@ class SurveyConfig:
     # 屋面轮廓外侧什么都没看到、且沿轮廓至少 unseen_edge 长的地方（门廊的边缘，低而
     # 靠前，低圈看过去被树冠挡住），像屋顶站点那样再到屋面上方看一次。
     unseen_edge: float = 1.0            # m
+    # ...and then over what of the roof, inside the outline marked from above, no survey
+    # scan saw (the top ring, _top_stations): for each piece of it top_reach round with at
+    # least top_area not seen, where the drone may stand nearest it, top_near off at most
+    # (the down camera's wider side sees 4.6 m ahead, 6 m below) and top_apart from where
+    # one stood before.
+    top_reach: float = 3.0              # m
+    top_area: float = 2.0               # m^2
+    top_near: float = 4.5               # m
+    top_apart: float = 2.0              # m
     # Photograph this far past a party wall read from the overview photo, so
     # that the boundary between the homes shows in the picture (in Gazebo the
     # reading was up to 1.1 m off; 1.0 m missed one). The part past it is judged
@@ -618,7 +628,12 @@ class HouseTask(GutterTask):
         self.alignment: Optional[Alignment] = None
         self._aligned: Optional[Tuple[int, list]] = None   # (scans seen, scans lined up)
         self.rect: Optional[Rectangle] = None          # what the survey goes round
-        self.full_rect: Optional[Rectangle] = None     # the whole building seen so far
+        # The whole building: as seen so far (seen_rect), and, once the model has marked
+        # it from above, with the rest of its outline (_update_building).
+        self.full_rect: Optional[Rectangle] = None
+        self.seen_rect: Optional[Rectangle] = None
+        self._whole: Optional[Rectangle] = None        # with the outline, if it is used
+        self._others_cache: Optional[tuple] = None     # see _marked_others
         # Progress round the building is measured about this point, fixed after
         # discovery: the outline's centre moves as more of the building is seen.
         # 绕行进度以发现阶段确定的固定点为参考；外接矩形的中心会随着看到更多而移动。
@@ -678,8 +693,9 @@ class HouseTask(GutterTask):
         # The target marked from above (_top_view): the photo just taken, as on_photo
         # got it with the wall time, each answer placed (outline.Marked), and the
         # last one that gave an outline, its corners given their heights after the
-        # survey (_measure_outline). Kept and saved (outline.json); nothing is planned
-        # by it yet.
+        # survey (_measure_outline). Saved (outline.json). The survey goes round it
+        # (_update_building), and what of it no eave was measured along goes in the
+        # report (_outline_stretches).
         self._top_photo: Optional[Tuple[str, tuple, float]] = None
         self._top_views = 0
         self.marks: list = []
@@ -1020,9 +1036,9 @@ class HouseTask(GutterTask):
         of the flight in outline.json, for the evaluator to score against the truth
         (sim/outline_check.py --flight). Where the picture cuts the outline, or its
         middle is not below the drone, another photo is taken from above that middle
-        (SurveyConfig.top_view_off). Then the flight goes on as before: nothing is
-        planned by the outline yet, and no answer, nor a failure to answer, changes
-        what the drone keeps away from.
+        (SurveyConfig.top_view_off). The survey then goes round it (_update_building);
+        without one, round what is measured. No answer, nor a failure to answer, lets the
+        drone nearer to anything.
         """
         from . import outline as ol
         s = self.survey
@@ -1078,7 +1094,7 @@ class HouseTask(GutterTask):
 
         Placed on one level, the building's top as discovery saw it, the corners of a
         low wing lay up to 1.6 m too near the point below the camera (tree_corner,
-        2026-12-18). Saved with the outline; nothing is planned by it yet.
+        2026-12-18). Saved with the outline.
         """
         if self.outline is None:
             return
@@ -2198,12 +2214,74 @@ class HouseTask(GutterTask):
         return found[0] if found else None
 
     def _update_building(self, hm: HeightMap, target) -> None:
-        self.full_rect = building_rectangle(hm, target)
+        """
+        Take up what is known of the building by now: its rectangle, what to go round, its top.
+
+        As measured so far, until the house has been judged. From then on, where the
+        model has marked it from above, the rectangle round its outline and what was
+        measured of it (outline.around): a survey laid out by the part seen so far put
+        its stations over the neighbour and gave them up, three flights in a row
+        (tree_corner in Gazebo, 2026-12-19). What keeps the drone away from the part not
+        seen yet covers both (_unknown_cells), so the outline only adds to it.
+        """
+        self.seen_rect = building_rectangle(hm, target)
+        self._whole = self._whole_home(hm, target)
+        self.full_rect = self._whole or self.seen_rect
         self.rect = self.full_rect
         if self.is_row:
             self._end_unit_from_depth(hm)
             self.rect = self._row_window(self.full_rect)
         self.building_top = target.top + hm.ground_level
+
+    def _whole_home(self, hm: HeightMap, target) -> Optional[Rectangle]:
+        """Return the rectangle round the outline marked and what was measured, if there is one."""
+        if self.outline is None or self.house is None or self.is_row:
+            return None
+        from .outline import around
+        r = around(self.outline, (np.argwhere(target.cells) + 0.5) * hm.res
+                   + np.array(hm.origin, float))
+        first = self.ring == 'high' and not self.stations and not self._roof_looks
+        if first:
+            # Progress is counted from here on: about the middle of the whole home, not
+            # of the corner discovery saw.
+            if r is not None:
+                self.anchor = r.center
+            self.log('[house] the survey goes round '
+                     + ('what was measured: the outline from above is not of it, or not whole'
+                        if r is None else
+                        f'the outline from above: {_long_axis(r).length:.1f} x '
+                        f'{_long_axis(r).width:.1f} m about N {r.center[0]:.1f} '
+                        f'E {r.center[1]:.1f}'))
+        return r
+
+    def _marked_others(self, hm: HeightMap, res: float = 0.5) -> Tuple[HeightField, ...]:
+        """
+        Return the other buildings the model marked from above, as tall as any may stand.
+
+        For choosing where to stand only (_next_station): a station over a neighbour not
+        measured yet would be given up on the way there. With outline.OFF more margin
+        than a building's, what such an outline may lie off: a station moved to the very
+        edge of the margin was given up too (tree_corner offline). What the drone keeps
+        away from stays what is measured and what was not seen.
+        """
+        if self.outline is None or not self.outline.whole:
+            return ()
+        top = self._tallest(hm)
+        key = (id(self.outline), hm.origin, round(top, 2))
+        if self._others_cache is None or self._others_cache[0] != key:
+            from .outline import beyond, OFF
+            cells = {}
+            for shape in self.outline.beside('others'):
+                lo = np.floor((shape.min(axis=0) - hm.origin) / res).astype(int)
+                hi = np.ceil((shape.max(axis=0) - hm.origin) / res).astype(int)
+                ij = np.array([(i, j) for i in range(lo[0], hi[0]) for j in range(lo[1], hi[1])])
+                if len(ij):
+                    at = np.array(hm.origin, float) + (ij + 0.5) * res
+                    cells.update({(int(i), int(j)): top for i, j in ij[beyond(at, shape) <= 0.0]})
+            zone = HeightField(hm.origin, res, cells, MARKED_OTHERS,
+                               self.world.limits.margin + OFF)
+            self._others_cache = (key, (zone,) if cells else ())
+        return self._others_cache[1]
 
     def _row_window(self, r: Rectangle, around_unit: float = 2.0) -> Rectangle:
         """
@@ -2496,7 +2574,7 @@ class HouseTask(GutterTask):
             return ()
         hm = self._prior_seen
         each = tuple(sorted((k, v.shift, v.error) for k, v in self._prior_each.items()))
-        key = (self.placement, self.full_rect, id(hm), each)
+        key = (self.placement, self.seen_rect, self.full_rect, id(hm), each)
         if self._prior_cache is None or self._prior_cache[0] != key:
             target = self._prior_target()
             seen = measured_as_given(p, self.placement, hm) if hm is not None else None
@@ -2507,10 +2585,16 @@ class HouseTask(GutterTask):
         return self._prior_cache[1]
 
     def _prior_target(self) -> np.ndarray:
-        """Return the prior's cells of the house to inspect, where the prior now lies."""
+        """
+        Return the prior's cells of the house to inspect, where the prior now lies.
+
+        By the house as measured: they are no no-fly zone, so the model's outline has no
+        say in which they are.
+        """
         near = self.hint.approx_center if self.hint is not None else self.start
         return target_mask(self.prior, self.world.limits.lot, near, self.placement.shift,
-                           around=self.full_rect)
+                           around=self.seen_rect if self.seen_rect is not None
+                           else self.full_rect)
 
     def _prior_on(self, hm: HeightMap
                   ) -> Tuple[Optional[np.ndarray], Optional[np.ndarray], float]:
@@ -3101,12 +3185,18 @@ class HouseTask(GutterTask):
         return tuple(z for _, z in out)
 
     def _off_the_house(self, p: Tuple[float, float], gap: float) -> bool:
-        """Return whether p lies more than gap outside the house's outline (False if unknown)."""
-        r = self.full_rect
-        if r is None:
-            return False
-        u, w = r.to_uv(p)
-        return abs(u) > r.length / 2 + gap or abs(w) > r.width / 2 + gap
+        """
+        Return whether p lies more than gap outside the house (False if it is not known).
+
+        Outside what was measured of it and outside its outline from above, where there is
+        one: what it calls off the house may get a building's margin, the narrower.
+        """
+        rects = [r for r in (self.seen_rect, self.full_rect) if r is not None]
+        for r in rects:
+            u, w = r.to_uv(p)
+            if abs(u) <= r.length / 2 + gap and abs(w) <= r.width / 2 + gap:
+                return False
+        return bool(rects)
 
     @staticmethod
     def _gaps(z: HeightField, pts: np.ndarray, reach: float) -> np.ndarray:
@@ -3186,6 +3276,12 @@ class HouseTask(GutterTask):
         spots = [r.to_ne(u0 + a * res, -hv + b * res)
                  for a in range(int((r.length + lo + hi) / res) + 1)
                  for b in range(int(2 * hv / res) + 1)]
+        m = self.seen_rect
+        if m is not None and m is not self.full_rect and not self.is_row:
+            # What was measured of it too, where the outline from above leaves some out.
+            spots += [m.to_ne(-m.length / 2 - 1.0 + a * res, -m.width / 2 - 1.0 + b * res)
+                      for a in range(int((m.length + 2.0) / res) + 1)
+                      for b in range(int((m.width + 2.0) / res) + 1)]
         # As high as anything may stand here: the tallest house allowed, or 2 m above
         # the highest building seen over this ground if that is lower (not a crown
         # reaching in over it: tree_corner's spruce, 11.9 m). A house stands on
@@ -3305,13 +3401,13 @@ class HouseTask(GutterTask):
         the inspection is planned. Class A+D flies the roof ring between them,
         where the high ring could not stand (_roof_stations), and after the low
         ring goes above the roof where nothing past its edge was seen yet
-        (_edge_stations).
+        (_edge_stations), then over what of the roof itself was not (_top_stations).
         """
         s, lim = self.survey, self.world.limits
         if self.stations + len(self._roof_looks) >= s.max_stations:
             return self._after_survey(pose)
         ground = hm.ground_level
-        roof = self.ring in ('roof', 'edge')
+        roof = self.ring in ('roof', 'edge', 'top')
         if self.ring == 'low':
             offset, alt = s.low_offset, ground + s.low_altitude
         elif roof:
@@ -3322,6 +3418,9 @@ class HouseTask(GutterTask):
                       lim.max_altitude)
         limits = self._survey_limits(hm)
         planner = Planner(limits, home=self.start)
+        marked = self._marked_others(hm)
+        chooser = planner if not marked else Planner(
+            dataclasses.replace(limits, no_fly=limits.no_fly + marked), home=self.start)
         here = self._plan_start(pose, planner)
         # Angles round from where the drone is: progress counts the way round to
         # here already, and backing out retraces it. 角度从飞机所在处算：progress 已
@@ -3335,7 +3434,12 @@ class HouseTask(GutterTask):
         candidates = []
         keep_off = self.world.limits.margin + 1.0
         wide = None                         # the planner for stations moved (_wider)
-        if self.ring == 'edge':
+        if self.ring == 'top':
+            # In the order given, not the way round: each is chosen by what is left to see.
+            candidates = [(k * 1e-6, (*at, round(alt, 2)), face)
+                          for k, (at, face) in enumerate(self._top_stations(planner))]
+            stations = []
+        elif self.ring == 'edge':
             stations = self._edge_stations()
         elif roof:
             stations = self._roof_stations()
@@ -3369,9 +3473,9 @@ class HouseTask(GutterTask):
             if (abs(u) < self.full_rect.length / 2 + keep_off
                     and abs(v) < self.full_rect.width / 2 + keep_off):
                 continue
-            if not planner.free((n, e, alt)):
+            if not chooser.free((n, e, alt)):
                 if wide is None:
-                    wide = self._wider(planner)
+                    wide = self._wider(chooser)
                 moved = self._station_near(wide, (n, e), alt, offset)
                 if moved is None:
                     continue
@@ -3420,6 +3524,12 @@ class HouseTask(GutterTask):
             self.ring, self.progress = 'edge', 0.0
             self.log(f'[house] low ring done after {self.stations} stations; above the roof '
                      'next, where nothing past its edge was seen')
+            return self._next_station(pose, hm)
+        if (self.ring in ('low', 'edge') and self.has_down_camera()
+                and self._top_stations(planner)):
+            self.log(f'[house] {self.ring} ring done after {self.stations} stations; above the '
+                     'roof next, over what of it was not seen')
+            self.ring, self.progress = 'top', 0.0
             return self._next_station(pose, hm)
         self.log(f'[house] survey done: {self.stations} stations'
                  + (f', {len(self._roof_looks)} roof look(s)' if self._roof_looks else ''))
@@ -3503,6 +3613,64 @@ class HouseTask(GutterTask):
         for (n, e), (dn, de) in unseen_stretches(hm, cells, s.unseen_edge, s.roof_spacing):
             out.append(((round(n - dn * s.roof_inset, 2), round(e - de * s.roof_inset, 2)),
                         (round(n + dn * 10.0, 2), round(e + de * 10.0, 2))))
+        return out
+
+    def _top_stations(self, planner: Planner
+                      ) -> List[Tuple[Tuple[float, float], Tuple[float, float]]]:
+        """
+        Return stations above the roof over what of it was not seen yet: (position, face).
+
+        Inside the outline marked from above it is all roof, seen or not. Rings round
+        the whole home pass a wing 8 m off: the main roof behind it, and the main eave over
+        the wing, are out of the depth cameras' range from there, and nothing measured
+        tells that they are missing (two_storey offline, 2026-12-19: 7 m of eave over
+        the garage, neither photographed nor reported). The largest piece first, facing
+        its middle: from above it if the drone may stand there, else from the nearest place
+        it may. Roof not seen may stand as tall as any house, so a large piece is seen
+        from its side first, and what is left of it from further in next.
+        """
+        hm = self._heightmap(survey_only=True) if self._whole is not None else None
+        if hm is None:
+            return []
+        from .outline import beyond
+        s, r = self.survey, _long_axis(self._whole)
+        alt = self._roof_altitude()
+        poly = np.array(self.outline.outline)
+        res = 0.5
+        lo, hi = poly.min(axis=0), poly.max(axis=0)
+        at = np.stack(np.meshgrid(np.arange(lo[0] + res / 2, hi[0], res),
+                                  np.arange(lo[1] + res / 2, hi[1], res), indexing='ij'),
+                      axis=-1).reshape(-1, 2)
+        at = at[beyond(at, poly) <= 0.0]
+        seen = _dilate_mask(np.isfinite(hm.top), max(1, int(round(s.seen_fill / hm.res))))
+        ij = np.floor((at - np.array(hm.origin)) / hm.res).astype(int)
+        on = (ij >= 0).all(axis=1) & (ij < np.array(seen.shape)).all(axis=1)
+        known = np.zeros(len(at), bool)
+        known[on] = seen[ij[on, 0], ij[on, 1]]
+        left = at[~known]
+        stood = [g[:2] for ring, _, g in self._faces.values() if ring == 'top']
+        stood += [p[:2] for p in self._skipped_stations]
+        out = []
+        while len(left) * res ** 2 >= s.top_area:
+            near = np.linalg.norm(left[:, None] - left[None], axis=2) <= s.top_reach
+            k = int(near.sum(axis=1).argmax())
+            if near[k].sum() * res ** 2 < s.top_area:
+                break
+            mid = left[near[k]].mean(axis=0)
+            left = left[~near[k]]
+            for p in [mid, *sorted(at, key=lambda q: math.dist(q, mid))]:
+                off = math.dist(p, mid)
+                if off > s.top_near:
+                    break
+                spot = (round(float(p[0]), 2), round(float(p[1]), 2))
+                if any(math.dist(spot, q) < s.top_apart for q in stood) \
+                        or not planner.free((*spot, alt)):
+                    continue
+                # Above its middle there is nothing to face: along the house, inwards.
+                u, v = r.to_uv(spot)
+                face = (mid if off > 0.5 else r.to_ne(u + (10.0 if u <= 0.0 else -10.0), v))
+                out.append((spot, (round(float(face[0]), 2), round(float(face[1]), 2))))
+                break
         return out
 
     @staticmethod
@@ -3959,6 +4127,8 @@ class HouseTask(GutterTask):
         if unit_rect is not None:
             self._mark_home(targets, walls)
         pieces = self._eave_pieces(hm, rest, target.cells)
+        if names is None and not self.is_row:
+            pieces += self._outline_stretches(hm, list(self.eaves) + chosen, rest)
         self.targets, self.skipped = targets, skipped + pieces
         for sk in skipped:
             self.log(f'[house] skipping {sk.label}: {sk.reason}')
@@ -3966,7 +4136,7 @@ class HouseTask(GutterTask):
             self.log(f'[house] not inspected, {sk.label}: {sk.reason}')
         self.decide_note = (f'{len(targets)} gutter segment(s) to photograph'
                             + (f', {len(skipped)} skipped' if skipped else '')
-                            + (f'; {len(pieces)} piece(s) of eave not measured, not inspected'
+                            + (f'; {len(pieces)} stretch(es) of edge not measured, not inspected'
                                if pieces else ''))
         if self.survey.seen_free_only:
             self._queue, self._queue_kind = stops_of(skills), 'inspect'
@@ -3998,6 +4168,33 @@ class HouseTask(GutterTask):
                    'photo of; a gutter may hang there')
             out.append(Skipped(f'eave piece {k} of {len(pieces)}', EAVE_PIECES, k, p.start,
                                p.end, why, len(pieces), p.height, points=p.points))
+        return out
+
+    def _outline_stretches(self, hm: HeightMap, eaves: Sequence, pieces: Sequence[EdgePiece]
+                           ) -> List[Skipped]:
+        """
+        Return the stretches of the outline marked from above that nothing accounts for.
+
+        outline.unmeasured: along which no eave was measured or carried on, no gable was
+        seen and no piece of edge is reported. On tree_corner in Gazebo (2026-12-19) the
+        west eave was measured over 5 to 6 of its 10.7 m, the rest under a spruce, and
+        the report said nothing of it: what the depth never saw, only the picture from
+        above told of. Not inspected, then, and the report says where.
+        """
+        if self._whole is None:
+            return []
+        from .outline import outward, unmeasured
+        left = unmeasured(self.outline, hm, eaves, [q for p in pieces for q in p.points])
+        out = []
+        for k, (a, b, height) in enumerate(left, 1):
+            dn, de = outward(a, b)
+            side = compass(math.degrees(math.atan2(de, dn)))
+            up = height - hm.ground_level
+            why = (f"{math.dist(a, b):.1f} m of the home's outline as marked from above, about "
+                   f'{up:.1f} m up, facing {side}: no eave was measured there; a gutter may '
+                   'hang there')
+            out.append(Skipped(f'outline stretch {k} of {len(left)}', OUTLINE_STRETCHES, k,
+                               a, b, why, len(left), height))
         return out
 
     @staticmethod

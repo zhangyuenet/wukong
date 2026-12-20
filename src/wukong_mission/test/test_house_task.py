@@ -1382,6 +1382,151 @@ def test_after_the_survey_the_outline_has_its_heights_and_the_plan_is_the_same(t
     assert all(abs(h - 6.0) < 0.1 for _, _, h, _ in saved['corners'])
 
 
+def _marked(t, roof, others=(), level=6.0, **answer):
+    """Give a task the outline of a roof marked from above, and judge the house detached."""
+    from wukong_mission import outline
+    over = (15.0, 0.0, 30.0, 0.0, 0.0, 0.0, math.radians(-90.0), 0.0)
+    a = _roof_answer(roof, over, level)
+    a['others'] = [_roof_answer(o, over, level)['target'] for o in others]
+    a.update(answer)
+    t.outline = outline.place('a.jpg', over, 1.0, a, level)
+    t.marks = [t.outline]
+    t.house = type('C', (), {'unit': None, 'end_unit': None})()
+
+
+WHOLE = [(21.0, 7.0), (21.0, -7.0), (11.0, -7.0), (11.0, 7.0)]
+
+
+def _front_seen():
+    """Return a task that has seen the front 3 m of a house 10 m deep, and its height map."""
+    n, e = np.meshgrid(np.arange(-6.0, 10.5, 0.2), np.arange(-14.0, 14.0, 0.2))
+    ground = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', facing=0.0)
+    t.depth = _Scans(ground, _block((12.5, 0.0), (3.0, 14.0), 6.0))
+    return t, t._heightmap()
+
+
+def test_once_the_house_is_judged_the_survey_goes_round_its_outline_from_above():
+    t, hm = _front_seen()
+    _marked(t, WHOLE)
+    judged, t.house = t.house, None
+    t._update_building(hm, t._target(hm))
+    assert min(t.rect.length, t.rect.width) < 4.0                # before that: what was seen
+    t.house = judged
+    t._update_building(hm, t._target(hm))
+    assert t.rect is t.full_rect
+    assert sorted((t.rect.length, t.rect.width)) == pytest.approx([10.0, 14.0], abs=0.3)
+    assert t.anchor == pytest.approx((16.0, 0.0), abs=0.2)       # progress about its middle
+    # Cut by the picture, or one of a row, it lays nothing out.
+    for wrong in ({'cut_by_picture': True}, {'kind': 'row'}):
+        _marked(t, WHOLE, **wrong)
+        t._update_building(hm, t._target(hm))
+        assert min(t.rect.length, t.rect.width) < 4.0
+
+
+def test_an_outline_only_adds_to_what_the_drone_keeps_away_from():
+    """Wrong, it leaves out half of what was measured: that half still counts as before."""
+    def closed(t):
+        cells = t._unknown_cells(hm, 0.5).cells
+        return {(hm.origin[0] + (i + 0.5) * 0.5, hm.origin[1] + (j + 0.5) * 0.5)
+                for i, j in cells}
+    t, hm = _front_seen()
+    t._update_building(hm, t._target(hm))
+    before = closed(t)
+    half = [(21.0, 2.0), (21.0, -7.0), (11.0, -7.0), (11.0, 2.0)]
+    shed = [(14.0, 4.0), (14.0, 7.5), (10.0, 7.5), (10.0, 4.0)]     # on the measured half
+    _marked(t, half, [shed])
+    t._update_building(hm, t._target(hm))
+    assert t.full_rect.to_uv((12.5, 6.5)) != pytest.approx((0, 0))
+    after = closed(t)
+    reach = {p for p in before if not any(math.dist(p, q) < 0.5 for q in after)}
+    assert not reach                                             # nothing opened
+    assert any(n > 19.0 for n, _ in after) and not any(n > 16.0 for n, _ in before)
+    # Nor does what was measured of the house pass for a neighbour's, its margin less.
+    assert not t._off_the_house((12.5, 6.5), 1.0) and t._off_the_house((12.5, 12.0), 1.0)
+
+
+def test_no_ring_station_stands_over_a_building_marked_beside_the_home():
+    from wukong_mission.house_task import MARKED_OTHERS
+    from wukong_mission.outline import OFF
+    beside = [(22.0, -10.5), (22.0, -20.0), (12.0, -20.0), (12.0, -10.5)]
+    t, hm = _front_seen()
+    _marked(t, WHOLE, [beside])
+    t._update_building(hm, t._target(hm))
+    zone, = t._marked_others(hm)
+    assert zone.name == MARKED_OTHERS and zone.margin == t.world.limits.margin + OFF
+    assert zone.contains(17.0, -15.0, t._tallest(hm)) and not zone.contains(17.0, -8.0, 1.0)
+    assert t._marked_others(hm)[0] is zone                       # worked out once
+    chosen = []
+    t._to_station = lambda pose, here, planner, limits, goal, *_: chosen.append(
+        (goal, limits)) or None
+    t._after_survey = lambda pose: (None, None, '')
+    t.survey = dataclasses.replace(t.survey, seen_free_only=False)
+    t._next_station((1.5, 0.0, 6.0, 0.0), hm)
+    high = [g for g, _ in chosen]
+    assert high and not any(12.0 - 3.0 < n < 22.0 + 3.0 and -23.0 < e < -7.5 for n, e, _ in high)
+    # For choosing only: what the way is checked against holds nothing of it.
+    assert not any(z.name == MARKED_OTHERS for _, lim in chosen for z in lim.no_fly)
+
+
+def test_roof_inside_the_outline_that_no_scan_saw_is_looked_at_from_above():
+    """two_storey offline: the main roof behind the garage was out of range all round."""
+    t, hm = _front_seen()
+    open_air = Planner(t.world.limits, home=t.start)
+    t._update_building(hm, t._target(hm))
+    assert t._top_stations(open_air) == []                       # no outline, nothing to miss
+    _marked(t, WHOLE)
+    t._update_building(hm, t._target(hm))
+    over = t._top_stations(open_air)                             # 7 m by 14 m not seen
+    assert 2 <= len(over) <= 8
+    for (n, e), face in over:
+        assert 14.0 < n < 21.0 and abs(e) < 7.0
+        assert math.dist((n, e), face) == pytest.approx(10.0, abs=0.1)
+        assert e * (face[1] - e) <= 0.0                          # along the house, inwards
+    # What was not seen may stand as tall as any house: from beside it, facing it.
+    planner = Planner(t._survey_limits(hm), home=t.start)
+    beside = t._top_stations(planner)
+    assert beside and len(beside) < len(over)
+    for (n, e), face in beside:
+        assert planner.free((n, e, t._roof_altitude()))
+        assert n < 14.0 < face[0] and math.dist((n, e), face) <= t.survey.top_near + 0.01
+    # Not again from where it stood, nor over roof seen since.
+    for k, (at, face) in enumerate(beside):
+        t._faces[f'top ring station {k}'] = ('top', face, (*at, t._roof_altitude()))
+    again = t._top_stations(planner)
+    assert all(math.dist(p, q) >= t.survey.top_apart for p, _ in again for q, _ in beside)
+    t._faces.clear()
+    t.depth.clouds.append(_block((17.5, 0.0), (7.0, 14.0), 6.0))
+    t.depth.labels = ['high ring station 1'] * len(t.depth.clouds)
+    assert t._top_stations(open_air) == []
+
+
+def test_what_of_the_outline_no_eave_was_measured_along_goes_in_the_report(tmp_path):
+    """The back third of the roof was never seen: its edges are named, not left out."""
+    from wukong_mission.inspection import OUTLINE_STRETCHES
+    from wukong_mission.report import skipped_extra
+    n, e = np.meshgrid(np.arange(-6.0, 26.0, 0.2), np.arange(-14.0, 14.0, 0.2))
+    ground = np.column_stack([n.ravel(), e.ravel(), np.zeros(n.size)])
+    ground = ground[(ground[:, 0] < 10.5) | ((ground[:, 0] < 17.0) & (abs(ground[:, 1]) > 7.5))]
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), str(tmp_path),
+                  FakeJudge(), 'x', facing=0.0)
+    t.register = False
+    t.survey = dataclasses.replace(t.survey, seen_free_only=False)
+    t.depth = _Scans(ground, *np.array_split(_block((14.0, 0.0), (6.0, 14.0), 6.0), 4))
+    t.depth.labels = ['look around 1'] + [f'high ring {k}' for k in range(1, 5)]
+    _marked(t, WHOLE)
+    hm = t._heightmap(survey_only=True)
+    t._update_building(hm, t._target(hm))
+    t._after_survey((5.0, -12.0, 6.0, 0.0))
+    named = [sk for sk in t.skipped if sk.gutter == OUTLINE_STRETCHES]
+    assert named and all('no eave was measured there' in sk.reason for sk in named)
+    back, = [sk for sk in named if 'facing north' in sk.reason]
+    assert back.start[0] == pytest.approx(21.0, abs=0.5) and math.dist(back.start, back.end) > 12
+    x = skipped_extra(back, hm.ground_level)
+    assert x['height'] == pytest.approx(6.0, abs=0.2) and 'edge' not in x
+
+
 def test_class_a_d_goes_straight_down_anywhere_and_back_up_only_a_column_it_came_down():
     """docs/OBSTACLE_AVOIDANCE.md section 3: its down camera sees below, nothing sees above."""
     t = _class_a([])

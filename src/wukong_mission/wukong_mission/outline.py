@@ -10,7 +10,8 @@ straight down with the gimbal camera from above the target; mark() draws the poi
 below the drone and a pixel grid on the picture; ask() gets the model's outline in
 the picture's pixels; to_ground() places those pixels on a level plane by the pose
 the photo was taken at; measure() gives each corner the height of the roof the depth
-cameras measured there, and with it its place.
+cameras measured there, and with it its place. The survey goes round the whole of it
+from its first station (around), and unmeasured() says where its edge was not measured.
 
 The outline is a decision, not geometry: it says what belongs to the target. It never
 makes space free and never narrows a margin.
@@ -42,6 +43,12 @@ DROP = 1.0                         # m; as heightmap.edge_cells has it
 CORNER_REACH = 2.5                 # m of a side from which its height at a corner is taken
 CLOSE = 1.0                        # m; a side measured this near a corner has its level there
 STEP_UP = 0.5                      # m; two sides' heights this far apart are two levels
+
+# An outline saved on one level lies this near the roofs at most: a low roof's corners
+# lay up to 1.7 m off on tree_corner, the wing's and the porch's (measure).
+OFF = 1.7                          # m
+MINE = 0.5                         # the share of a building's cells in an outline of it
+TOLD = 0.6                         # m; a piece of edge reported this near says it (unmeasured)
 
 SYSTEM = """\
 You are the eyes of an autonomous drone that inspects the roof gutters of one home. \
@@ -253,6 +260,24 @@ class Marked:
     def ok(self) -> bool:
         return len(self.outline) >= 3
 
+    @property
+    def whole(self) -> bool:
+        """Return whether it outlines one whole home: not a cut one, nor one of a row."""
+        return (self.ok and not self.answer.get('cut_by_picture')
+                and self.answer.get('kind') != 'row')
+
+    def beside(self, what: str = 'others') -> List[np.ndarray]:
+        """Return the outlines it marked besides the target's: others or trees, (N, 2) each."""
+        out = []
+        for shape in self.answer.get(what) or []:
+            px = [(float(p['x']), float(p['y'])) for p in shape]
+            if len(px) < 3:
+                continue
+            at = to_ground(px, self.pose, self.height)
+            if np.isfinite(at).all():
+                out.append(at)
+        return out
+
     def off_centre(self) -> float:
         """Return how far (m) the middle of the outline lies from below the camera."""
         if not self.ok:
@@ -400,6 +425,58 @@ def _levels(sides: Sequence[_End]) -> List[_End]:
     return [min(sides, key=lambda s: (s.count < 2, s.near))]
 
 
+class _Sides(NamedTuple):
+    """The outline's sides looked up in the measured roof (_look_up)."""
+
+    cam: np.ndarray                    # north, east, height above the map's ground
+    px: np.ndarray                     # the corners in the picture, (N, 2)
+    rays: np.ndarray                   # and their rays (_sight)
+    lengths: List[float]               # m; 0 for a side too short to look at
+    along: List[np.ndarray]            # m along each side where it was looked at
+    heights: List[np.ndarray]          # the roof's height at its edge there; nan if unseen
+
+
+def _look_up(m: Marked, hm: Any) -> Optional[_Sides]:
+    """Look each side of the outline up in the height map; None if there is nothing to."""
+    from wukong_perception.heightmap import roof_cells
+    if not m.ok or not np.isfinite(hm.top).any():
+        return None
+    px = np.array(m.pixels)
+    x, y = px[:, 0], px[:, 1]
+    if float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) < 0:
+        px = px[::-1]                  # so that the inside is on the same hand
+    count = len(px)
+    cam, rays = _sight(px, m.pose)
+    cam = cam - np.array([0.0, 0.0, hm.ground_level])
+    roof = roof_cells(hm)[0]
+    off = np.arange(REACH, -REACH - 0.05, -0.1)
+    level = m.height - hm.ground_level
+    out = _Sides(cam, px, rays, [], [], [])
+    for k in range(count):
+        a, b = px[k], px[(k + 1) % count]
+        size = float(np.linalg.norm(b - a))
+        if size < 1.0:
+            out.lengths.append(0.0)
+            out.along.append(np.zeros(0))
+            out.heights.append(np.zeros(0))
+            continue
+        # Metres a pixel at the outline's level; close enough for the steps.
+        mpp = float(np.linalg.norm(rays[(k + 1) % count] - rays[k])) * (cam[2] - level) / size
+        length = size * mpp
+        u = (b - a) / size
+        inward = np.array([-u[1], u[0]])
+        at = np.arange(SPACING / 2, length, SPACING) if length > SPACING else [length / 2]
+        found = []
+        for s in at:
+            line = a + u * (s / mpp) + inward * (off / mpp)[:, None]
+            h = _edge_height(*_first_below(cam, _sight(line, m.pose)[1], hm, roof), off)
+            found.append(math.nan if h is None else h)
+        out.lengths.append(length)
+        out.along.append(np.asarray(at, float))
+        out.heights.append(np.array(found))
+    return out
+
+
 def measure(m: Marked, hm: Any) -> List[Corner]:
     """
     Return the outline's corners at the heights of the roof as the depth cameras measured it.
@@ -415,40 +492,16 @@ def measure(m: Marked, hm: Any) -> List[Corner]:
     the nearest corner's along the outline, and is marked not seen.
     Empty if nothing was measured, or there is no outline.
     """
-    from wukong_perception.heightmap import roof_cells
-    if not m.ok or not np.isfinite(hm.top).any():
+    looked = _look_up(m, hm)
+    if looked is None:
         return []
-    px = np.array(m.pixels)
-    x, y = px[:, 0], px[:, 1]
-    if float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) < 0:
-        px = px[::-1]                  # so that the inside is on the same hand
-    count = len(px)
-    cam, rays = _sight(px, m.pose)
-    cam = cam - np.array([0.0, 0.0, hm.ground_level])
-    roof = roof_cells(hm)[0]
-    off = np.arange(REACH, -REACH - 0.05, -0.1)
-    level = m.height - hm.ground_level
+    cam, rays, count = looked.cam, looked.rays, len(looked.px)
     ends: Dict[Tuple[int, int], _End] = {}          # (side, which of its ends)
-    for k in range(count):
-        a, b = px[k], px[(k + 1) % count]
-        size = float(np.linalg.norm(b - a))
-        if size < 1.0:
+    for k, length in enumerate(looked.lengths):
+        seen = np.isfinite(looked.heights[k])
+        if not seen.any():
             continue
-        # Metres a pixel at the outline's level; close enough for the steps.
-        mpp = float(np.linalg.norm(rays[(k + 1) % count] - rays[k])) * (cam[2] - level) / size
-        length = size * mpp
-        u = (b - a) / size
-        inward = np.array([-u[1], u[0]])
-        at = np.arange(SPACING / 2, length, SPACING) if length > SPACING else [length / 2]
-        found = []
-        for s in at:
-            line = a + u * (s / mpp) + inward * (off / mpp)[:, None]
-            h = _edge_height(*_first_below(cam, _sight(line, m.pose)[1], hm, roof), off)
-            if h is not None:
-                found.append((s, h))
-        if not found:
-            continue
-        along, heights = np.array(found).T
+        along, heights = looked.along[k][seen], looked.heights[k][seen]
         for end, d in ((0, along), (1, length - along)):
             side = _at_end(d, heights)
             if side is not None:
@@ -472,3 +525,182 @@ def measure(m: Marked, hm: Any) -> List[Corner]:
             out.append(Corner(float(n), float(e), float(v.height + hm.ground_level),
                               bool(own[k]) and v.near <= CORNER_REACH))
     return out
+
+
+def unmeasured(m: Marked, hm: Any, eaves: Sequence[Any] = (),
+               told: Sequence[Sequence[float]] = (), min_length: float = 1.0
+               ) -> List[Tuple[Tuple[float, float], Tuple[float, float], float]]:
+    """
+    Return the stretches of the outline where a gutter may hang that no eave says so of.
+
+    eaves: those measured (geometry.Eave), carried on as far as they are photographed or
+    set aside: a place along one of them is dealt with (_along). So is one where the
+    roof's edge was measured climbing, a gable's, and one within TOLD of the points told
+    (north, east): cells of the roof's lower edge reported already. What is left was not
+    measured, or is level and was not told as an eave. hm: as measure has it.
+
+    Each stretch as (start, end, height): (north, east) twice, in the order that has the
+    house on the same hand all round (outward), and how high the edge is taken to be
+    there, the pose's height of the nearest corner (measure). It ends where the edge
+    measured jumps to another level. One shorter than min_length is left: a gap between
+    two scans, a corner.
+    """
+    looked = _look_up(m, hm)
+    corners = measure(m, hm)
+    if looked is None or not corners:
+        return []
+    at = np.array([(c.north, c.east) for c in corners])
+    up = np.array([c.height for c in corners]) - hm.ground_level
+    out = []
+    count = len(looked.px)
+    for k, length in enumerate(looked.lengths):
+        along = looked.along[k]
+        if not len(along):
+            continue
+        ray0, ray1 = looked.rays[k], looked.rays[(k + 1) % count]
+
+        def ground(s: float) -> Tuple[np.ndarray, float]:
+            ray = ray0 + (ray1 - ray0) * (s / length)
+            h = float(np.median(up))
+            for _ in range(2):         # its place needs its height, and that the place
+                p = looked.cam[:2] + ray * (looked.cam[2] - h)
+                h = float(up[np.argmin(np.hypot(*(at - p).T))])
+            return looked.cam[:2] + ray * (looked.cam[2] - h), h
+        left = ~(_climbs(along, looked.heights[k])
+                 | _by(np.array([ground(s)[0] for s in along]), told))
+        rays = ray0 + (ray1 - ray0) * (along / length)[:, None]
+        for e in eaves:                # each at its own height: the nearest may be another's
+            left &= ~_along(looked.cam[:2] + rays * (looked.cam[2] + hm.ground_level - e.height),
+                            ray1 - ray0, e)
+        half = (SPACING if len(along) > 1 else length) / 2
+        jumps = np.abs(np.diff(looked.heights[k])) > DROP          # not where one is unseen
+        runs: List[List[int]] = []
+        for i in np.nonzero(left)[0]:
+            if runs and runs[-1][1] == i - 1 and not jumps[i - 1]:
+                runs[-1][1] = i
+            else:
+                runs.append([i, i])
+        for first, last in runs:
+            a, b = max(0.0, along[first] - half), min(length, along[last] + half)
+            if b - a < min_length - 1e-6:
+                continue
+            (p, h), (q, _) = ground(a), ground(b)
+            out.append(((float(p[0]), float(p[1])), (float(q[0]), float(q[1])),
+                        h + hm.ground_level))
+    return out
+
+
+def _by(places: np.ndarray, points: Sequence[Sequence[float]]) -> np.ndarray:
+    """Return which places (north, east) lie within TOLD of one of the points."""
+    pts = np.asarray(points, float).reshape(-1, 2)
+    if not len(pts):
+        return np.zeros(len(places), bool)
+    return np.linalg.norm(places[:, None] - pts[None], axis=2).min(axis=1) <= TOLD
+
+
+def _climbs(along: np.ndarray, heights: np.ndarray, near: float = 2.0, slope: float = 0.2
+            ) -> np.ndarray:
+    """
+    Return where a side's edge climbs or falls, as a gable's does.
+
+    By its slope within near to either side, up to the first jump to another level: at
+    the ridge the one side's takes the other's away, and where a porch's edge runs into
+    the main roof's eave both are level. What lies between two such places counts too,
+    measured or not, where they are no further apart than near, or where the edge rises
+    to it and falls from it: a gable's top.
+    """
+    way = np.zeros(len(along))         # the slope in the side's order where it climbs
+    seen = np.nonzero(np.isfinite(heights))[0]
+    for i in seen:
+        for side in (seen[seen <= i][::-1], seen[seen >= i]):
+            side = side[np.abs(along[side] - along[i]) <= near]
+            a, h = along[side], heights[side]
+            # Steep roofs step by half a metre from one place to the next: a level apart is
+            # more than that.
+            jump = np.nonzero(np.abs(np.diff(h)) > np.maximum(1.5 * np.abs(np.diff(a)), DROP))[0]
+            if len(jump):
+                a, h = a[:jump[0] + 1], h[:jump[0] + 1]
+            if len(a) < 3:
+                continue
+            j, k = np.triu_indices(len(a), 1)
+            steep = float(np.median((h[k] - h[j]) / (a[k] - a[j])))
+            if abs(steep) >= slope:
+                way[i] = steep
+    out = way != 0.0
+    found = np.nonzero(out)[0]
+    for i, j in zip(found[:-1], found[1:]):
+        if along[j] - along[i] <= near + 1e-6 or way[i] > 0.0 > way[j] \
+                and not np.isfinite(heights[i + 1:j]).any():
+            out[i:j] = True
+    return out
+
+
+def _along(places: np.ndarray, way: np.ndarray, eave: Any, off: float = 1.0,
+           turn_deg: float = 30.0, past: float = 0.3) -> np.ndarray:
+    """Return which places (north, east) of a side running along way lie along an eave."""
+    a, b = np.array(eave.start[:2], float), np.array(eave.end[:2], float)
+    size = float(np.linalg.norm(b - a))
+    if size < 1e-6:
+        return np.zeros(len(places), bool)
+    u = (b - a) / size
+    if abs(float(u @ way)) < math.cos(math.radians(turn_deg)) * float(np.linalg.norm(way)):
+        return np.zeros(len(places), bool)
+    s = (places - a) @ u
+    d = np.abs((places - a) @ np.array([-u[1], u[0]]))
+    return (d <= off) & (s >= -past) & (s <= size + past)
+
+
+def outward(start: Sequence[float], end: Sequence[float]) -> Tuple[float, float]:
+    """Return the unit vector (north, east) out of the house from a stretch of unmeasured."""
+    dn, de = end[0] - start[0], end[1] - start[1]
+    size = math.hypot(dn, de) or 1.0
+    return (de / size, -dn / size)
+
+
+def beyond(points: np.ndarray, polygon: Sequence[Sequence[float]]) -> np.ndarray:
+    """Return how far (m) outside a polygon each point (north, east) lies; 0 inside it."""
+    pts, poly = np.asarray(points, float).reshape(-1, 2), np.asarray(polygon, float)
+    out = np.full(len(pts), np.inf)
+    inside = np.zeros(len(pts), bool)
+    for a, b in zip(poly, np.roll(poly, -1, axis=0)):
+        d = b - a
+        t = np.clip((pts - a) @ d / max(float(d @ d), 1e-12), 0.0, 1.0)
+        out = np.minimum(out, np.hypot(*(pts - a - t[:, None] * d).T))
+        crosses = (a[1] > pts[:, 1]) != (b[1] > pts[:, 1])
+        if crosses.any():
+            n = a[0] + (pts[:, 1] - a[1]) / ((b[1] - a[1]) or 1.0) * (b[0] - a[0])
+            inside ^= crosses & (pts[:, 0] < n)
+    return np.where(inside, 0.0, out)
+
+
+def around(m: Marked, cells: np.ndarray) -> Optional[Any]:
+    """
+    Return the rectangle (heightmap.Rectangle) round the whole target, outline and cells.
+
+    cells: the centres (north, east) of what was measured of it so far, (N, 2). Those
+    far from the outline count too (a wing the model left out), but not those nearer
+    another building or a tree it marked: pieces seen from one side join the neighbour's
+    roof or a crown to the house. None where the outline is not a whole home's, or not this
+    one's: fewer than MINE of the cells lie in it.
+    """
+    from wukong_perception.geometry import _best_angle
+    from wukong_perception.heightmap import Rectangle
+    pts = np.asarray(cells, float).reshape(-1, 2)
+    if not m.whole or not len(pts):
+        return None
+    if (beyond(pts, m.outline) <= OFF).mean() < MINE:
+        return None
+    for shape in m.beside('others') + m.beside('trees'):
+        pts = pts[(beyond(pts, m.outline) <= beyond(pts, shape)) | (beyond(pts, shape) > OFF)]
+    poly = np.array(m.outline)
+    edge = np.concatenate([a + (b - a) * np.linspace(0.0, 1.0, 50)[:, None]
+                           for a, b in zip(poly, np.roll(poly, -1, axis=0))])
+    c = edge.mean(axis=0)
+    turn = _best_angle(edge - c)
+    both = np.vstack([edge, pts]) - c
+    u = both @ np.array([math.cos(turn), math.sin(turn)])
+    v = both @ np.array([-math.sin(turn), math.cos(turn)])
+    cu, cv = (u.min() + u.max()) / 2, (v.min() + v.max()) / 2
+    at = (float(c[0] + cu * math.cos(turn) - cv * math.sin(turn)),
+          float(c[1] + cu * math.sin(turn) + cv * math.cos(turn)))
+    return Rectangle(at, float(np.ptp(u)), float(np.ptp(v)), math.degrees(turn))

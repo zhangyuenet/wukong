@@ -202,3 +202,92 @@ def test_a_corner_whose_height_was_measured_far_from_it_is_not_seen(monkeypatch)
     monkeypatch.setattr(outline, '_at_end', lambda *a: next(ends))
     corners = outline.measure(m, hm)
     assert corners and all(c.height == pytest.approx(2.6) and not c.seen for c in corners)
+
+
+# -- what the survey goes round, and what it left unmeasured ------------------------------
+
+def _eave(start, end, height=5.5):
+    from wukong_perception.geometry import Eave
+    return Eave('an eave', start, end, height, 0.0)
+
+
+def _with_others(others, level=5.5, **answer):
+    m = _mark(level=level)
+    m.answer['others'] = [[{'x': float(x), 'y': float(y)} for x, y in
+                           _pixels([(n, e, level) for n, e in shape], OVER)] for shape in others]
+    m.answer.update(answer)
+    return m
+
+
+def test_how_far_outside_a_polygon_a_point_lies():
+    ell = [(0.0, 0.0), (0.0, 4.0), (2.0, 4.0), (2.0, 2.0), (4.0, 2.0), (4.0, 0.0)]
+    far = outline.beyond(np.array([(1.0, 3.0), (3.0, 1.0), (3.0, 3.0), (5.0, 1.0), (-3.0, -4.0)]),
+                         ell)
+    assert far == pytest.approx([0.0, 0.0, 1.0, 1.0, 5.0])       # (3, 3) is in the ell's corner
+
+
+def _corners(r):
+    return sorted((round(r.to_ne(u * r.length / 2, v * r.width / 2)[0], 1),
+                   round(r.to_ne(u * r.length / 2, v * r.width / 2)[1], 1))
+                  for u in (-1, 1) for v in (-1, 1))
+
+
+def test_the_survey_goes_round_the_outline_and_what_was_measured_of_the_home():
+    """Seen so far: the front of the main roof. The outline has the rest."""
+    front = np.array([(n, e) for n in np.arange(10.1, 13.0, 0.2) for e in np.arange(-5.9, 6, 0.2)])
+    r = outline.around(_with_others([]), front)
+    # The low wing's edge, on the main roof's level, lies 1.1 m too near the camera.
+    assert _corners(r) == [(10.0, -6.0), (10.0, 9.9), (20.0, -6.0), (20.0, 9.9)]
+    # A piece the model left out, measured as part of the house, counts too.
+    porch = np.array([(n, e) for n in np.arange(6.1, 10, 0.2) for e in np.arange(-1.9, 2, 0.2)])
+    r = outline.around(_with_others([]), np.vstack([front, porch]))
+    assert _corners(r)[0][0] == pytest.approx(6.1, abs=0.11)
+    # Not what it marked as another building's: the neighbour's roof, joined to the house
+    # where the gap was not seen.
+    shed = [(6.0, -2.0), (6.0, 2.0), (9.0, 2.0), (9.0, -2.0)]
+    r = outline.around(_with_others([shed]), np.vstack([front, porch[porch[:, 0] < 9.0]]))
+    assert _corners(r)[0][0] == pytest.approx(10.0, abs=0.05)
+
+
+def test_an_outline_that_is_not_the_whole_home_s_lays_nothing_out():
+    front = np.array([(n, e) for n in np.arange(10.1, 13.0, 0.2) for e in np.arange(-5.9, 6, 0.2)])
+    assert outline.around(_with_others([], cut_by_picture=True), front) is None
+    assert outline.around(_with_others([], kind='row'), front) is None
+    assert outline.around(_with_others([]), front - (25.0, 0.0)) is None      # another home's
+    assert outline.around(_with_others([]), np.zeros((0, 2))) is None
+
+
+def test_what_was_never_measured_of_the_outline_is_named_with_its_place_and_height():
+    """The wing was not scanned: its three sides, at the nearest height known."""
+    round_main = [_eave((20.0, -6.0), (20.0, 6.0)), _eave((10.0, 6.0), (10.0, -6.0)),
+                  _eave((10.0, -6.0), (20.0, -6.0)), _eave((18.0, 6.0), (20.0, 6.0)),
+                  _eave((12.0, 6.0), (10.0, 6.0))]
+    hm = _measured(wing=False, ground=False)
+    left = outline.unmeasured(_mark(), hm, round_main)
+    assert sorted((round(a), round(b)) for a, b in (outline.outward(p, q) for p, q, _ in left)
+                  ) == [(-1, 0), (0, 1), (1, 0)]
+    assert all(h == pytest.approx(5.5, abs=0.1) for _, _, h in left)
+    assert sum(math.dist(p, q) for p, q, _ in left) > 11.0
+    # Nothing is left where an eave runs along it, photographed or set aside.
+    wing = [_eave((18.0, 6.0), (18.0, 11.0), 2.6), _eave((18.0, 11.0), (12.0, 11.0), 2.6),
+            _eave((12.0, 11.0), (12.0, 6.0), 2.6)]
+    assert outline.unmeasured(_mark(), hm, round_main + wing) == []
+
+
+def test_a_level_edge_that_made_no_eave_is_named_and_a_gable_s_is_not():
+    """A roof 10 m by 12 m, its ridge along east: eaves north and south, gables at the ends."""
+    n, e = (v.ravel() for v in np.meshgrid(np.arange(4.0, 26.0, 0.1), np.arange(-12.0, 12.0, 0.1),
+                                           indexing='ij'))
+    on = _inside(n, e, MAIN)
+    z = np.where(on, 5.5 + 0.6 * (5.0 - np.abs(n - 15.0)), 0.0)
+    hm = HeightMap.from_points(np.column_stack([n, e, z]), ground_level=0.0)
+    m = _mark([(20.0, -6.0, 5.5), (20.0, 6.0, 5.5), (10.0, 6.0, 5.5), (10.0, -6.0, 5.5)], 5.5)
+    north = _eave((20.0, -6.0), (20.0, 6.0))
+    (p, q, h), = outline.unmeasured(m, hm, [north])
+    assert p[0] == pytest.approx(10.0, abs=0.2) and math.dist(p, q) > 11.0
+    assert outline.outward(p, q) == pytest.approx((-1.0, 0.0), abs=0.05)
+    assert h == pytest.approx(5.5, abs=0.2)
+    # A piece of it reported cell by cell already says so.
+    told = [(10.1, e) for e in np.arange(-5.9, 1.0, 0.2)]
+    (p, q, _), = outline.unmeasured(m, hm, [north], told)
+    assert math.dist(p, q) == pytest.approx(4.6, abs=0.6) and max(p[1], q[1]) > 5.5

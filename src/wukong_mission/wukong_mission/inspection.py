@@ -89,6 +89,7 @@ class PhotoTarget:
 # The gutter name of the pieces of eave not measured, reported not inspected
 # (HouseTask._eave_pieces).
 EAVE_PIECES = 'eave pieces'
+OUTLINE_STRETCHES = 'outline stretches'    # the marked outline's, with no eave measured
 
 
 @dataclass
