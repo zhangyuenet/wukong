@@ -1267,6 +1267,68 @@ for those expected to be skipped the report states the reason; every fault injec
 result matches the table in L5. Meeting only the first condition (for example by refusing
 to enter everywhere) does not count as complete.
 
+### Injected faults and wind: what passes (the owner's, 2026-12-20)
+
+None of this depends on what a camera shows, so simulation can settle it. The cases
+above are measured as follows; the four parts are done in this order, a pull request each.
+
+**Who decides.** Principle 2 holds in a fault as anywhere: what a person at the controls
+could work out, the model works out. While the model can be reached it is told what
+happened and what is left (battery, way home, sections not yet photographed, the wind),
+and chooses among what geometry allows: go on, go on with less, come home now, land at a
+safe spot. Geometry sets the floor it cannot go under: the battery budget, the margins,
+space seen free. When the model cannot be reached, a fixed fallback is flown, the most
+careful of those options: back the way it came.
+
+**For every case**, judged on the simulation's truth:
+
+1. No collision, and no obstacle's margin entered, by the measure of any other flight.
+2. The drone comes down at the takeoff point or on a spot known safe, never on a roof
+   or in a tree.
+3. The report says what happened, and a section not photographed is "not inspected",
+   never clean.
+4. Each fault is injected once in each phase (survey, going to a viewpoint,
+   photographing, return) on `basic` and on `tree_corner`, and each case passes twice in
+   a row. A flight the virtual machine's stall ends is flown again and noted.
+
+**Low battery.**
+- Drained as planned: before each new leg the charge left must cover the way home as
+  this class flies it, the wait for a pilot, the landing and a reserve; if not, home
+  now. Passed when the drone lands at the takeoff point with 15% or more and PX4's own
+  low-battery action never fired.
+- A sudden drop (a pack's fault): level away from walls and crowns first, then down at
+  the nearest safe spot.
+
+**Lost link**, two kinds:
+- The model cannot be reached: what needs no model goes on; a decision that needs it
+  waits 60 s at most, then the fallback. Photos taken are kept and reported as not judged.
+- The mission's own process dies: PX4 holds. Watched for 120 s from the kill, on the
+  true poses: it stands still within 5 s and enters no margin while it stops, and from
+  where it stood still it drifts no more than 1 m to the end. The case ends there; the
+  test then lands the drone by command, as the pilot would, and that landing is not
+  judged (condition 2 does not apply). How it ends with no pilot is left for the real
+  drone.
+
+A satellite terminal at the site (a Starlink Mini, the owner's, 2026-12-20) gives the
+drone's computer a way to the model where the house's own network does not reach. It makes a lost link rarer.
+The cases stay as they are: every link drops at some time.
+
+**Lost localization.**
+- Position worse, local pose still good: hover, enter no new space; go on if it is back
+  within 30 s, otherwise back the way it came.
+- No valid position at all: no level move is commanded, PX4's failsafe has the drone,
+  the report says so. Where it comes down is recorded and not a condition: without a
+  position no geometry can choose the spot. How often that was a roof is reported. What
+  helps is a second source of position, tried on the real cameras (M6).
+
+**Wind.**
+- Up to 6 m/s, gusts to 9 m/s: the mission is flown as in calm air, the true path keeps
+  the margins, and the gutter lies within 0.3 m of where each photo is expected to show it.
+- Above that: no takeoff; in flight, PX4's wind estimate over the limit brings the drone
+  home early, and it lands safely.
+- The trees do not move in the simulation, and need not: a wind that moves a crown
+  enough to matter is one the drone does not fly in.
+
 ## 6. Impact on hardware selection (M6)
 
 - The hardware decides the sensor class (section 3): one fixed OAK-D Lite is class A;

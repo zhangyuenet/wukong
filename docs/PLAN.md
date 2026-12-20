@@ -103,7 +103,8 @@ What the first scenario does not do:
      when the network is down.
 3. **Large models never block**: language understanding and image judgement do not enter
    any real-time loop. When the cloud slows down or is unreachable, the drone hovers or
-   returns home.
+   returns home. A satellite terminal at the site (a Starlink Mini, 2026-12-20) makes
+   that rarer, at the owner's house and away from it; it does not make it impossible.
 4. **Close the loop first, then make it stronger**: first connect the whole chain with the
    simplest implementation, then replace each link with a better implementation, one at a
    time.
@@ -257,7 +258,10 @@ The obstacle-avoidance design is in [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.m
 every case the drone hovers safely or returns home. In the tree scenes it does not
 collide, enters no obstacle's margin, and photographs every gutter it is expected to be
 able to photograph; refusing to go anywhere does not pass
-([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5). Under each simulated light
+([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md) section 5, which since 2026-12-20 gives
+what passes for each fault and for wind in figures). In a fault too the model decides,
+while it can be reached, among what geometry allows; the fixed fallback is for when it
+cannot. Under each simulated light
 the report stays right: a section the light keeps the model from judging is reported as
 not inspected, with the reason, never as clean.
 

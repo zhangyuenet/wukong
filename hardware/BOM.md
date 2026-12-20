@@ -178,6 +178,10 @@ for the budget only.
 | Order 3, estimate | 1,583.73–2,711.81 |
 | **All three, before tax, shipping and duty** | **5,682.07–7,335.92** |
 
+Not in the orders: a Starlink Mini terminal the owner already has (2026-12-20). On the
+ground at the site, its Wi-Fi gives the drone's computer a way to the model where the
+house's own network does not reach. Nothing of it flies.
+
 The first proposal was CAD 4,052.18. The difference: a second depth camera and a
 second candidate (about CAD 1,200), the gimbal camera (360), the developer kit bought
 before the flying computer (550), and the prices of the Jetson and of the aircraft kit
