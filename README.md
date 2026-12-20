@@ -89,8 +89,9 @@ What works in simulation today:
   (2026-12-20): where nothing straight out from a gutter is free, the drone photographs
   it from further along the eave. In three flights beside the spruce of `tree_corner`,
   the hardest scene, every stretch that can be photographed was, and two of the three
-  passed; in the third the tree's shadow in a clean gutter was taken for debris, which is
-  the next step. One home of a townhouse row it cannot mark from above, since the roof shows no
+  passed; in the third the tree's shadow in a clean gutter was taken for debris. Whether
+  that happens with real photos too is to be measured before anything is done about it.
+  One home of a townhouse row it cannot mark from above, since the roof shows no
   line between homes; and the scenes' roofs are plain red on plain ground, so real photos
   will measure worse. `sim/outline_check.py` repeats the measure for any model.
 
@@ -330,7 +331,7 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   中途放弃（之前三次分别是 4、2、3 个），漏了而报告没说的水槽不超过 0.3 米。照片现在也按轮廓规划
   （2026-12-20）：水槽正前方没有可用的位置时，无人机沿屋檐方向挪开，从旁边拍。在最难的场景
   `tree_corner` 的云杉旁飞了三次，能拍到的水槽全部拍到，三次通过两次；另一次把树影当成了
-  杂物，这是下一步要解决的。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
+  杂物，真实照片上是否也会这样，先测了再决定怎么处理。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
   分界；仿真场景的屋顶是纯红色、地面是纯色，真实照片的结果会差一些。
   `sim/outline_check.py` 可以对任何模型重做这项测量。
 
