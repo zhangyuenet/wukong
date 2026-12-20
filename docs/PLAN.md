@@ -501,7 +501,7 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo all 15 have
-  passed, some not every time. The knowledge base holds 79 episodes and 2 skills.
+  passed, some not every time. The knowledge base holds 80 episodes and 2 skills.
 - **The model marking the target from above** (measured offline and flown,
   2026-12-18; nothing is planned by the outline yet). In Gazebo on `tree_corner` the
   drone climbs to 30 m once it has found the house, photographs it straight down, and

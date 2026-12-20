@@ -48,7 +48,9 @@ NOT_SURVEY = ('look around', 'look ahead', 'way check', 'roof look')
 def load_run(run: str) -> Tuple[List[np.ndarray], np.ndarray, List[str], dict, str]:
     """Return (clouds, poses, labels, truth, scenario) of an eval run's scenario directory."""
     z = np.load(os.path.join(run, 'mission', 'scans.npz'))
-    names = sorted(k for k in z.files if k.startswith('scan'))
+    # By number: as text, scan100 comes before scan11, and every scan after it would
+    # take another's pose and label.
+    names = sorted((k for k in z.files if k.startswith('scan')), key=lambda k: int(k[4:]))
     clouds = [z[k].astype(np.float64) for k in names]
     truth = json.load(open(os.path.join(run, 'truth.json')))
     return clouds, z['poses'], [str(s) for s in z['labels']], truth, os.path.basename(run)

@@ -80,3 +80,21 @@ Take the height from the surface just inside the edge, and do not ask to see the
 beyond it: what lies below an edge is often what the sensor cannot reach. Where the
 answer is for a map, score it on the map, against the thing itself and not a summary of
 it.
+
+## Correction (2026-12-19)
+
+What was tried on recorded flights was tried on scans most of which had another's pose
+(2026-12-19-scan-100-before-scan-11). Tried again on the right ones, the rules and the
+decision to leave the fit out stand, with these changes:
+
+- The ground never measured is that before the porch's front edge. Beside the porch, next
+  to the main wall, some flights have it.
+- On five flights, without the cut at the first jump, the porch's corners at 2.6 m came
+  out at 3.4 to 4.3 m where averaged, and on three of the five at 1.8 to 4.5 m where
+  carried on by slope. With it no height is more than 0.18 m off.
+- Turning the mark to fit the measured edges: on the same six photos still from 0.10 m
+  better to 0.05 m worse, and so with the three flights' last photos added. It turned
+  them by -1.2 to +0.3 degrees where -1.3 to -2.1 was needed: it does not find the
+  photo's heading.
+
+The three flights' own figures and the 13 scenes' do not rest on those scans.

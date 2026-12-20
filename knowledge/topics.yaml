@@ -69,7 +69,9 @@ what-a-view-shows:
   skills: [channel-bottom-in-view]
 
 replaying-decisions:
-  about: Making a decision from the robot's flight again, offline, from what it recorded.
+  about: >-
+    Making a decision, or a measurement, from the robot's flight again, offline, from what
+    it recorded.
   skills: []
 
 open-site-data:
