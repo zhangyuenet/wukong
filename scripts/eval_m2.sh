@@ -18,6 +18,15 @@
 #   PAUSE_AT="150 400" ./scripts/eval_m2.sh owner_home  # pause the whole simulation 150
 #                                           # and 400 s after takeoff, PAUSE_FOR s each
 #                                           # (default 15), as the virtual machine stalls
+#   BATTERY=600 ./scripts/eval_m2.sh basic  # a battery that lasts 600 s of flight (default
+#                                           # 3600): too small for the job, the drone must
+#                                           # come home early; scored by sim/fault_check.py
+#   BATTERY=1500 BATTERY_STEP='survey done>>skill .* go to' ./scripts/eval_m2.sh basic
+#                                           # and at the first log line matching the last
+#                                           # pattern, after lines matching those before it,
+#                                           # the charge falls fast (a full charge in
+#                                           # BATTERY_FAST s, default 40) until the drone
+#                                           # turns for home: picks the moment it does
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:
@@ -48,6 +57,7 @@ flags=()
 [ -n "${DEPTH_RANGE:-}" ] && export WUKONG_DEPTH_RANGE="$DEPTH_RANGE"
 [ -n "${HOLD_AT:-}" ] && flags+=(--hold-at-decision "$HOLD_AT")
 [ -n "${TIMEOUT_AT:-}" ] && flags+=(--time-out-at-leg "$TIMEOUT_AT")
+[ -n "${BATTERY:-}" ] && export SIM_BAT_DRAIN="$BATTERY"
 
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2
@@ -125,6 +135,29 @@ pause_sim() {  # pause_sim <scenario> <log dir>
     done
 }
 
+# BATTERY_STEP: once the log has shown its patterns in order ('>>' between them), let
+# the simulated charge fall fast until the drone says it turns for home (or 60 s),
+# then at the flight's rate again. The times are logged to battery.txt.
+step_battery() {  # step_battery <log dir>
+    local log=$1 seen
+    for _ in $(seq 1 3600); do
+        seen=$(awk -v pats="$BATTERY_STEP" 'BEGIN { n = split(pats, p, ">>"); i = 1 }
+            i <= n && $0 ~ p[i] { i++ } END { print (i > n) ? 1 : 0 }' \
+            "$log/run_task.log" 2>/dev/null || echo 0)
+        [ "$seen" = 1 ] && break
+        sleep 0.5
+    done
+    [ "$seen" = 1 ] || return 0
+    timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN "${BATTERY_FAST:-40}" \
+        > /dev/null 2>&1 && echo "fast $(date +%s.%N)" >> "$log/battery.txt"
+    for _ in $(seq 1 600); do
+        grep -q 'battery at .*way home' "$log/run_task.log" 2>/dev/null && break
+        sleep 0.1
+    done
+    timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN "${BATTERY:-3600}" \
+        > /dev/null 2>&1 && echo "as before $(date +%s.%N)" >> "$log/battery.txt"
+}
+
 declare -A result note
 for sc in "${scenarios[@]}"; do
     echo "[eval] === $sc ==="
@@ -156,11 +189,20 @@ for sc in "${scenarios[@]}"; do
         pause_sim "$sc" "$log" &
         pauser=$!
     fi
+    if [ -n "${BATTERY_STEP:-}" ]; then
+        step_battery "$log" &
+        pauser="$pauser $!"
+    fi
     ros2 run wukong_mission run_task "${flags[@]}" --scenario "$sc" --out "$log/mission" \
         "$INSTRUCTION" > "$log/run_task.log" 2>&1 || true
     kill -TERM "$recorder" "$sampler" $pauser 2>/dev/null || true
     wait "$recorder" "$sampler" $pauser 2>/dev/null || true
     disk_stalls "$sc" "$started"
+    # PX4 SITL's battery simulator at times stops (docs/DEV_SETUP.md, "Battery
+    # unhealthy"): the charge is no longer heard and the drone comes home for that.
+    if grep -q 'Battery unhealthy' "$log/sim.log" 2>/dev/null; then
+        note[$sc]="${note[$sc]:-} (PX4's simulated battery stopped: environment)"
+    fi
     grep -E '^\[run_task\] (Needs|No |Could)' "$log/run_task.log" || true
     # Class A (SIM_MODEL=gz_x500_depth, no gimbal camera) is excused what only a view
     # from above shows. A 级（没有云台相机）可以不拍只能从上方拍到的段。
@@ -173,6 +215,17 @@ for sc in "${scenarios[@]}"; do
         result[$sc]="FAIL"
     fi
     tail -1 "$log/score.txt"
+    # A battery too small for the job: the flight is meant to end early, and passes by
+    # the fault's own standard (sim/fault_check.py), not by a whole inspection.
+    if [ -n "${BATTERY:-}" ]; then
+        if python3 "$ROOT/sim/fault_check.py" battery "$log" > "$log/fault.txt" 2>&1; then
+            result[$sc]="PASS"
+        else
+            result[$sc]="FAIL"
+        fi
+        note[$sc]="${note[$sc]:-} (battery of $BATTERY s: fault.txt)"
+        cat "$log/fault.txt"
+    fi
     # The target marked from above, if the flight did (HouseTask, outline.json): how
     # far from the truth, by the pose the drone believed and by its true pose.
     if [ -f "$log/mission/outline.json" ]; then

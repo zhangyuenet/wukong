@@ -40,6 +40,7 @@ from wukong_flight.skills import describe
 from . import llm
 from .classify import Classification, ModelClassifier, RecordedClassifier, TruthClassifier
 from .house_task import HouseTask
+from .inspection import WHOLE_HOME
 from .judge import FakeJudge, ModelJudge, Verdict
 from .planner import (GutterPlanner, ModelPlanner, OfflineGutterPlanner, Plan, PlanningError,
                       ScriptedPlanner)
@@ -274,6 +275,13 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
                                     extra={'gutter': t.gutter, 'segment': t.segment,
                                            'segments': t.segments, 'from': list(t.start),
                                            'to': list(t.end), 'height': t.height}))
+    # A flight that ended before any photo was planned (in the survey: a battery too
+    # small, a leg timed out) inspected nothing, and the report says that in words.
+    if not flight_ok and not any('gutter' in v.extra for v in verdicts):
+        verdicts.append(Verdict(WHOLE_HOME, '', 'skipped', 'low',
+                                "not inspected: the flight ended before the home's gutters "
+                                'were measured and their photos planned',
+                                extra={'gutter': WHOLE_HOME, 'segment': 1, 'segments': 1}))
     plan = Plan(understood_with_house(request.understood, task), list(mission.plan))
     md = write_report(out_dir, args.instruction, plan, flight_ok, note, verdicts,
                       llm.describe(engine) if engine else '')

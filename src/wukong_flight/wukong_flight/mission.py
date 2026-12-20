@@ -75,6 +75,8 @@ class VehicleState:
     # line up with the plan and the map made before. 至今无法跟随的位置估计重置次数
     # （没看到平移量）：飞行中出现一次，位置就和之前的计划、地图对不上了。
     resets_missed: int = 0
+    # The charge left in the battery, 0 to 1; NaN when PX4 has not said.
+    battery: float = math.nan
 
 
 @dataclass(frozen=True)
@@ -196,6 +198,29 @@ class MissionConfig:
     # landing that never ends does not hang the mission. 20 m takes about 20 s.
     # 进入降落模式后只观察；超过这段时间仍未落地就结束任务，避免一直挂着。
     land_timeout: float = 120.0            # s
+    # The battery budget (OBSTACLE_AVOIDANCE.md L5 and section 5): the charge left
+    # must cover getting to where the drone is going, the way back from there
+    # (_way_back, the way this class goes home), one wait for the safety pilot
+    # (handover_wait), the landing, and this reserve. Once it does not, the drone
+    # goes back the way it came at once (_back_out). The standard is to land with
+    # 15% or more; battery_margin is for what the estimate leaves out (a rate that
+    # rises on the way, the stops at each point taking longer).
+    battery_reserve: float = 0.15          # of a full charge
+    battery_margin: float = 0.03
+    # The charge a second of flight takes, until it has been measured over
+    # battery_measure seconds of this flight: a full charge in 15 min. Then the
+    # higher of the rate since takeoff and the rate over the last battery_window.
+    battery_rate: float = 1.0 / 900.0      # of a full charge, a second
+    battery_measure: float = 20.0          # s
+    battery_window: float = 60.0           # s
+    # Measured on the way home of log/eval_m2/20261220-150925 (23 legs and 133 m in
+    # 71 s, then 4.5 m down, touched and disarmed in 12 s): 1.2 s a leg on top of
+    # its length at max_speed, and 0.4 m/s for the landing as a whole.
+    battery_stop: float = 2.0              # s a leg takes on top of its length
+    battery_descent: float = 0.4           # m/s, PX4's landing, to disarmed
+    # A flight that has heard the charge and then hears none for this long goes home
+    # the same way: how much is left is not known any more.
+    battery_silent: float = 30.0           # s
 
     def __post_init__(self) -> None:
         if self.tolerance <= 0 or self.max_speed <= 0:
@@ -298,6 +323,14 @@ class Mission:
         self._test_left = -1.0       # m left on this leg when it is timed out for a test
         self._backing_out = False    # flying the way back (_back_out)
         self._landing_since: Optional[float] = None  # PX4 first seen in its land mode
+        # The battery: (time, charge) when the flying began and over the last
+        # battery_window, the last charge heard, and the time the way back takes
+        # with the points flown so far (worked out again when there are more).
+        self._charge_0: Optional[Tuple[float, float]] = None
+        self._charge_t: Optional[float] = None       # when the charge was last heard, flying
+        self._charges: List[Tuple[float, float]] = []
+        self.battery: float = math.nan
+        self._back_time: Tuple[object, float] = (None, 0.0)
 
     # -- public -------------------------------------------------------------
 
@@ -433,6 +466,68 @@ class Mission:
         self.failure = self.failure or why
         self._enter(Phase.HOLD, s, out, why)
 
+    def drain(self, s: VehicleState) -> float:
+        """Return the charge a second of flight takes, measured on this flight if it can be."""
+        cfg = self.config
+        rates = []
+        for t0, c0 in ([self._charge_0] if self._charge_0 else []) + self._charges[:1]:
+            if s.t - t0 >= cfg.battery_measure:
+                rates.append((c0 - s.battery) / (s.t - t0))
+        return max(rates) if rates else cfg.battery_rate
+
+    def battery_needed(self, s: VehicleState) -> Tuple[float, float]:
+        """
+        Return (the charge needed from here to the ground at home, the seconds it is for).
+
+        To the point the drone is going to, back from there the way it came, one
+        wait for the safety pilot, and the landing; without the reserve. Going to
+        above the takeoff point, or to a point it has been at, the way back is the
+        way from there (_way_back).
+        """
+        cfg = self.config
+        assert self._target is not None and self._home is not None
+        t = self._target
+        there = math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) / cfg.max_speed
+        off = (0.0, 0.0) if self.frame == 'local' else (self._home.x, self._home.y)
+        goal = (round(t.x - off[0], 2), round(t.y - off[1], 2), round(self._home.z - t.z, 2))
+        if self._back_time[0] != (len(self.flown), goal):
+            if math.hypot(goal[0] - self.start[0], goal[1] - self.start[1]) < cfg.tolerance:
+                way = [goal]
+            else:
+                way = [goal] + self._way_back(self.flown + [goal])
+            back = sum(math.dist(a, b) / cfg.max_speed + cfg.battery_stop
+                       for a, b in zip(way, way[1:]))
+            self._back_time = ((len(self.flown), goal), back + way[-1][2] / cfg.battery_descent)
+        seconds = there + self._back_time[1] + cfg.handover_wait
+        return self.drain(s) * seconds, seconds
+
+    def _battery_short(self, s: VehicleState) -> bool:
+        """Whether the charge left no longer covers going on and coming home (battery_needed)."""
+        if math.isnan(s.battery) or self._backing_out or not self.flown \
+                or self.phase not in (Phase.RUNNING, Phase.HOLD):
+            return False
+        cfg = self.config
+        return s.battery - self.battery_needed(s)[0] < cfg.battery_reserve + cfg.battery_margin
+
+    def _battery_lost(self, s: VehicleState) -> bool:
+        """Whether the charge, heard earlier in this flight, has not been for battery_silent."""
+        return (self._charge_t is not None and not self._backing_out and bool(self.flown)
+                and self.phase in (Phase.RUNNING, Phase.HOLD)
+                and s.t - self._charge_t > self.config.battery_silent)
+
+    def _low_battery(self, s: VehicleState, out: Output, why: str = '') -> None:
+        """Stop where the drone is and go home the way it came: the battery covers no more."""
+        assert self._target is not None
+        if not why:
+            need, seconds = self.battery_needed(s)
+            why = (f'battery at {100 * s.battery:.0f}%: the way home, a wait and the landing '
+                   f'take {seconds:.0f} s and {100 * need:.0f}% at '
+                   f'{6000 * self.drain(s):.1f}% a minute, to land with '
+                   f'{100 * self.config.battery_reserve:.0f}%')
+        self.failure = self.failure or why
+        self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        self._back_out(s, out, why)
+
     def _test_due(self, s: VehicleState) -> bool:
         """Whether a leg timed out for a test (time_out_at_leg) is halfway along now."""
         t = self._target
@@ -458,7 +553,8 @@ class Mission:
         self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
         self._hold(s, out, why)
 
-    def _way_back(self) -> List[Tuple[float, float, float]]:
+    def _way_back(self, flown: Optional[Sequence[Tuple[float, float, float]]] = None
+                  ) -> List[Tuple[float, float, float]]:
         """
         Return the points to fly through, in order, back to above the takeoff point.
 
@@ -472,7 +568,7 @@ class Mission:
         going up and down. (The owner's scene went down to 2 m for photos of the
         house after taking off to 6 m, then up to 14.9 m.)
         """
-        pts, tol = self.flown, self.config.tolerance
+        pts, tol = self.flown if flown is None else flown, self.config.tolerance
         way: List[Tuple[float, float, float]] = []
         i = len(pts) - 1
         while i > 0:
@@ -658,6 +754,17 @@ class Mission:
                 # now. Once, heard again after 40 s, it was given up on at once.
                 self._phase_start = s.t
         holding = False
+        # The charge counts while armed: PX4's simulated battery is full again once
+        # disarmed, and what the drone came down with is what is reported.
+        if not math.isnan(s.battery) and (s.armed or math.isnan(self.battery)):
+            self.battery = s.battery
+            if self.phase in FLYING_PHASES:
+                self._charge_t = s.t
+                if self._charge_0 is None:
+                    self._charge_0 = (s.t, s.battery)
+                self._charges.append((s.t, s.battery))
+                while s.t - self._charges[0][0] > cfg.battery_window:
+                    self._charges.pop(0)
 
         # Safety checks while we are the one flying. 飞行中的安全检查。
         if self.phase in FLYING_PHASES:
@@ -686,6 +793,11 @@ class Mission:
                                     'be followed: the plan and the map no longer line up')
             elif self._land_requested:
                 self._brake(s, out, 'land requested')
+            elif self._battery_short(s):
+                self._low_battery(s, out)
+            elif self._battery_lost(s):
+                self._low_battery(s, out, f'no battery reading for {cfg.battery_silent:.0f} s '
+                                          f'(the last one {100 * self.battery:.0f}%)')
             elif self.phase == Phase.RUNNING and (s.t - self._skill_start > self._leg_limit
                                                   or self._test_due(s)):
                 self._time_out(s, out)

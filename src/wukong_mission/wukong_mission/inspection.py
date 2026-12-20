@@ -90,6 +90,9 @@ class PhotoTarget:
 # (HouseTask._eave_pieces).
 EAVE_PIECES = 'eave pieces'
 OUTLINE_STRETCHES = 'outline stretches'    # the marked outline's, with no eave measured
+# The gutter name for all of the home's gutters, when the flight ended before any was
+# planned a photo: reported not inspected (run_task).
+WHOLE_HOME = 'the whole home'
 
 
 @dataclass

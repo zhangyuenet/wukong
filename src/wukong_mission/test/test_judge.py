@@ -69,6 +69,14 @@ def test_summary_when_nothing_could_be_judged():
     assert summary_line([]) == 'No photos were taken.'
 
 
+def test_a_flight_ended_before_its_photos_were_planned_says_nothing_was_inspected():
+    from wukong_mission.inspection import WHOLE_HOME
+    v = [Verdict(WHOLE_HOME, '', 'skipped', 'low', 'not inspected: ...',
+                 extra={'gutter': WHOLE_HOME, 'segment': 1, 'segments': 1})]
+    assert summary_line(v) == ('No segment could be judged. Not inspected: every gutter of '
+                               'the home (the flight ended before its photos were planned).')
+
+
 def test_segment_summary():
     def seg(g, i, a):
         extra = {'gutter': g, 'segment': i, 'segments': 4}

@@ -624,6 +624,11 @@ failed and refuses to arm.
 Check with `./scripts/px4cmd.sh uorb top -1 battery_status cpuload`: if the RATE of both is
 0, this is the problem. Restarting the simulation fixes it.
 
+When it armed all the same (2026-12-20, twice in 22 flights), the mission no longer
+hears the charge: it takes a reading older than 5 s for unknown, and after 30 s without
+one in flight it goes home the way it came (`no battery reading for 30 s`).
+`eval_m2.sh` notes such a run as `PX4's simulated battery stopped: environment`.
+
 The trigger has not been found: idling for more than 10 minutes and flying 4 times in a row
 both failed to reproduce it. Finding the cause needs gdb attached to the PX4 process, and
 this virtual machine restricts ptrace, so it needs sudo.
@@ -656,6 +661,23 @@ no messages, and the cause has not been found yet. Current handling (since 2026-
 - To fly through such a stall on purpose: `PAUSE_AT="150 400" ./scripts/eval_m2.sh
   owner_home` pauses Gazebo (and PX4 with it) 150 and 400 s after takeoff, for
   `PAUSE_FOR` seconds each (default 15); the pauses are logged in `pauses.txt`.
+
+**The simulated battery, and flying with one too small**
+
+PX4's simulated battery by default drains to 50% in the first 30 s armed and stays
+there. `scripts/sim.sh` makes it drain all the way, a full charge in `SIM_BAT_DRAIN`
+seconds of flight (default 3600: no ordinary flight comes near the budget). The mission
+log shows the charge every 2 s (`battery=61%`) and, at the end, the charge it landed
+with and PX4's worst battery warning.
+
+- `BATTERY=600 OFFLINE=1 ./scripts/eval_m2.sh basic`: a battery that lasts 600 s. The
+  drone must come home early by its own budget (docs/OBSTACLE_AVOIDANCE.md, L5); the
+  flight is scored by `sim/fault_check.py battery <run>/<scene>` (written to
+  `fault.txt`), not as a whole inspection.
+- `BATTERY=1500 BATTERY_STEP='survey done>>skill [0-9]+/[0-9]+: go to'` picks the
+  moment: once the log has shown the patterns in order, the charge falls fast (a full
+  charge in `BATTERY_FAST` s, default 40) until the drone turns for home, then at the
+  flight's rate again. The times are in `battery.txt`.
 
 What is known (2026-12-01): every run logs that line about once a minute, many of them on
 the wall clock's minute, with position 0.5 s and status up to 2 s old. The truth-pose

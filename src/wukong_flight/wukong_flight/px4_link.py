@@ -11,7 +11,8 @@ rest of Wukong talks in terms of VehicleState / Setpoint / Command.
 import math
 from typing import Optional, Union
 
-from px4_msgs.msg import (GimbalDeviceAttitudeStatus, OffboardControlMode, TimesyncStatus,
+from px4_msgs.msg import (BatteryStatus, GimbalDeviceAttitudeStatus, OffboardControlMode,
+                          TimesyncStatus,
                           TrajectorySetpoint, VehicleAttitude, VehicleCommand,
                           VehicleLandDetected, VehicleLocalPosition, VehicleStatus)
 from rclpy.node import Node
@@ -40,6 +41,11 @@ STATUS_STALE_S = 2.0
 POSITION_STEP_MAX_S = 0.1
 # The gimbal reports its attitude at ~5 Hz (PX4's gz_bridge, MNT_MODE_OUT 2).
 GIMBAL_STALE_S = 1.0
+# A charge not heard again for this long is not known (PX4 itself calls the battery
+# unhealthy after 5 s without its status). PX4 SITL's battery simulator at times
+# stops (docs/DEV_SETUP.md, "Battery unhealthy"): on 2026-12-20 a flight read 100%
+# from takeoff to landing (log/eval_m2/20261220-154220).
+BATTERY_STALE_S = 5.0
 
 
 class Px4Time:
@@ -195,6 +201,13 @@ class Px4Link:
             px4_topic('out', 'gimbal_device_attitude_status', GimbalDeviceAttitudeStatus),
             self._on_gimbal, PX4_QOS)
 
+        # The charge left, 0 to 1, and PX4's worst warning of it so far; NaN until heard.
+        self._battery, self._battery_t = math.nan, -math.inf
+        self.battery_warning = 0
+        node.create_subscription(
+            BatteryStatus, px4_topic('out', 'battery_status', BatteryStatus),
+            self._on_battery, PX4_QOS)
+
         self._mode_pub = node.create_publisher(
             OffboardControlMode,
             px4_topic('in', 'offboard_control_mode', OffboardControlMode), PX4_QOS)
@@ -239,6 +252,11 @@ class Px4Link:
     def _on_attitude(self, msg: VehicleAttitude) -> None:
         self._roll, self._pitch, _ = euler_from_quaternion(msg.q)   # Hamilton, FRD -> NED
         self.history.add_attitude(msg.timestamp_sample, msg.q, reset=msg.quat_reset_counter)
+
+    def _on_battery(self, msg: BatteryStatus) -> None:
+        if msg.connected and msg.remaining >= 0.0:
+            self._battery, self._battery_t = float(msg.remaining), self._now()
+            self.battery_warning = max(self.battery_warning, int(msg.warning))
 
     def _on_gimbal(self, msg: GimbalDeviceAttitudeStatus) -> None:
         # The camera's attitude (FRD -> NED). Its yaw is not used: the gimbal
@@ -307,6 +325,7 @@ class Px4Link:
             preflight_ok=bool(st.pre_flight_checks_pass),
             roll=self._roll, pitch=self._pitch,
             resets_missed=self.frame.missed,
+            battery=self._battery if t - self._battery_t < BATTERY_STALE_S else math.nan,
             gimbal_pitch=self._gimbal[0] if t - self._gimbal_t < GIMBAL_STALE_S else math.nan,
             gimbal_roll=self._gimbal[1] if t - self._gimbal_t < GIMBAL_STALE_S else math.nan,
         )
