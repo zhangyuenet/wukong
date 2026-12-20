@@ -212,6 +212,43 @@ def test_partly_inspected_is_scored_as_a_no():
     assert not rows[0][4]
 
 
+def test_one_in_ten_may_be_a_false_alarm_and_nothing_else_wrong():
+    """Clean gutter said to need cleaning passes up to a tenth; debris missed never does."""
+    truth = json.loads(json.dumps(TRUTH))
+    gutter = truth['gutters'][0]
+    gutter['from'], gutter['to'] = [10.5, -30.0], [10.5, 3.0]
+    gutter['debris'] = [{'from': [10.5, 1.0], 'to': [10.5, 2.0], 'segment': 1}]
+
+    def report(n, said):
+        """Return n segments over the gutter, the last with the debris; said: segment -> answer."""
+        ends = [-30.0 + 33.0 * k / n for k in range(n + 1)]
+        photos = [_seg(k + 1, ends[k], ends[k + 1], said.get(k + 1, 'yes' if k == n - 1 else 'no'))
+                  for k in range(n)]
+        rows, problems, _ = evaluate.evaluate({'flight_ok': True, 'photos': photos}, truth)
+        return evaluate.passes(rows, problems), sum(map(evaluate.false_alarm, rows))
+    assert report(10, {}) == (True, 0)
+    assert report(10, {2: 'yes'}) == (True, 1)
+    assert report(10, {2: 'yes', 3: 'yes'}) == (False, 2)
+    assert report(9, {2: 'yes'}) == (False, 1)          # a tenth of 9 is none
+    # Any other wrong answer fails: debris missed, not shown well enough, set aside.
+    for wrong in ({10: 'no'}, {10: 'partly'}, {2: 'unclear'}, {2: 'skipped'}):
+        assert report(10, wrong) == (False, 0)
+
+
+def test_the_result_names_false_alarms_and_passes_with_few(tmp_path, capsys):
+    photos = [_seg(k + 1, -3.0 + 0.6 * k, -2.4 + 0.6 * k, 'yes' if k == 4 else 'no')
+              for k in range(10)]
+    paths = [str(tmp_path / n) for n in ('report.json', 'truth.json')]
+    for path, what in zip(paths, ({'flight_ok': True, 'photos': photos}, TRUTH)):
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(what, f)
+    assert evaluate.main(paths) == 0
+    out = capsys.readouterr().out
+    assert 'FALSE ALARM' in out and 'WRONG' not in out
+    assert out.splitlines()[-1] == ('9/10 reported segments right, 0 problem(s), '
+                                    '1 false alarm(s) of 1 allowed')
+
+
 def test_a_gimbal_photo_is_checked_with_the_gimbals_pitch(tmp_path):
     # The report's pose has the gimbal's pitch and roll appended: the true pose
     # gets them too, or the gutter, 72 deg below level, is far below the picture.

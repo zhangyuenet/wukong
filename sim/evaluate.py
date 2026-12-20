@@ -24,6 +24,11 @@ Three things are checked, separately:
      one set aside where the scene allows no photo (below). Segments
      the drone itself set aside as a neighbour's make no claim and are not
      scored, but they do not count as photographed either.
+     A clean segment, photographed, that the report says needs attention is a
+     false alarm: up to FALSE_ALARMS of the segments scored may be, and the
+     report still passes. Any other wrong one fails it: debris not reported,
+     "unclear" (the viewpoint did not show it), a segment set aside for no
+     reason, a photo of no gutter.
   2. Nothing missed: no stretch of a target gutter (its visible part) longer
      than MAX_GAP goes unphotographed, and every piece of debris on it lies in
      a photographed stretch.
@@ -106,6 +111,11 @@ LIP = 0.13
 # 平躺在槽底的杂物横向宽度；其顶面要从横向俯角 atan((LIP - 顶高) / 宽度) 以上才露出外沿。
 FLAT_WIDTH = 0.13
 NEAREST_BAND = 1.5     # m: gutters this much further than the nearest one are not judged
+# The share of the segments scored that may be false alarms (the owner's decision,
+# 2026-12-20): they send someone up a ladder for nothing, and how often the model raises
+# them on real photos only real photos tell. Debris missed is never allowed. In the 6
+# whole flights of tree_corner before it, 5 of 179 were (2.8%), at most 3 of 31 in one.
+FALSE_ALARMS = 0.1
 NOT_INSPECTED = ('skipped', 'neighbour')
 OUTLINE = 'outline stretches'      # wukong_mission.inspection.OUTLINE_STRETCHES
 
@@ -640,6 +650,20 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None,
     return rows, problems, note
 
 
+def false_alarm(row: tuple) -> bool:
+    """Return whether a row of evaluate is a clean segment said to need attention."""
+    _, _, expect, said, ok, _ = row
+    return not ok and said == 'yes' and expect.startswith('no ')
+
+
+def passes(rows: Sequence[tuple], problems: Sequence[str]) -> bool:
+    """Return whether a report passes: nothing wrong but a few false alarms (FALSE_ALARMS)."""
+    scored = [r for r in rows if r[3] != 'neighbour']
+    wrong = [r for r in scored if not r[4]]
+    return (bool(scored) and not problems and all(false_alarm(r) for r in wrong)
+            and len(wrong) <= FALSE_ALARMS * len(scored))
+
+
 def looks(found: Sequence[dict], truth: dict) -> Tuple[List[str], List[str]]:
     """Return (lines, problems) for the looks the drone took (see the module's docstring)."""
     import numpy as np
@@ -725,19 +749,24 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(line)
         problems += wrong
     print(f'{"gutter":<20} {"seg":>3}  {"expected":<22} {"report":<9} result')
-    for name, i, expect, said, ok, why in sorted(rows, key=lambda r: (r[0], r[1])):
-        print(f'{name:<20} {i:>3}  {expect:<22} {said:<9} {"OK" if ok else "WRONG"}'
+    for row in sorted(rows, key=lambda r: (r[0], r[1])):
+        name, i, expect, said, ok, why = row
+        result = 'OK' if ok else 'FALSE ALARM' if false_alarm(row) else 'WRONG'
+        print(f'{name:<20} {i:>3}  {expect:<22} {said:<9} {result}'
               + ('' if ok else f'  {why[:90]}'))
     for p in problems:
         print(p)
     print(note)
     scored = [r for r in rows if r[3] != 'neighbour']
     right = sum(r[4] for r in scored)
-    good = right == len(scored) and scored and not problems
+    alarms = sum(false_alarm(r) for r in scored)
+    good = passes(rows, problems)
     partly = sum(r[3] == 'partly' for r in scored)
     if partly:
         print(f'{partly} segment(s) only partly inspected (photographed from the side)')
     print(f'\n{right}/{len(scored)} reported segments right, {len(problems)} problem(s)'
+          + (f', {alarms} false alarm(s) of {int(FALSE_ALARMS * len(scored))} allowed'
+             if alarms else '')
           + ('' if good else ' -- report does NOT match the scenario'))
     return 0 if good else 1
 
