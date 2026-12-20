@@ -180,6 +180,34 @@ def test_the_gimbal_camera_looks_down_at_its_pitch_whatever_the_body_does():
     assert off[0] > 0.041 and 0.098 - 0.033 < -off[2] < 0.098
 
 
+def test_near_straight_down_a_small_tilt_does_not_turn_the_picture():
+    """
+    At 87 degrees down half a degree of tilt reads as 10 of roll: no turn of the picture.
+
+    A gutter 5 m aside lay 0.8 to 1.9 m from where it was put (tree_corner in Gazebo).
+    """
+    from wukong_perception.geometry import body_to_ned, gimbal_view, project, RGB_GIMBAL
+    down, tilt = math.radians(-87), math.radians(0.5)
+    # The camera as held: its right side to the body's right, tilt below level.
+    right = np.array([0.0, math.cos(tilt), math.sin(tilt)])
+    ahead = np.array([0.0, math.sin(down) * math.tan(tilt), -math.sin(down)])
+    ahead[0] = math.sqrt(1.0 - ahead[1] ** 2 - ahead[2] ** 2)
+    held = np.column_stack([ahead, right, np.cross(ahead, right)])
+    pitch = -math.asin(held[2, 0])                       # as the gimbal reports them
+    roll = math.atan2(held[2, 1], held[2, 2])
+    assert math.degrees(pitch) == pytest.approx(-87) and 9.0 < math.degrees(roll) < 10.0
+    pose, off, mount = gimbal_view((0.0, 0.0, 10.0, 0.0), pitch, roll)
+    assert mount == pytest.approx(held, abs=1e-3)
+    level = gimbal_view((0.0, 0.0, 10.0, 0.0), pitch, 0.0)
+    aside = [[0.5, 5.0, 0.0]]                            # 5 m to the right of the drone
+    u, v, _ = project(aside, RGB_GIMBAL, pose, off, mount)[0]
+    u0, v0, _ = project(aside, RGB_GIMBAL, *level)[0]
+    assert abs(v - v0) < 5 and abs(u - u0) < 20          # px: 140 to a metre there
+    # Looking level, a roll is a roll.
+    assert gimbal_view((0.0, 0.0, 5.0, 0.0), 0.0, 0.1)[2] == pytest.approx(
+        body_to_ned(0.1, 0.0, 0.0))
+
+
 def test_rgb_intrinsics():
     from wukong_perception.geometry import RGB_X500_DEPTH
     assert RGB_X500_DEPTH.cx == 960 and RGB_X500_DEPTH.cy == 540

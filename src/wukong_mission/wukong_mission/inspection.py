@@ -436,7 +436,8 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
     有云台相机时每段先尝试从上方拍（视点阶梯第 0 级），不行再从侧面拍。
     """
     from .pathplan import (above_viewpoint, AboveConfig, beside_viewpoints, choose_viewpoint,
-                           Planner, route_home, side_viewpoint, ViewConfig)
+                           Planner, points_shown, route_home, side_viewpoint, ViewConfig,
+                           worth_it)
     above = above or AboveConfig()
     planner = Planner(limits, home=home)
     view = view or ViewConfig()
@@ -452,7 +453,10 @@ def plan_inspection(eaves: Sequence[Eave], surfaces: Sequence[HeightField],
                  if gimbal else None)
         vp, pitch = found if found is not None else (None, None)
         if vp is None:
-            vp = choose_viewpoint(planner, mid, e.height, e.outward, surfaces, view)
+            # What stands against the gutter hides it too, seen on the points alone.
+            vp = choose_viewpoint(planner, mid, e.height, e.outward, surfaces, view,
+                                  None if points is None else lambda p: worth_it(
+                                      points_shown(p, a, b, e.height, points, view), a, b, view))
         if vp is None and points is not None:
             vp = side_viewpoint(planner, a, b, e.height, e.outward, points, view,
                                 seen_free, others)

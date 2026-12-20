@@ -181,10 +181,20 @@ def gimbal_view(pose: Sequence[float], pitch: float, roll: float = 0.0
     turns it with the body's heading (PX4's follow mode). So the camera is placed
     on a level body with the vehicle's heading; the pivot's offset turns with the
     heading only (a body tilted 5 degrees would move it by about a centimetre).
+
+    What follows the heading is the picture's right side, not the way the camera
+    points: near straight down, roll and yaw are nearly the same turn, and a tilt of
+    0.5 degrees sideways reads as a roll of 10 at 87 degrees down, with a yaw of as much
+    against it. Until 2026-12-20 that yaw was taken as 0. In the middle of the picture it
+    does not show; 5 m aside it put the part to judge 0.8 to 1.9 m off the gutter, on a
+    spruce and on the ground (tree_corner in Gazebo). Now, over the 218 photos from above
+    of nine flights, the gutter is within 0.06 m of where it is put.
     云台相机：云台保持测得的俯仰和横滚，航向跟随机体。按水平机体加机体航向放置相机。
     """
     n, e, h, yaw = pose[:4]
-    m = body_to_ned(roll, pitch, 0.0)          # camera FRD -> level body FRD
+    # The yaw that leaves the camera's right side pointing to the body's right.
+    turn = math.atan2(math.sin(pitch) * math.sin(roll), math.cos(roll))
+    m = body_to_ned(roll, pitch, turn)         # camera FRD -> level body FRD
     off = np.asarray(GIMBAL_PIVOT_FRD) + m @ np.array([GIMBAL_LENS, 0.0, 0.0])
     return (n, e, h, yaw, 0.0, 0.0), (float(off[0]), float(off[1]), float(off[2])), m
 

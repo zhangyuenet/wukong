@@ -13,8 +13,8 @@ from wukong_mission.gutter_task import crop_box
 from wukong_mission.inspection import (_together, InspectionConfig, lengthened,
                                        plan_inspection, runs_into_taller, under_line)
 from wukong_mission.pathplan import (AboveConfig, beside_viewpoints, CAMERA_ABOVE_BODY,
-                                     choose_viewpoint, line_of_sight, Planner, PointSight,
-                                     shows_others)
+                                     choose_viewpoint, line_of_sight, Planner, points_shown,
+                                     PointSight, shows_others, worth_it)
 from wukong_perception.geometry import Eave, segments_for
 
 
@@ -263,6 +263,34 @@ def test_an_eave_end_behind_a_crown_is_photographed_from_further_along():
     _, _, hidden = plan_inspection([eave], [house, crown], (4.0, 4.0, 6.4), (0.0, 0.0), lim, cfg,
                                    points=PointSight(np.vstack([pts, screen])))
     assert [s.label for s in hidden] == ['south gutter segment 1 of 4']
+
+
+def test_what_stands_against_the_gutter_hides_it():
+    """A conifer against the eave, 0.9 m taller than it: no photo from the side behind it."""
+    roof = [(n, e, 5.6 + 0.5 * (n - 10.0)) for n in np.arange(10.0, 14.0, 0.1)
+            for e in np.arange(-5.0, 5.0, 0.1)]
+    conifer = [(9.75 + 0.45 * math.cos(b), -1.0 + 0.45 * math.sin(b), z)
+               for b in np.arange(0.0, 2 * math.pi, 0.2) for z in np.arange(0.2, 6.5, 0.1)]
+    bare, hidden = PointSight(np.array(roof)), PointSight(np.array(roof + conifer))
+    ahead = (5.5, -1.0, 6.5)
+    behind, beside = ((10.0, -1.35), (10.0, -0.65)), ((10.0, 1.0), (10.0, 3.0))
+    assert points_shown(ahead, *behind, 5.6, bare) == 7      # the roof behind hides nothing
+    assert points_shown(ahead, *behind, 5.6, hidden) == 0
+    assert points_shown((5.5, 2.0, 6.5), *beside, 5.6, hidden) == 7
+    # Where part of it is hidden, half a metre must show; a short piece in full is enough.
+    piece = ((10.0, -1.94), (10.0, -1.0))
+    assert not worth_it(3, *piece) and worth_it(4, *piece) and worth_it(7, *behind)
+    assert worth_it(3, (10.0, -5.0), (10.0, -2.2)) and not worth_it(2, (10.0, -5.0), (10.0, -2.2))
+    # The height map leaves its last 0.6 m out, and has a viewpoint in front of it.
+    eave = Eave('south gutter', (10.0, -1.35), (10.0, -0.65), 5.6, 180.0)
+    lim = Limits(max_altitude=15, max_distance=45, max_skills=200)
+    cells = {(int(n // 0.5), int(e // 0.5)): 5.6 for n, e, _ in roof}
+    house = HeightField((0.0, 0.0), 0.5, cells, 'house')
+    for points, seen in ((bare, True), (hidden, False)):
+        _, targets, skipped = plan_inspection([eave], [house], (4.0, 4.0, 6.4), (0.0, 0.0), lim,
+                                              InspectionConfig(end_margin=0.0), points=points,
+                                              seen_free=lambda p: abs(p[1] + 1.0) < 1.5)
+        assert (len(targets), len(skipped)) == ((1, 0) if seen else (0, 1))
 
 
 def _hip(n0, n1, e0, e1, eave, name, res=0.5):

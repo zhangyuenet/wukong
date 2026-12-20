@@ -283,6 +283,10 @@ class ViewConfig:
     # view is used, by a crown's edge: any voxel holding a point blocks a ray. In
     # Gazebo (tree_corner) the best side view it gave 3 of 7 saw 6 of 7 in the scene.
     side_seen: float = 0.4
+    # m: and where something hides part of the segment, at least this much of it, as
+    # from above (AboveConfig.beside_least). Of 0.94 m of gutter with a conifer against
+    # it two fifths showed: the model called one such photo unclear, another clean.
+    side_least: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -512,12 +516,14 @@ def line_of_sight(cam: Point3, target: Point3, surfaces: Sequence[HeightField],
 
 def choose_viewpoint(planner: Planner, mid: Tuple[float, float], height: float,
                      outward: Tuple[float, float], surfaces: Sequence[HeightField],
-                     cfg: ViewConfig = ViewConfig()) -> Optional[Point3]:
+                     cfg: ViewConfig = ViewConfig(),
+                     shows: Optional[Callable[[Point3], bool]] = None) -> Optional[Point3]:
     """
     Find the first workable viewpoint for a gutter segment, nearest and lowest first.
 
     Workable: free of every no-fly zone, the gutter less than max_down_deg below
-    the camera's level view, and nothing in the way. 视点可用的条件：不在禁飞区内，
+    the camera's level view, and nothing in the way; and shows(viewpoint), if given
+    (points_shown). 视点可用的条件：不在禁飞区内，
     水槽在相机水平视线下方不超过 max_down_deg，中间没有遮挡。
     """
     along = (-outward[1], outward[0])
@@ -533,7 +539,7 @@ def choose_viewpoint(planner: Planner, mid: Tuple[float, float], height: float,
                 if not planner.free(vp):
                     continue
                 cam = (vp[0], vp[1], vp[2] + CAMERA_ABOVE_BODY)
-                if line_of_sight(cam, target, surfaces):
+                if line_of_sight(cam, target, surfaces) and (shows is None or shows(vp)):
                     return vp
     return None
 
@@ -591,18 +597,44 @@ class PointSight:
         self.grid = np.zeros(tuple(idx.max(axis=0) - self.low + 1), dtype=bool)
         self.grid[tuple((idx - self.low).T)] = True
 
-    def clear(self, cam: Point3, target: Point3, stop_short: float = 0.6,
-              step: float = 0.1) -> bool:
-        """Return True if no point seen lies on the way from cam to target."""
+    def clear(self, cam: Point3, target: Point3, stop_short: float = 0.3,
+              over: float = 0.3, step: float = 0.1) -> bool:
+        """
+        Return True if no point seen lies on the way from cam to target.
+
+        Over the last stop_short the way is looked at `over` higher: the gutter's own
+        points are there, but none of the house that much above it. Until 2026-12-20
+        the last 0.6 m was not looked at, and a conifer 0.9 m wide standing against
+        tree_corner's south gutter hid nothing: in three flights in Gazebo the 0.5 to
+        0.9 m of gutter behind it was photographed from the side all the same, and the
+        pictures showed the tree.
+        """
         d = math.dist(cam, target)
-        n = int((d - stop_short) / step)
-        if n < 1:
-            return True
+        s = np.arange(1, int(d / step + 1e-6) + 1) * step
         c = np.array(cam, dtype=float)
-        p = c + (np.array(target, dtype=float) - c) * (np.arange(1, n + 1)[:, None] * step / d)
+        p = c + (np.array(target, dtype=float) - c) * (s[:, None] / d)
+        p[s > d - stop_short + 1e-6, 2] += over
         idx = np.floor(p / self.res).astype(np.int64) - self.low
         inside = np.all((idx >= 0) & (idx < self.grid.shape), axis=1)
         return not self.grid[tuple(idx[inside].T)].any()
+
+
+def points_shown(vp: Point3, a: Tuple[float, float], b: Tuple[float, float], height: float,
+                 sight: PointSight, cfg: ViewConfig = ViewConfig()) -> int:
+    """Return how many of side_points points from a to b the level camera at vp sees."""
+    k = max(2, cfg.side_points)
+    cam = (vp[0], vp[1], vp[2] + CAMERA_ABOVE_BODY)
+    return sum(sight.clear(cam, (a[0] + (b[0] - a[0]) * i / (k - 1),
+                                 a[1] + (b[1] - a[1]) * i / (k - 1), height + 0.05))
+               for i in range(k))
+
+
+def worth_it(shown: int, a: Tuple[float, float], b: Tuple[float, float],
+             cfg: ViewConfig = ViewConfig()) -> bool:
+    """Return whether a side photo showing so many of side_points points is worth flying."""
+    k = max(2, cfg.side_points)
+    return shown == k or (shown >= cfg.side_seen * k
+                          and shown / k * math.dist(a, b) >= cfg.side_least)
 
 
 def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, float],
@@ -615,7 +647,7 @@ def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, flo
 
     The ladder's next step when choose_viewpoint finds none. Each free
     viewpoint is judged by side_points points from a to b, on the points seen
-    (PointSight); the one seeing most is taken if it sees side_seen of them,
+    (PointSight); the one seeing most is taken if that is enough (worth_it),
     the nearest and lowest of equals. seen_free(viewpoint), if given, must
     hold too: a side view goes further from the house, where less was looked
     at, and unknown space is transparent to the prediction and free to the
@@ -631,9 +663,6 @@ def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, flo
     """
     mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     along = (-outward[1], outward[0])
-    k = max(2, cfg.side_points)
-    targets = [(a[0] + (b[0] - a[0]) * i / (k - 1), a[1] + (b[1] - a[1]) * i / (k - 1),
-                height + 0.05) for i in range(k)]
     best, most = None, 0
     for s in cfg.standoffs:
         for up in cfg.aboves:
@@ -645,11 +674,10 @@ def side_viewpoint(planner: Planner, a: Tuple[float, float], b: Tuple[float, flo
                       round(height + up, 2))
                 if not planner.free(vp) or (seen_free is not None and not seen_free(vp)):
                     continue
-                cam = (vp[0], vp[1], vp[2] + CAMERA_ABOVE_BODY)
-                seen = sum(sight.clear(cam, t) for t in targets)
+                seen = points_shown(vp, a, b, height, sight, cfg)
                 if seen > most and others is not None and len(others) and shows_others(
                         vp, a, b, height, others):
                     continue
                 if seen > most:
                     best, most = vp, seen
-    return best if most >= cfg.side_seen * k else None
+    return best if worth_it(most, a, b, cfg) else None
