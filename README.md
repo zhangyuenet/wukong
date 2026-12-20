@@ -81,11 +81,14 @@ What works in simulation today:
   in four flights its mark lay 0.17 to 0.43 m from the truth in the picture. The
   outline is kept with the flight, and after the survey each of its corners gets the
   height the depth cameras measured there (2026-12-19), which put it within 0.5 m of the
-  true roofs on the drone's map in three flights of three; planning by it is the next
-  step. One home of a
-  townhouse row it cannot mark from above, since the roof shows no line between homes;
-  and the scenes' roofs are plain red on plain ground, so real photos will measure
-  worse. `sim/outline_check.py` repeats the measure for any model.
+  true roofs on the drone's map in three flights of three. The survey now goes round that
+  outline from its first station on, where it used to go round the part of the house seen
+  so far, and the report names what of the outline was not measured: in the next three
+  flights no survey station was given up (4, 2 and 3 before) and no more than 0.3 m of a
+  gutter was missing without the report saying so. Planning the photos by it is the next
+  step. One home of a townhouse row it cannot mark from above, since the roof shows no
+  line between homes; and the scenes' roofs are plain red on plain ground, so real photos
+  will measure worse. `sim/outline_check.py` repeats the measure for any model.
 
 **Current focus: the owner's house.** A private scene of the owner's house, modelled from
 the town's open lidar, is the real target and the hardest case so far: neighbours close
@@ -318,7 +321,10 @@ Wukong 探索如何让无人机理解一句自然语言指令，找到房屋、�
   邻居的屋顶。并且已经在 Gazebo 的一个场景里飞过：无人机爬升到 30 米，垂直向下拍照，由
   模型标注；四次飞行中，标注在照片上与真值相差 0.17 到 0.43 米。轮廓随飞行保存，
   测绘之后每个角点再按深度相机测到的屋顶定高度（2026-12-19）：三次飞行中，轮廓在无人机的
-  地图上都落在真实屋顶的 0.5 米以内；下一步才用它来规划。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
+  地图上都落在真实屋顶的 0.5 米以内。测绘现在从第一站起就绕着这个轮廓飞，而不再绕着
+  当时看到的那部分房屋；轮廓上没有测到的地方写进报告。随后的三次飞行中，没有一个测绘站点
+  中途放弃（之前三次分别是 4、2、3 个），漏了而报告没说的水槽不超过 0.3 米。下一步是按轮廓规划
+  照片。联排中的一户从正上方标不出来，因为屋顶上看不出户与户的
   分界；仿真场景的屋顶是纯红色、地面是纯色，真实照片的结果会差一些。
   `sim/outline_check.py` 可以对任何模型重做这项测量。
 

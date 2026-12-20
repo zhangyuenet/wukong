@@ -455,7 +455,9 @@ How a task runs:
    depth scans, this photo waits until the heading error is within 1 degree and the aircraft
    has been still for 1 second.)
 3. Station-by-station scanning: after each scan the building outline is estimated again,
-   and only the next station is decided. First a ring high up, then a lower ring. For a
+   and only the next station is decided. The rings go round the outline the model marked
+   from above, where there is one, together with what was measured. First a ring high up,
+   then a lower ring, then above what of the roof was not seen. For a
    townhouse row only the area near the target unit is scanned, crossing over the roof when
    needed. By default the drone flies only through space that the voxel map has confirmed
    empty (M4 class A, `SurveyConfig.seen_free_only`); `run_task --fly-unseen` plans the M3
@@ -504,7 +506,13 @@ python3 sim/mission_check.py --heading-drift 4 two_storey           # with headi
 python3 sim/mission_check.py --fly-unseen row_end   # plan the M3 way, for comparison only
 python3 sim/mission_check.py --steep-seen-free row_middle   # measure the cost of the slope rule
 python3 sim/mission_check.py --depth-range 18.5 basic two_storey   # the range before 11-30
+python3 sim/mission_check.py --ceiling 30 driveway   # high enough to mark the target from above
 ```
+
+Where the map allows 30 m, the flight begins with the photo from above, and a stand-in
+marks the target on it without fault, from the scene's truth, placed by the pose the drone
+believes (`outline_check.perfect_answer`). Most scenes' maps allow 18 m; `--ceiling 30`
+raises that for the check.
 
 `mission_check.py` uses ray casting in place of the depth camera and, as in flight, adds a
 depth frame to the voxel map every 1 metre along each leg (simulating mapping while flying);

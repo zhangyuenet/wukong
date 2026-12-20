@@ -294,10 +294,13 @@ tree crown or under a porch roof are not.
 - Class A does not require the invariant; class A evacuates by returning the way it came
   (section 3).
 
-**The target's outline first** (2026-12-18; steps 1 to 3 are flown, and the outline is
-kept with the flight; of step 4 the corners get their heights, after the survey; looking
-again and step 5 are not built yet, so nothing is planned by it). Until now the drone learned the house's outline from depth scans taken
-beside it, 10 m at a time, and planned each survey ring by the house as known so far.
+**The target's outline first** (2026-12-18; steps 1 to 3 are flown. Of step 4 the corners
+get their heights, after the survey, and roof inside the outline that no scan saw is
+looked at again; a place for another look chosen by the model is not built. Of step 5 the
+survey goes round the outline and the report names what of it was not measured; the
+photos are not planned against it yet). Before, the drone learned the house's outline
+from depth scans taken beside it, 10 m at a time, and planned each survey ring by the
+house as known so far.
 With a neighbour 3.5 m away that order fails: a ring laid out by half a house puts
 stations over the neighbour's roof and over the house's own, a wall seen from the side
 is taken for a tree, and no later scan can say whether a piece belongs to the target.
@@ -393,6 +396,46 @@ the scenes' geometry, the model's 52 outlines of the 13 detached scenes lie with
 to 0.40 m. What is left is mostly the heading the photo was taken at, 1.3 to 2.3 degrees
 off.
 
+*The survey laid out by it* (2026-12-19, `outline.around`, `HouseTask._update_building`).
+The look round shows the front of the house only. On `tree_corner` that was 5 m of its
+12 m depth, so the first ring lay over the neighbour's roof or inside its margin, and two
+to four of its stations a flight were chosen and given up before the main roof came into
+view. Now:
+
+- From the first station on, the rings go round the rectangle of the outline and of what
+  was measured of the house together. Measured cells nearer another building or a tree
+  the model marked than the house's own outline are left out of it. An outline that the
+  picture cuts, that is one of a row, or that holds less than half of what was measured of
+  the house is not used, and the rings go round what is measured, as before.
+- No ring station is chosen over another building the model marked, nor within the
+  buildings' margin and 1.7 m more of one, as far as an outline placed on one level may
+  lie off. The station moves to the nearest free place, or the roof ring covers that edge
+  from above.
+- After the rings, what of the roof inside the outline no scan saw is looked at from above
+  it (the top ring, `HouseTask._top_stations`), from its side first, since roof not seen
+  may stand as tall as any house. Rings round the whole home need this: a ring 8 m
+  outside a garage passes the main roof behind it out of range, and nothing measured says
+  that anything is missing.
+- After the survey, each stretch of the outline a metre or longer with no eave along it,
+  no gable seen there and no piece of edge reported already goes in the report as not
+  inspected, with its place, height and side (`outline.unmeasured`).
+
+The outline only adds to what the drone keeps away from. The part of the house not seen
+yet is kept clear over the measured rectangle and the outline's both; a piece counts as
+off the house, where a building's narrower margin may hold, only if it is outside both;
+which of a site prior's buildings is the target is still told by what was measured; and
+the other buildings marked are used to choose stations, not to clear a way.
+
+In three flights in a row on `tree_corner` no survey station was given up (4, 2 and 3 in
+the three flights before), no more than 0.3 m of a gutter was missing without the report
+saying so (3.7 and 4.7 m in two of the three before), and the nearest the vehicle came to
+a building was 2.2 to 2.5 m by its true pose (1.7 m before). One flight passed; the other
+two missed 0.7 and 4.7 m of the west gutter beside the spruce, for which no safe
+viewpoint was found (step 5). Offline the 15 scenes plan without a problem with the
+target marked from above (`mission_check.py --ceiling 30`). With 2 degrees and 0.1 m of
+pose error on `tree_corner`, five runs gave up no station, and two of them reported a
+short eave that is not there.
+
 Three things were learned on the way to the mark:
 
 - Straight down, the roll the gimbal reports means nothing (at that pitch roll and
@@ -414,8 +457,7 @@ flight minutes later, which sets how far the outline can be trusted beside a nei
 (at the moment of the photo the pose was 0.08 m and 2.3 degrees off); how well the
 model draws an eave under a crown; what the down-looking depth camera returns of a roof
 from 20 m above it, twice its range, so that step 4's check is made lower, over each
-stretch, and not from the overview's height; how much of the outline has its heights
-early enough to lay out the rest of the survey by it.
+stretch, and not from the overview's height.
 
 **How to observe**:
 
@@ -1494,9 +1536,9 @@ gimbal, class B):
    altitude limit, the climb, the photo and the model's outline kept with the flight:
    done 2026-12-18 (`tree_corner` in Gazebo). 9c, in three steps: each corner of the
    mark given its height by depth, done 2026-12-19 (`tree_corner` in Gazebo); the survey
-   laid out by the outline, looking again where depth and the mark disagree or nothing
-   was measured, next; the photos planned against it, with several candidate viewpoints
-   a stretch.
+   laid out by the outline, roof not measured looked at again, and what stays unmeasured
+   named in the report, done 2026-12-19 (`tree_corner` in Gazebo); the photos planned
+   against it, with several candidate viewpoints a stretch, next.
 10. Depth noise measured on real data; the way home under it (the trail home within 4.5 m
    of a bare crown seen since, `log/eval_m2/20261203-172647`).
 11. Real-time braking (L3), evacuation and the failure table (L5) with fault injection,

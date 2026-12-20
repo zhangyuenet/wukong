@@ -343,8 +343,9 @@ owner's):
    marking the target on a photo from above: done 2026-12-18. 7b, the overview as the
    flight's first step, the climb, the photo and the model's outline kept with the
    flight: done 2026-12-18. 7c, in three steps: the outline's corners given their
-   heights by depth, done 2026-12-19; the survey laid out by the outline, next; then the
-   photos planned against it ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L0).
+   heights by depth, done 2026-12-19; the survey laid out by the outline, done
+   2026-12-19; the photos planned against it, next
+   ([OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md), L0).
 
 Then, not started, in the order of section 13's dates: the injected faults (low battery,
 lost link, lost localization) and wind; lighting; depth noise measured on real data and
@@ -501,9 +502,9 @@ Wukong runs in simulation only. What works there:
   3 m from every branch, never under a crown, never off the lot, and the flight ending
   back at the takeoff point. Every flight's decisions can be replayed offline. Offline,
   all 15 scenes plan without a problem (`sim/mission_check.py`). In Gazebo all 15 have
-  passed, some not every time. The knowledge base holds 80 episodes and 2 skills.
+  passed, some not every time. The knowledge base holds 81 episodes and 2 skills.
 - **The model marking the target from above** (measured offline and flown,
-  2026-12-18; nothing is planned by the outline yet). In Gazebo on `tree_corner` the
+  2026-12-18). In Gazebo on `tree_corner` the
   drone climbs to 30 m once it has found the house, photographs it straight down, and
   moves above the middle of the model's outline to photograph again; in four flights
   the model's last mark lay 0.17 to 0.43 m from the truth at the 95th percentile, none
@@ -512,6 +513,12 @@ Wukong runs in simulation only. What works there:
   of the roof measured there (2026-12-19): in three flights in a row the outline on the
   map then lay 0.40 to 0.50 m from the true roofs at the 95th percentile, where all on
   one level it lay 1.15 to 1.20 m off, and one corner in 42, never measured, said so.
+  Since 2026-12-19 the survey goes round that outline from its first station on, and the
+  report names what of it was not measured: in the next three flights in a row no survey
+  station was given up (4, 2 and 3 in the three before), no more than 0.3 m of a gutter
+  was missing without the report saying so (3.7 and 4.7 m in two of the three before),
+  and the drone came no nearer than 2.2 m to a building (1.7 m before). The photos are
+  not planned against the outline yet.
   The offline measure: shown a photo looking straight down with the point below the drone
   marked, `claude-opus-5-5` drew the outline of the target's roofs. On the 13 scenes
   with a detached house, from 30 m and from 45 m, 52 outlines of 52 lay within 0.5 m of
@@ -564,11 +571,12 @@ commands to see it.
 
 In the order the owner chooses:
 
-- the target's outline first (M4, step 7c): the survey laid out by the outline, now
-  that its corners have their heights, then the photos planned against it, on
-  `tree_corner` first. With its outline grown from the side it passed 2 flights of 13
-  (2026-12-16 and 17), and 2 of the 9 flown on 2026-12-18 and 19 with the overview taken
-  and not yet used; `two_storey_below_lip` passed 2 of 3 (2026-12-15);
+- the target's outline first (M4, step 7c): the photos planned against the outline, with
+  several candidate viewpoints a stretch, on `tree_corner` first. With its outline grown
+  from the side it passed 2 flights of 13 (2026-12-16 and 17), 2 of the 9 flown on
+  2026-12-18 and 19 with the overview taken and not yet used, and 1 of the 3 flown since
+  the survey goes round the outline, the other two missing 0.7 and 4.7 m of the west
+  gutter beside the spruce; `two_storey_below_lip` passed 2 of 3 (2026-12-15);
 - the rest of M4, by 2027-03-31, in the order of section 13.
 
 ## 10. Open issues and hard problems
@@ -629,10 +637,13 @@ In the order the owner chooses:
   its cell's centre and not from where the drone stood, fixed 2026-12-17 (1 of the 3
   flights since passed); 1 to 4 high ring stations skipped, each lying within the margin
   of a building seen, and the west and south eaves measured 5 to 7 m short, what the
-  spruce hides of them in no report (twice); a gutter reported that is none (once); on the
-  owner's house, once in six flights
-  (2026-12-14), the survey ended after 5 stations, the climb to the high ring closed by
-  the margins of the crowns beside the driveway.
+  spruce hides of them in no report (twice); since 2026-12-19 the survey goes round the
+  outline marked from above, no station is skipped in 3 flights of 3, and what stays
+  unmeasured is in the report; what is still missed there is photos of the west gutter,
+  from 3.3 m on, with no safe viewpoint found (2 of the 3); a gutter reported that is
+  none (once); on the owner's house, once in six flights (2026-12-14), the survey ended
+  after 5 stations, the climb to the high ring closed by the margins of the crowns beside
+  the driveway.
 - **Landings in place that remain.** When PX4 reports no valid position, when its
   estimate resets in a way that cannot be followed (not seen in simulation), and when a
   leg of the way back times out, the drone still comes down where it is. Since
