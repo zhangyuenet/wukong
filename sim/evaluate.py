@@ -38,7 +38,9 @@ photographed, but the report must say it was not inspected; missing a "photo"
 segment is over-cautious and counts as missed (check 2). A piece of the roof's
 edge the drone did not measure as an eave, reported not inspected cell by cell
 ("edge"), says so for the stretch of each gutter its cells lie along
-(along_edge), and is scored as a segment set aside there. With true poses, the
+(along_edge), and is scored as a segment set aside there. So is a stretch of the
+outline marked from above along which no eave was measured ('outline stretches');
+where no gutter hangs on it, it claims nothing and nothing is wrong. With true poses, the
 flight must also keep trees.TREE_MARGIN from every branch and never go under a
 crown (its envelope), and keep over the owner's lot (truth "lot") within
 LOT_TOLERANCE. 有树的场景事先写明哪些段能拍到：“skip”段可以不拍，但报告必须
@@ -105,6 +107,7 @@ LIP = 0.13
 FLAT_WIDTH = 0.13
 NEAREST_BAND = 1.5     # m: gutters this much further than the nearest one are not judged
 NOT_INSPECTED = ('skipped', 'neighbour')
+OUTLINE = 'outline stretches'      # wukong_mission.inspection.OUTLINE_STRETCHES
 
 
 def _excused(g: dict, gimbal: bool = True) -> List[Tuple[float, float, str]]:
@@ -549,6 +552,11 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None,
                 main = max(parts, key=lambda q: q[2] - q[1])[0]
                 rows.append((main['name'], x['segment'], 'skip (the scene)', said, True,
                              p.get('findings', '')))
+                continue
+            if not parts and x['gutter'] == OUTLINE:
+                # The home's edge was not measured there, the report says, and a gutter
+                # may hang: none does. Nothing is claimed, so nothing is wrong.
+                rows.append((x['gutter'], x['segment'], '(no gutter there)', said, True, ''))
                 continue
         if said != 'skipped':
             for g, lo, hi in parts:

@@ -257,6 +257,75 @@ def _silhouette(tris: np.ndarray, roofs: Sequence[Roof], camera: Sequence[float]
     return _raster(list(px)) > 0
 
 
+def trace(mask: np.ndarray, tol: float = 2.0) -> List[Point]:
+    """
+    Return the outline of a mask's largest piece, as the picture's (x, y), without a close.
+
+    Along the pixels' edges, then with the corners left out that lie within tol pixels of
+    the line between those kept (Douglas and Peucker). Empty for an empty mask.
+    """
+    m = np.pad(np.asarray(mask, bool), 1)
+    step = {}
+    for (dy, dx), (a, b) in {(-1, 0): ((0, 0), (1, 0)), (0, 1): ((1, 0), (1, 1)),
+                             (1, 0): ((1, 1), (0, 1)), (0, -1): ((0, 1), (0, 0))}.items():
+        for y, x in np.argwhere(m & ~np.roll(m, (-dy, -dx), axis=(0, 1))).tolist():
+            step.setdefault((x + a[0], y + a[1]), []).append((x + b[0], y + b[1]))
+    best: List[Point] = []
+    while step:
+        at = first = next(iter(step))
+        loop = [at]
+        while at in step:
+            nexts = step[at]
+            at = nexts.pop()
+            if not nexts:
+                del step[loop[-1]]
+            if at == first:
+                break
+            loop.append(at)
+        best = max(best, loop, key=len)
+    if not best:
+        return []
+
+    def kept(p: np.ndarray) -> List[np.ndarray]:
+        if len(p) < 3:
+            return [p[0]]
+        along = (p[-1] - p[0]) / max(float(np.linalg.norm(p[-1] - p[0])), 1e-9)
+        off = np.abs((p - p[0]) @ np.array([-along[1], along[0]]))
+        k = int(off.argmax())
+        return [p[0]] if off[k] <= tol else kept(p[:k + 1]) + kept(p[k:])
+    loop = np.array(best, float) - 1.0             # the padding
+    far = int(np.hypot(*(loop - loop[0]).T).argmax())
+    closed = np.vstack([loop, loop[:1]])
+    return [(float(x), float(y)) for x, y in kept(closed[:far + 1]) + kept(closed[far:])]
+
+
+def perfect_answer(truth: Truth, pose: Sequence[float]) -> Dict[str, Any]:
+    """
+    Return what a faultless model would answer (outline.Overview) about a photo at pose.
+
+    pose: where the photo was really taken, as a gimbal photo's. Each roof at the height
+    of its eave; the crowns are left out (the truth has the trees' places, not their
+    outlines as seen).
+    """
+    from wukong_perception.geometry import photo_project, RGB_GIMBAL
+    scale = PIC_W / (2 * RGB_GIMBAL.cx)
+
+    def pixels(roof: Roof) -> np.ndarray:
+        pts = np.array([(n, e, roof[1]) for n, e in roof[0]], float)
+        return photo_project(pts, pose)[:, :2] * scale
+
+    def shape(poly: np.ndarray) -> List[Dict[str, float]]:
+        return [{'x': x, 'y': y} for x, y in trace(_crop(_raster([poly])) > 0)]
+    mine = [pixels(r) for r in truth.target]
+    whole = _raster(mine) > 0
+    inside = _crop(whole)
+    return {'target': [{'x': x, 'y': y} for x, y in trace(inside)],
+            'cut_by_picture': bool(inside.sum() < WHOLE * whole.sum()), 'hidden': [],
+            'others': [s for s in (shape(pixels(r)) for r in truth.others) if s], 'trees': [],
+            'top_height_m': truth.top, 'kind': 'row' if truth.whole else 'detached',
+            'note': 'from the truth', 'seconds': 0.0}
+
+
 def see(truth: Truth, tris: np.ndarray, camera: Sequence[float]) -> Seen:
     """
     Return what the truth shows in the picture taken from camera.

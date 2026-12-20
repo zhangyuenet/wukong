@@ -57,6 +57,7 @@ for _var in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
     os.environ.setdefault(_var, '1')
 import evaluate  # noqa: E402
 import numpy as np  # noqa: E402
+import outline_check  # noqa: E402
 from perception_check import compare, K  # noqa: E402
 import prior as site_prior  # noqa: E402
 import raycast  # noqa: E402
@@ -69,7 +70,8 @@ from wukong_mission.classify import TruthClassifier  # noqa: E402
 from wukong_mission.explore import too_steep  # noqa: E402
 from wukong_mission.gutter_task import crop_box, DOWN_LABEL, GutterRequest  # noqa: E402
 from wukong_mission.house_task import (  # noqa: E402
-    HouseTask, LOOK_AT, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT)
+    HouseTask, LOOK_AT, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT, TOP_VIEW)
+from wukong_mission.inspection import EAVE_PIECES, OUTLINE_STRETCHES  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
 from wukong_mission.prior import load_prior  # noqa: E402
 from wukong_mission.replay import Recorder  # noqa: E402
@@ -188,6 +190,24 @@ class RayCastDepth:
         return [frame for _, frame in out]
 
 
+class TruthMarker(TruthClassifier):
+    """
+    Marks the target from above too, as a faultless model would (outline_check).
+
+    taken_at: where the next photo is really taken (fly sets it); the task places the
+    answer by the pose the vehicle believes, so a pose error shows as it does in flight.
+    """
+
+    def __init__(self, truth: dict, scene: str) -> None:
+        super().__init__(truth)
+        self.roofs = outline_check.load_truth(scene)
+        self.taken_at: Optional[tuple] = None
+
+    def mark_target(self, photo: tuple, out: str, ground: float, hfov_deg: float,
+                    site: Optional[str] = None) -> dict:
+        return outline_check.perfect_answer(self.roofs, self.taken_at or photo[1])
+
+
 CLEARANCE = 1.0   # m: closer than this to a real building counts as a collision
 
 
@@ -304,6 +324,10 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                 # answers from the scenario, not from the photo.
                 pitch = math.radians(s.gimbal_pitch or 0.0)
                 task.on_photo(s.label, '', (*pos, heading, 0.0, 0.0, pitch, 0.0))
+            elif s.label.startswith(TOP_VIEW):
+                true = (*pos, heading, 0.0, 0.0, math.radians(s.gimbal_pitch or 0.0), 0.0)
+                task.classifier.taken_at = true
+                task.on_photo(s.label, '', task.depth._estimate(true))
             else:
                 photos.append(s.label)
                 target = task.targets.get(s.label)
@@ -384,10 +408,14 @@ def task_ground(task: HouseTask) -> float:
 def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool = True,
           classify: bool = True, fly_unseen: bool = False, heading_drift: float = 0.0,
           steep_seen_free: bool = False, record: Optional[str] = None,
-          gimbal: bool = True, prior: Optional[dict] = None) -> bool:
+          gimbal: bool = True, prior: Optional[dict] = None,
+          ceiling: Optional[float] = None) -> bool:
     gen = os.path.join(HERE, 'generated', name)
     truth = json.load(open(os.path.join(gen, 'truth.json')))
     world = load_world(os.path.join(gen, 'map.yaml'))
+    if ceiling is not None:
+        world = dataclasses.replace(world, limits=dataclasses.replace(
+            world.limits, max_altitude=ceiling))
     tris = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'))
     out = tempfile.mkdtemp(prefix=f'mission_{name}_')
     if prior is not None:
@@ -412,7 +440,7 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     trees_ = [(o['name'], raycast.boxes_from(o['boxes']), trees.envelope(o))
               for o in truth.get('obstacles', [])]
     if classify:
-        task.classifier = TruthClassifier(truth)
+        task.classifier = TruthMarker(truth, name)
     task.register = register
     if fly_unseen:
         # As M3 did: space not seen counts as free outside the house.
@@ -444,10 +472,11 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
         print(f'   recorded for replay in {where}: {recorder.save(where)}')
     eaves_json = os.path.join(out, 'eaves.json')
     task._ground = json.load(open(eaves_json))['ground_level'] if os.path.exists(eaves_json) else 0
-    pieces = sum(1 for sk in task.skipped if sk.points)       # eave pieces, not segments
+    # Stretches of edge not measured, not segments of an eave.
+    pieces = sum(1 for sk in task.skipped if sk.gutter in (EAVE_PIECES, OUTLINE_STRETCHES))
     print(f'   {flight.scans} scans ({task.way_checks} way checks), {len(photos)} photos '
           f'planned ({flight.above} from above), {len(task.skipped) - pieces} skipped, '
-          + (f'{pieces} piece(s) of eave not inspected, ' if pieces else '')
+          + (f'{pieces} stretch(es) of edge not measured, ' if pieces else '')
           + f'{flight.flown:.0f} m flown, '
           f'{len(flight.steep)} leg(s) steeper than {task.explore.max_slope_deg:.1f} deg '
           f'where not allowed, '
@@ -559,6 +588,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help='fly with a site prior made from the scene with these errors, in '
                          'place of its own: the keys of sim/prior.py as JSON, e.g. {} or '
                          '{"offset": [1, -1]}')
+    ap.add_argument('--ceiling', type=float, metavar='M',
+                    help="the highest altitude allowed, in place of the map's: from 30 the "
+                         'target is marked from above first, which the maps of 18 m do not '
+                         'allow')
     ap.add_argument('--record', metavar='DIR',
                     help="record every decision's inputs in DIR/<scenario> for "
                          'sim/decision_replay.py, as run_task does in flight')
@@ -573,7 +606,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     # Every scenario is checked, also after one fails. 一个场景失败后其余的照样检查。
     results = [check(n, args.verbose, args.drift, not args.no_register, not args.no_classify,
                      args.fly_unseen, args.heading_drift, args.steep_seen_free, args.record,
-                     not args.class_a, json.loads(args.prior) if args.prior else None)
+                     not args.class_a, json.loads(args.prior) if args.prior else None,
+                     args.ceiling)
                for n in args.scenarios]
     return 0 if all(results) else 1
 

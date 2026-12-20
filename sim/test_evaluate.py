@@ -264,6 +264,26 @@ def test_a_piece_of_roof_edge_given_cell_by_cell_explains_what_it_lies_along():
     assert evaluate.along_edge(_piece(hook, height=2.5)['extra'], truth['gutters']) == []
 
 
+def test_a_stretch_of_outline_not_measured_explains_the_gutter_there_and_claims_none():
+    def named(north, east0, east1):
+        p = _seg(1, east0, east1, said='skipped', gutter=evaluate.OUTLINE)
+        p['extra']['from'][0] = p['extra']['to'][0] = north
+        return p
+    rows, problems, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), named(10.4, 0.8, 3.0)]}, _with_trees())
+    assert problems == [] and [r[4] for r in rows] == [True, True]
+    # No gutter hangs on that edge (a gable's): it was said not measured, nothing claimed.
+    rows, problems, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), _seg(2, 0.0, 3.0, said='skipped'),
+                                       named(15.0, 0.8, 3.0)]}, _with_trees())
+    assert problems == [] and rows[2][2:5] == ('(no gutter there)', 'skipped', True)
+    # Where the scene allows the photo, naming it excuses nothing.
+    rows, problems, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), named(10.4, 0.0, 3.0)]},
+        _with_trees(expect_skip=False))
+    assert [r[4] for r in rows] == [True, False] and problems[0].startswith('MISSED')
+
+
 def test_a_segment_seen_only_from_above_is_excused_for_a_vehicle_without_a_gimbal():
     truth = _with_trees(expect_skip=False)
     truth['gutters'][0]['segments'][1]['expect_from'] = 'above'

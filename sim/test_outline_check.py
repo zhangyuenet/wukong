@@ -292,3 +292,30 @@ def test_a_flight_whose_outline_got_no_heights_does_not_pass(tmp_path, monkeypat
     # Only the last outline is measured: an earlier one without heights is no failure.
     code, said = flown(empty, m.as_dict())
     assert code == 0 and 'no corner' not in said
+
+
+def test_a_mask_is_traced_by_its_corners():
+    m = np.zeros((60, 80), bool)
+    m[10:40, 20:70] = True
+    m[25:40, 45:70] = False                        # an ell
+    m[50:53, 5:9] = True                           # a smaller piece beside it
+    found = oc.trace(m)
+    ell = [(20, 10), (70, 10), (70, 25), (45, 25), (45, 40), (20, 40)]
+    assert sorted(found) == sorted((float(x), float(y)) for x, y in ell)
+    assert oc.trace(np.zeros((5, 5), bool)) == []
+
+
+def test_a_faultless_answer_is_placed_on_the_truth_s_roofs():
+    """Offline it stands in for the model: the roofs it marks come back where they are."""
+    from wukong_mission import outline
+    pose = (16.0, -5.0, 30.0, 0.1, 0.0, 0.0, math.radians(-90.0), 0.0)
+    t = truth()
+    a = oc.perfect_answer(t, pose)
+    assert not a['cut_by_picture'] and a['kind'] == 'detached' and len(a['others']) == 1
+    m = outline.place('a.jpg', pose, 1.0, a, 5.0)
+    for found, true in ((m.outline, HOUSE), (m.beside('others')[0], NEIGHBOUR)):
+        for c in true:
+            assert min(math.dist(c, p) for p in found) < 0.1
+    assert m.whole and len(m.outline) == 4
+    off = oc.perfect_answer(t, (30.0,) + pose[1:])
+    assert off['cut_by_picture'] and off['target']
