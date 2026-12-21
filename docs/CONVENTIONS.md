@@ -195,14 +195,21 @@ with environment variables):
 - A review round is one completed review of a pull request. It does not pass when it
   reports at least one P1 or P2 finding. A round counts once, however many findings,
   replies or commits it holds.
-- **Three rounds in a row that do not pass: development on the pull request stops.** No
+- **Three rounds in a row that do not pass: development on the subject stops.** No
   further fix is pushed and no further review is asked for. The owner is told, with the
   findings of the three rounds and what they have in common, and the goal of the pull
   request and the way it is built are discussed together before any more code is
   written. The outcome may be a new design, a smaller goal, or the pull request closed.
-- The count is of rounds in a row, per pull request; the findings of the three rounds
-  need not be alike. A round that passes starts it again. After a stop, work and a new
-  count begin only when the owner says so.
+- The count is of rounds in a row, per subject, not per pull request; the findings of
+  the three rounds need not be alike. A pull request that goes on with the subject of
+  an earlier one takes over its count: one that fixes a finding the earlier one was
+  merged or closed with, or is opened in its place. Its description names the earlier
+  one and the count it starts with. A round that passes starts the count again. After
+  a stop, work and a new count begin only when the owner says so.
+  Why: pull request 71 was merged with a P2 open and pull request 72, its fix, did not
+  pass twice. That was three rounds on one subject, a battery reading that stops, and
+  two on either pull request; counted per pull request, opening a new one would start
+  the count again each time.
 - Asking for a review. Codex reviews a pull request by itself when it is opened: the
   author waits for that review and does not comment `@codex review` on a new pull
   request. `@codex review` is commented only after the findings of the last round have
