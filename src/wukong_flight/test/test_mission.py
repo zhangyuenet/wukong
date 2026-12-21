@@ -733,6 +733,32 @@ def test_work_before_a_planned_return_is_left_for_the_battery_and_the_plan_flown
         assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
 
 
+def test_a_leg_that_closes_a_loop_is_flown_out_when_that_is_the_shorter_way_home():
+    """
+    Short of charge 5 m before a point passed earlier: on to it, not back round the loop.
+
+    Codex, PR 68: the budget counted the way from the leg's end, the abort flew the
+    loop backwards, 193 s against 84 s.
+    """
+    plan = [Takeoff(5), GoTo(10, 0, 5), GoTo(10, 30, 5), GoTo(40, 30, 5), GoTo(40, 0, 5),
+            GoTo(10, 0, 5), Hover(30), GoTo(10, -20, 5), ReturnHome()]
+    drain, since = _draining(3000.0), []
+
+    def tick(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if mission.index == 5 and vehicle.s.x < 15.0 and not mission.failure:
+            vehicle.s = replace(vehicle.s, battery=0.20)
+            since.append(len(vehicle.setpoints))
+    m, v, events = Mission(plan, MissionConfig(max_speed=1.0)), FakeVehicle(), []
+    run(m, v, on_tick=tick, events=events)
+    assert m.failure.startswith('battery at 20%')
+    assert any('on to the end of this leg' in e for _, e in events)
+    back = [(g.north, g.east) for g in m.plan[6:] if isinstance(g, GoTo)]
+    assert back == [(0, 0)] and isinstance(m.plan[-1], Land)
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+    assert max(sp.y for sp in v.setpoints[since[0]:]) < 1.0    # not round the loop again
+
+
 def test_the_charge_reported_is_the_one_the_drone_landed_with():
     """PX4's simulated battery is full again once disarmed: that is not what was left."""
     plan = [Takeoff(5), GoTo(30, 0, 5), ReturnHome()]

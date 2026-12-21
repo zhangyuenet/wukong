@@ -587,6 +587,22 @@ class Mission:
                               "plan's own way home")
             self._next_skill(s, out)
             return
+        # The budget is for the leg's end and the way back from there. Stopping here
+        # instead goes back through the last point reached, which is the longer way
+        # where the leg closes a loop of the trail (Codex, PR 68: 193 s against the
+        # 84 s budgeted): then the leg is flown out and the way back taken from its end.
+        cfg = self.config
+        skill, last = self.plan[self.index], self.flown[-1]
+        if isinstance(skill, GoTo) and self.phase == Phase.RUNNING:
+            goal = (skill.north, skill.east, skill.altitude)
+            here = self.plan_position(s)
+            on = (math.dist(here, goal) / cfg.max_speed
+                  + self._way_time([goal] + self._way_back(self.flown + [goal])))
+            back = (math.dist(here, last) / cfg.max_speed + cfg.battery_stop
+                    + self._way_time([last] + self._way_back()))
+            if on < back - 1.0:
+                self._back_out(s, out, why, after=goal)
+                return
         self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
         self._back_out(s, out, why)
 
@@ -646,7 +662,8 @@ class Mission:
             seq.pop()
         return seq[1:]
 
-    def _back_out(self, s: VehicleState, out: Output, why: str) -> None:
+    def _back_out(self, s: VehicleState, out: Output, why: str,
+                  after: Optional[Tuple[float, float, float]] = None) -> None:
         """
         Go back the way it came and land at the takeoff point (after a hold nobody took over).
 
@@ -660,13 +677,18 @@ class Mission:
         scene, 2026-12-12) a hold above the back of the house came down on the
         roof, 7.4 m up. A neighbour's roof edge, taken for a bare crown, had put
         its 4.5 m margin over the way the drone had just come.
+
+        after: the end of the leg being flown, to fly it out first and go back from
+        there (_low_battery, where that is the shorter way).
         """
         if not self.flown:          # not off the ground yet: nothing to go back along
             self._brake(s, out, f'{why}: landing here')
             return
         here = self.hold_position(s)
         way = self._way_back()
-        if math.dist(here, self.flown[-1]) >= self.config.tolerance:
+        if after is not None:
+            here, way = after, self._way_back(self.flown + [after])
+        elif math.dist(here, self.flown[-1]) >= self.config.tolerance:
             # Held part way along a leg (it timed out): back along it first.
             way = [self.flown[-1]] + way
         else:
@@ -682,6 +704,11 @@ class Mission:
         length = 0.0
         for p in way:
             length, here = length + math.dist(here, p), p
+        if after is not None:
+            out.events.append(f'{why}: on to the end of this leg, then back the way it came, '
+                              f'{len(way)} leg(s) and {length:.0f} m, to land at the takeoff '
+                              'point')
+            return
         self._enter(Phase.RUNNING, s, out, f'{why}: back the way it came, {len(way)} leg(s) '
                                            f'and {length:.0f} m, to land at the takeoff point')
         self._next_skill(s, out)
