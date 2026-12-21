@@ -639,8 +639,10 @@ def test_the_battery_budget_sends_the_drone_home_the_way_it_came():
 
     A square of 30 m legs takes 45 s. On a battery of 900 s it is flown whole; on one
     of 170 s the drone turns back, the way it came, and lands at home with over 15%.
+    (The hover is work still to do: without it the rest of the plan would itself be
+    the way home, and from the far corner no longer than the way back.)
     """
-    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), ReturnHome()]
+    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), Hover(1), ReturnHome()]
     m, v = Mission(plan), FakeVehicle()
     run(m, v, on_tick=_draining(900.0))
     assert m.phase == Phase.DONE and m.failure is None and m.battery > 0.85
@@ -664,7 +666,7 @@ def test_a_battery_no_longer_heard_in_flight_sends_the_drone_home():
     PX4 SITL's battery simulator stopped once (log/eval_m2/20261220-154220): the reading
     stayed at 100% and the drone flew a whole job on a battery that held a third of it.
     """
-    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), Hover(40), ReturnHome()]
+    plan = [Takeoff(5), GoTo(30, 0, 5), Hover(40), GoTo(30, 30, 5), GoTo(0, 30, 5), ReturnHome()]
     drain = _draining(900.0)
 
     def tick(i, mission, vehicle):
@@ -684,13 +686,18 @@ def test_a_drone_returning_as_planned_is_not_turned_back_for_the_battery():
 
     Codex, PR 68: 10 m from home, 30 s without a reading sent it back along the trail.
     """
-    plan = [Takeoff(5), GoTo(35, 0, 5), GoTo(35, 35, 5), GoTo(0, 35, 5), ReturnHome()]
-    for lost in (True, False):
+    square = [Takeoff(5), GoTo(35, 0, 5), GoTo(35, 35, 5), GoTo(0, 35, 5)]
+    # The way home as one ReturnHome, and as HouseTask plans it: legs, then ReturnHome.
+    for plan, lost in [(square + [ReturnHome()], True), (square + [ReturnHome()], False),
+                       (square + [GoTo(0, 0, 5), ReturnHome()], True),
+                       (square + [GoTo(0, 0, 5), ReturnHome()], False),
+                       (square + [GoTo(0, 15, 5), GoTo(0, 0, 5), Land()], True),
+                       (square + [GoTo(0, 15, 5), ReturnHome()], False)]:
         drain, since = _draining(3000.0), []
 
         def tick(i, mission, vehicle):
             drain(i, mission, vehicle)
-            if isinstance(mission.plan[mission.index], ReturnHome):
+            if mission.index >= 4:
                 since.append(vehicle.s.t)
                 vehicle.s = replace(vehicle.s, battery=math.nan if lost else 0.05)
         m, v = Mission(plan, MissionConfig(max_speed=1.0)), FakeVehicle()

@@ -1128,7 +1128,9 @@ slower only slowly. Before 20 s of flight have measured it, a full charge in 15 
 is assumed. When the charge left, less that need, falls under 18% (the 15% to land with
 and 3% for what the estimate leaves out), the drone stops and goes home the way it
 came. The check does not wait for the leg's end: it also turns back a drone that hovers
-too long. A drone already on its way home is not turned again, and with no battery
+too long. A drone already on its way home is not turned again: backing out, on the
+plan's own return, or with nothing left in the plan but legs home that are shorter than
+the way back (the budget then counts those legs). With no battery
 reading the budget does nothing (PX4's own action stays, L4). The report gives the
 reason and lists what was not photographed as not inspected; a flight that ended before
 any photo was planned says the whole home was not inspected.

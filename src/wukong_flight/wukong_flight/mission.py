@@ -331,6 +331,7 @@ class Mission:
         self._charges: List[Tuple[float, float]] = []
         self.battery: float = math.nan
         self._back_time: Tuple[object, float] = (None, 0.0)
+        self._by_plan = False       # the rest of the plan is the shorter way home
 
     # -- public -------------------------------------------------------------
 
@@ -482,7 +483,8 @@ class Mission:
         To the point the drone is going to, back from there the way it came, one
         wait for the safety pilot, and the landing; without the reserve. Going to
         above the takeoff point, or to a point it has been at, the way back is the
-        way from there (_way_back).
+        way from there (_way_back). Where the rest of the plan is itself the way
+        home and the shorter one (_rest_home), it is that way.
         """
         cfg = self.config
         assert self._target is not None and self._home is not None
@@ -490,40 +492,80 @@ class Mission:
         there = math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) / cfg.max_speed
         off = (0.0, 0.0) if self.frame == 'local' else (self._home.x, self._home.y)
         goal = (round(t.x - off[0], 2), round(t.y - off[1], 2), round(self._home.z - t.z, 2))
-        if self._back_time[0] != (len(self.flown), goal):
-            if math.hypot(goal[0] - self.start[0], goal[1] - self.start[1]) < cfg.tolerance:
-                way = [goal]
-            else:
-                way = [goal] + self._way_back(self.flown + [goal])
-            back = sum(math.dist(a, b) / cfg.max_speed + cfg.battery_stop
-                       for a, b in zip(way, way[1:]))
-            self._back_time = ((len(self.flown), goal), back + way[-1][2] / cfg.battery_descent)
+        key = (len(self.flown), goal, self.index, len(self.plan))
+        if self._back_time[0] != key:
+            home = math.hypot(goal[0] - self.start[0], goal[1] - self.start[1]) < cfg.tolerance
+            way = [goal] if home else [goal] + self._way_back(self.flown + [goal])
+            back = self._way_time(way)
+            rest = None if home else self._rest_home(goal)
+            # The leg being flown ends over the takeoff point, or what follows it is
+            # the way home and the shorter one: the plan is the way home.
+            self._by_plan = home or (rest is not None and rest < back - 1.0)
+            self._back_time = (key, rest if self._by_plan and rest is not None else back)
         seconds = there + self._back_time[1] + cfg.handover_wait
         return self.drain(s) * seconds, seconds
 
+    def _way_time(self, way: Sequence[Tuple[float, float, float]]) -> float:
+        """Return the seconds to fly through way and land from its last point."""
+        cfg = self.config
+        return (sum(math.dist(a, b) / cfg.max_speed + cfg.battery_stop
+                    for a, b in zip(way, way[1:])) + way[-1][2] / cfg.battery_descent)
+
+    def _rest_home(self, goal: Tuple[float, float, float]) -> Optional[float]:
+        """
+        Return the seconds the rest of the plan takes from goal, if it is only the way home.
+
+        Only legs after the skill being flown, ending with ReturnHome or Land over the
+        takeoff point: no photo, scan, hover or decision left. HouseTask plans the way
+        home as such legs; turning back along the whole trail from one of them, 5 m from
+        home, flew 135 m more (Codex, PR 68).
+        """
+        way = [goal]
+        for skill in self.plan[self.index + 1:]:
+            if isinstance(skill, GoTo):
+                way.append((skill.north, skill.east, skill.altitude))
+            elif isinstance(skill, ReturnHome):
+                way.append((self.start[0], self.start[1], way[-1][2]))
+                return self._way_time(way)
+            elif isinstance(skill, Land):
+                over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])
+                return self._way_time(way) if over < self.config.tolerance else None
+            else:
+                return None
+        return None
+
     def _battery_short(self, s: VehicleState) -> bool:
         """Whether the charge left no longer covers going on and coming home (battery_needed)."""
-        if math.isnan(s.battery) or self._going_home() or not self.flown \
-                or self.phase not in (Phase.RUNNING, Phase.HOLD):
+        if math.isnan(s.battery) or not self.flown \
+                or self.phase not in (Phase.RUNNING, Phase.HOLD) or self._going_home(s):
             return False
         cfg = self.config
         return s.battery - self.battery_needed(s)[0] < cfg.battery_reserve + cfg.battery_margin
 
-    def _going_home(self) -> bool:
+    def _going_home(self, s: VehicleState) -> bool:
         """
-        Whether the drone is on its way home already: backing out, or at the plan's own end.
+        Whether the drone is on its way home already, by the way that is shortest.
 
+        Backing out; on the plan's own ReturnHome or Land; on a leg that ends over the
+        takeoff point; or with nothing left in the plan but the way home, where that
+        is shorter than the way back (_rest_home).
         Turning it back along the trail then only makes the flight longer (Codex, PR 68:
         10 m from home on ReturnHome, it went back 40 m to the last waypoint).
         """
-        return self._backing_out or (self.index < len(self.plan) and isinstance(
-            self.plan[self.index], (ReturnHome, Land)))
+        if self._backing_out or (self.index < len(self.plan) and isinstance(
+                self.plan[self.index], (ReturnHome, Land))):
+            return True
+        if self._target is None or self._home is None:
+            return False
+        self.battery_needed(s)
+        return self._by_plan
 
     def _battery_lost(self, s: VehicleState) -> bool:
         """Whether the charge, heard earlier in this flight, has not been for battery_silent."""
-        return (self._charge_t is not None and not self._going_home() and bool(self.flown)
+        return (self._charge_t is not None and bool(self.flown)
                 and self.phase in (Phase.RUNNING, Phase.HOLD)
-                and s.t - self._charge_t > self.config.battery_silent)
+                and s.t - self._charge_t > self.config.battery_silent
+                and not self._going_home(s))
 
     def _low_battery(self, s: VehicleState, out: Output, why: str = '') -> None:
         """Stop where the drone is and go home the way it came: the battery covers no more."""
