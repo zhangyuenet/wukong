@@ -204,6 +204,9 @@ class Px4Link:
         # The charge left, 0 to 1, and PX4's worst warning of it so far; NaN until heard.
         self._battery, self._battery_t = math.nan, -math.inf
         self.battery_warning = 0
+        # For a test: the charge is not heard, as if PX4's battery status had stopped
+        # (sim/battery_routes.py). PX4's warning is still kept.
+        self.battery_deaf = False
         node.create_subscription(
             BatteryStatus, px4_topic('out', 'battery_status', BatteryStatus),
             self._on_battery, PX4_QOS)
@@ -255,8 +258,9 @@ class Px4Link:
 
     def _on_battery(self, msg: BatteryStatus) -> None:
         if msg.connected and msg.remaining >= 0.0:
-            self._battery, self._battery_t = float(msg.remaining), self._now()
             self.battery_warning = max(self.battery_warning, int(msg.warning))
+            if not self.battery_deaf:
+                self._battery, self._battery_t = float(msg.remaining), self._now()
 
     def _on_gimbal(self, msg: GimbalDeviceAttitudeStatus) -> None:
         # The camera's attitude (FRD -> NED). Its yaw is not used: the gimbal

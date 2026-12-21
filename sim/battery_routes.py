@@ -24,6 +24,9 @@ south of the takeoff point, 5 m up, and the simulated charge made to fall fast
            the way it came, at once
     hold   holding for the pilot after a leg home timed out: the wait is cut
            short and the way back flown
+    blind  the reading stops in a long hover, 4% of a charge before the budget's line,
+           on a battery of 400 s that drains steadily: the drone turns by the
+           charge reckoned from the last reading, before 30 s of silence send it
 
 score: what the mission's log must say for the case; landed where it took off, by
 true poses that cover the flight; 15% or more at the end; PX4's battery warning
@@ -83,6 +86,14 @@ def cases() -> dict:
             'when': lambda m: m.phase == Phase.HOLD,
             'see': ['-> hold', TURN + '.*: back the way it came'],
             'never': ['nobody took over']},
+        'blind': {
+            'plan': [Takeoff(5), GoTo(-25, 0, 5), GoTo(-25, -25, 5)] + [Hover(60)] * 5
+            + [GoTo(-40, -25, 5), ReturnHome()],
+            'config': MissionConfig(), 'base': 400, 'deaf': 0.04, 'limit': 60.0,
+            'when': lambda m: m.index >= 3 and m.phase == Phase.RUNNING,
+            'see': ['the charge is not heard',
+                    'battery at about .*reckoned with no reading .*%: back the way it came'],
+            'never': ['no battery reading for', 'nobody took over']},
     }
 
 
@@ -109,8 +120,18 @@ def fly(name: str) -> int:
         if mission.finished:
             return
         before = mission.failure
-        drain(case['fast'])
-        log.info(f'the charge falls: a full one in {case["fast"]} s')
+        if 'deaf' in case:
+            # Near the line by the readings, on the steady drain; then no more of them.
+            cfg = mission.config
+            line = cfg.battery_reserve + cfg.battery_margin + case['deaf']
+            while not mission.finished and not (
+                    mission.battery - mission.battery_needed(node.link.state())[0] < line):
+                time.sleep(0.05)
+            node.link.battery_deaf = True
+            log.info(f'the charge is not heard from here (the last {100 * mission.battery:.1f}%)')
+        else:
+            drain(case['fast'])
+            log.info(f'the charge falls: a full one in {case["fast"]} s')
         t0 = time.monotonic()
         # Until the drone turns for the battery: it says so in its failure, or, where
         # it had one already (the hold's), by starting the way back.
@@ -119,9 +140,13 @@ def fly(name: str) -> int:
                and (mission.failure == before or not (mission.failure or '').startswith(
                    ('battery at', 'no battery')))):
             time.sleep(0.05)
+        if 'deaf' in case:
+            node.link.battery_deaf = False       # the charge it lands with is to be heard
+            log.info(f'the charge is heard again, after {time.monotonic() - t0:.1f} s')
+            return
         drain(BASE)
         log.info(f'the charge falls as before, after {time.monotonic() - t0:.1f} s')
-    drain(BASE)
+    drain(case.get('base', BASE))
     threading.Thread(target=fall, daemon=True).start()
     try:
         return 0 if spin_mission(node) else 1
@@ -167,7 +192,7 @@ def score(name: str, run: str) -> int:
               f'{sum(r["alt"] > 1.0 for r in poses.rows)} true pose(s) in the air')
         problems += evaluate.not_back(poses)
     for line in lines:
-        if re.search(TURN + '|the charge falls|-> hold', line):
+        if re.search(TURN + '|the charge (falls|is )|-> hold', line):
             print('  ' + re.sub(r'^\[\w+\] \[[\d.]+\] \[\w+\]: ', '', line)[:230])
     for p in problems:
         print(p)
@@ -178,7 +203,7 @@ def score(name: str, run: str) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('what', choices=['fly', 'score'])
-    ap.add_argument('case', choices=['loop', 'hover', 'home', 'away', 'hold'])
+    ap.add_argument('case', choices=['loop', 'hover', 'home', 'away', 'hold', 'blind'])
     ap.add_argument('run', nargs='?', help='score: the directory of the flight')
     args = ap.parse_args(argv)
     if args.what == 'fly':

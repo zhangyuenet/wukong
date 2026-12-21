@@ -682,7 +682,8 @@ with and PX4's worst battery warning.
   flight's rate again. The times are in `battery.txt`.
 - `./scripts/eval_battery_routes.sh` flies the ways home an inspection is rarely at when
   the charge runs short (a leg closing a loop, a hover before the plan's return, the
-  plan's last leg home, a hold for the pilot), each with a plan of a few legs south of
+  plan's last leg home, a last leg leading away, a hold for the pilot, the reading
+  stopped just before the budget's line), each with a plan of a few legs south of
   the takeoff point on `basic`, and scores them (`sim/battery_routes.py`). About two
   minutes a case; results in `log/eval_battery/`.
 
