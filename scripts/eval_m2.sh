@@ -184,7 +184,7 @@ for sc in "${scenarios[@]}"; do
     log="$OUT/$sc"
     mkdir -p "$log"
     # PX4 SITL's battery simulator at times stops before takeoff (docs/DEV_SETUP.md,
-    # "Battery unhealthy"; 4 of 38 flights on 2026-12-20): the charge is then no longer
+    # "Battery unhealthy"; 4 of 46 flights on 2026-12-20): the charge is then no longer
     # heard and the drone comes home for that. Start again, once, when its status
     # does not move.
     for try in 1 2; do

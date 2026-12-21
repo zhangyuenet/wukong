@@ -629,7 +629,7 @@ hears the charge: it takes a reading older than 5 s for unknown, and after 30 s 
 one in flight it goes home the way it came (`no battery reading for 30 s`).
 `eval_m2.sh` notes such a run as `PX4's simulated battery stopped: environment`, and
 before each flight starts the simulation again, once, when `battery_status` does not
-move (from 2026-12-20, after 4 of 38 flights that day were lost to it).
+move (from 2026-12-20, after 4 of 46 flights that day were lost to it).
 
 The trigger has not been found: idling for more than 10 minutes and flying 4 times in a row
 both failed to reproduce it. Finding the cause needs gdb attached to the PX4 process, and
