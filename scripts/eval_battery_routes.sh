@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Fly and score the ways home a short battery can take (sim/battery_routes.py).
 #
-#   ./scripts/eval_battery_routes.sh              # loop hover home away hold blind
+#   ./scripts/eval_battery_routes.sh              # loop hover home away hold blind early ground
 #   ./scripts/eval_battery_routes.sh loop hold    # just these
 #
 # Each case gets a fresh simulation of `basic` (started and stopped here), so no
@@ -16,7 +16,7 @@ source "$ROOT/scripts/env.sh"
 set -u
 
 OUT="$ROOT/log/eval_battery/$(date +%Y%m%d-%H%M%S)"
-[ $# -gt 0 ] && cases=("$@") || cases=(loop hover home away hold blind)
+[ $# -gt 0 ] && cases=("$@") || cases=(loop hover home away hold blind early ground)
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2
     exit 1

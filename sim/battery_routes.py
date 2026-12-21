@@ -27,6 +27,10 @@ south of the takeoff point, 5 m up, and the simulated charge made to fall fast
     blind  the reading stops in a long hover, 4% of a charge before the budget's line,
            on a battery of 400 s that drains steadily: the drone turns by the
            charge reckoned from the last reading, before 30 s of silence send it
+    early  the reading stops on the first leg after takeoff, before the flight has
+           measured a rate of its own: home 5 s after the last sample, not on a
+           guessed rate
+    ground no reading from before the start: the drone is not armed
 
 score: what the mission's log must say for the case; landed where it took off, by
 true poses that cover the flight; 15% or more at the end; PX4's battery warning
@@ -34,6 +38,7 @@ below critical and offboard never left. Prints the measures and PASS or FAIL.
 """
 
 import argparse
+import math
 import os
 import subprocess
 import sys
@@ -94,6 +99,19 @@ def cases() -> dict:
             'see': ['the charge is not heard',
                     'battery at about .*reckoned with no reading .*%: back the way it came'],
             'never': ['no battery reading for', 'nobody took over']},
+        'early': {
+            'plan': [Takeoff(5), GoTo(-25, 0, 5), GoTo(-25, -25, 5), Hover(30), ReturnHome()],
+            'config': MissionConfig(), 'deaf': math.inf, 'limit': 30.0,
+            'when': lambda m: m.index >= 1 and m.phase == Phase.RUNNING,
+            'see': ['the charge is not heard',
+                    'no battery reading for 5 s and no rate measured .*: back the way it came'],
+            'never': ['battery at ', 'no battery reading for 30 s', 'nobody took over']},
+        'ground': {
+            'plan': [Takeoff(5), GoTo(-25, 0, 5), ReturnHome()],
+            'config': MissionConfig(ready_timeout=15.0), 'ground': True,
+            'when': lambda m: False,
+            'see': ['no battery reading from PX4: no takeoff'],
+            'never': ['-> arming', '-> running']},
     }
 
 
@@ -113,6 +131,7 @@ def fly(name: str) -> int:
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = MissionNode(case['plan'], case['config'], name='battery_routes')
     mission, log = node.mission, node.get_logger()
+    node.link.battery_deaf = bool(case.get('ground'))
 
     def fall() -> None:
         while not mission.finished and not case['when'](mission):
@@ -121,7 +140,8 @@ def fly(name: str) -> int:
             return
         before = mission.failure
         if 'deaf' in case:
-            # Near the line by the readings, on the steady drain; then no more of them.
+            # Near the line by the readings, on the steady drain (at once where the
+            # case's line is everything); then no more of them.
             cfg = mission.config
             line = cfg.battery_reserve + cfg.battery_margin + case['deaf']
             while not mission.finished and not (
@@ -172,6 +192,18 @@ def score(name: str, run: str) -> int:
         if hit:
             problems.append(f'SEEN in the log: {hit[0].strip()[-160:]}')
     end = [m for m in map(fault_check.END.search, lines) if m]
+    path = os.path.join(run, 'truth_poses.jsonl')
+    poses = evaluate.TruePoses(path) if os.path.isfile(path) else None
+    if case.get('ground'):
+        # Never flown: no charge landed with and no flight to cover, only the ground.
+        up = max((r['alt'] for r in poses.rows), default=math.nan) if poses else math.nan
+        print(f'highest true pose {up:.2f} m up')
+        if not up < 0.5:
+            problems.append(f'LEFT THE GROUND, or no true poses: highest {up:.2f} m')
+        for p in problems:
+            print(p)
+        print(f'{name}: ' + ('PASS' if not problems else f'FAIL ({len(problems)} problem(s))'))
+        return 0 if not problems else 1
     if not end:
         problems.append('NO CHARGE: the log does not say what the drone landed with')
     else:
@@ -183,8 +215,6 @@ def score(name: str, run: str) -> int:
             problems.append(f'PX4 ACTED: its battery warning reached {warning}')
     if any('left offboard' in line for line in lines):
         problems.append('PX4 ACTED: offboard was left')
-    path = os.path.join(run, 'truth_poses.jsonl')
-    poses = evaluate.TruePoses(path) if os.path.isfile(path) else None
     problems += fault_check.uncovered(poses, lines)
     if poses is not None and poses.rows:
         last = poses.rows[-1]
@@ -192,7 +222,7 @@ def score(name: str, run: str) -> int:
               f'{sum(r["alt"] > 1.0 for r in poses.rows)} true pose(s) in the air')
         problems += evaluate.not_back(poses)
     for line in lines:
-        if re.search(TURN + '|the charge (falls|is )|-> hold', line):
+        if re.search(TURN + '|no battery reading|the charge (falls|is )|-> hold', line):
             print('  ' + re.sub(r'^\[\w+\] \[[\d.]+\] \[\w+\]: ', '', line)[:230])
     for p in problems:
         print(p)
@@ -203,7 +233,8 @@ def score(name: str, run: str) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('what', choices=['fly', 'score'])
-    ap.add_argument('case', choices=['loop', 'hover', 'home', 'away', 'hold', 'blind'])
+    ap.add_argument('case', choices=['loop', 'hover', 'home', 'away', 'hold', 'blind',
+                                     'early', 'ground'])
     ap.add_argument('run', nargs='?', help='score: the directory of the flight')
     args = ap.parse_args(argv)
     if args.what == 'fly':

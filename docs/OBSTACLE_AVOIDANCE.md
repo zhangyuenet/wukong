@@ -1140,15 +1140,34 @@ where the drone is, each counted whole from there.
 
 The need the charge is set against is what going on costs: the shorter of the last two.
 The plan's own `ReturnHome` or `Land` is not turned. Holding for the pilot, the need is
-the rest of the wait and the way back, and the hold is cut short for it. A reading older than
-5 s is no reading. A flight that had one and then has none is budgeted on the charge
-reckoned from the last one heard: that charge less the time since at the highest rate
-there is a reason for (the rate the budget used then, the rate since takeoff once 5 s of
-it were heard, a full charge in 15 min), so the drone turns where the reading would have
-turned it, or sooner. After 30 s without a reading it goes home whatever the reckoning
-says: a reckoning is no reading. A flight that never heard the charge has nothing to
-reckon from, and the budget does nothing (PX4's own action stays, L4). The report gives the reason and lists what was not photographed as not inspected; a
-flight that ended before any photo was planned says the whole home was not inspected.
+the rest of the wait and the way back, and the hold is cut short for it.
+
+A reading that stops. The battery is three things that share one clock and nothing
+else: the sample (the last charge the link received, and when), the rate (measured
+between the samples received in flight, 20 s or more apart), and what is done with no
+reading. The clock is the link's, and no time is ever taken off it: the charge is spent
+through a wait for PX4 too, which the mission's own clock leaves out. A sample is taken
+once, by the time the link received it, not each time it is read (the link repeats it
+for 5 s), and is the reading for 5 s (PX4 itself calls a battery unhealthy 5 s after
+its last status).
+
+| The reading | What the drone does |
+|---|---|
+| none before takeoff | does not take off |
+| there | budgeted as above |
+| none for 5 s, and no rate measured in this flight yet | home at once: a guessed rate is no budget |
+| none for 5 s, with a rate measured | budgeted on the charge reckoned from the last sample |
+| none for 30 s | home, whatever the reckoning says: a reckoning is no reading |
+| back, once the drone has turned for home | home |
+
+The charge reckoned is the last sample less the time since it at the highest rate
+measured in this flight, which no later sample lowers; so the drone turns where the
+reading would have turned it, or sooner. The price is a flight sent home early after
+a spell of high drain: with samples off by up to 1% of a charge, 456 of 2000 random
+flights flew their plan out against 464 without (the random tests of
+`test_mission.py`). The report gives the reason and lists what was not photographed as
+not inspected; a flight that ended before any photo was planned says the whole home
+was not inspected.
 
 Not in the budget yet: the cold, the wind (a headwind home takes longer), and a choice
 by the model of what to give up when the charge will not cover the whole job (it goes
