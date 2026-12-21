@@ -13,6 +13,7 @@ Ctrl+C during flight brakes and lands; a second Ctrl+C exits at once
 """
 
 import gc
+import math
 import os
 import re
 import sys
@@ -158,7 +159,8 @@ class MissionNode(Node):
             self.get_logger().info(
                 f'[{self.mission.phase.value}] '
                 f'pos N={state.x:.1f} E={state.y:.1f} alt={-state.z:.1f} '
-                f'speed={state.speed:.1f} armed={state.armed} offboard={state.offboard}')
+                f'speed={state.speed:.1f} armed={state.armed} offboard={state.offboard}'
+                + ('' if math.isnan(state.battery) else f' battery={100 * state.battery:.0f}%'))
 
     def _pose(self, state) -> Pose:
         return (*self.mission.plan_position(state), state.heading, state.roll, state.pitch)
@@ -318,6 +320,11 @@ class MissionNode(Node):
         camera.capture(path, done)
 
 
+# The charge heard no longer than this before the drone was last armed is the one it
+# landed with (px4_link.BATTERY_STALE_S).
+BATTERY_AT_END_S = 5.0
+
+
 def spin_mission(node: MissionNode) -> bool:
     """
     Spin until the mission finishes. Returns True if it landed as planned.
@@ -339,6 +346,20 @@ def spin_mission(node: MissionNode) -> bool:
                 node.get_logger().warn('Ctrl+C: landing; press again to exit immediately')
                 node.mission.request_land()
     finally:
+        # What sim/fault_check.py reads: the charge the drone came down with, and the
+        # worst PX4 itself said of the battery (0 none, 1 low, 2 critical, 3 emergency).
+        # A reading that stopped before the landing is not the charge landed with
+        # (Codex, PR 68), and is said to be old; the scorer then has no charge.
+        m = node.mission
+        if not math.isnan(m.battery) and m.battery_age <= BATTERY_AT_END_S:
+            node.get_logger().info(
+                f'battery at the end {100 * m.battery:.1f}%, '
+                f"PX4's worst battery warning {node.link.battery_warning}")
+        elif not math.isnan(m.battery):
+            node.get_logger().warn(
+                f'the charge at the end is not known: the last reading, '
+                f'{100 * m.battery:.1f}%, came {m.battery_age:.0f} s before the landing '
+                f"(PX4's worst battery warning {node.link.battery_warning})")
         if node.mission.failure:
             node.get_logger().error(f'mission failed: {node.mission.failure}')
         elif node.mission.phase == Phase.DONE:

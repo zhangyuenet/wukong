@@ -1117,6 +1117,40 @@ return needs is too late: by then there is no room for waiting or detours. Landi
 spot is only the last resort: below a class A drone there is often an unseen blind zone.
 In the cold the battery holds less; the budget counts it.
 
+How the budget is kept (`Mission._battery_short`, 2026-12-20). On every step of the
+flight the charge PX4 reports is set against the seconds still needed: to the point the
+drone is going to, from there back along the way it came (the same way `_back_out`
+flies, at the setpoint's speed plus 2 s a leg), the landing at 0.4 m/s down to disarmed,
+and one 60 s wait for the safety pilot. The seconds become charge at the rate this
+flight has drained at: the higher of the rate since takeoff and the rate over the last
+60 s, so a battery draining faster than before is believed at once and one draining
+slower only slowly. Before 20 s of flight have measured it, a full charge in 15 minutes
+is assumed. When the charge left, less that need, falls under 18% (the 15% to land with
+and 3% for what the estimate leaves out), the drone goes home. The check does not wait
+for the leg's end: it also turns back a drone that hovers too long.
+
+Which way home (`Mission._ways_home`, `_low_battery`): the shortest of those open from
+where the drone is, each counted whole from there.
+- Back the way it came, at once: through the last point reached and along the trail.
+  This one unless another is shorter by more than a second.
+- On to the end of the leg being flown, and back from there: shorter where the leg
+  closes a loop of the trail. If that leg then cannot be flown, back the way it came.
+- By the plan's own legs home, where nothing but such legs is left in the plan: work
+  before them (the last photo, a hover) is left. A drone on such a leg already flies on.
+
+The need the charge is set against is what going on costs: the shorter of the last two.
+The plan's own `ReturnHome` or `Land` is not turned. Holding for the pilot, the need is
+the rest of the wait and the way back, and the hold is cut short for it. With no battery
+reading the budget does nothing (PX4's own action stays, L4); a reading older than 5 s
+is no reading, and a flight that had one and then has none for 30 s goes home the same
+way. The report gives the reason and lists what was not photographed as not inspected; a
+flight that ended before any photo was planned says the whole home was not inspected.
+
+Not in the budget yet: the cold, the wind (a headwind home takes longer), and a choice
+by the model of what to give up when the charge will not cover the whole job (it goes
+home when the line is reached, and what is left is what was planned last). A sudden
+drop, which leaves no time for the way home, is the next case below.
+
 **Where to land** (2026-12-04): an abort lands at the nearest spot known to be safe, not
 straight down wherever the drone is, which may be above a roof or beside a crown. Safe
 spots are the takeoff point and open ground seen free from above, with nothing

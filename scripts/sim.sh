@@ -186,6 +186,14 @@ fi
             timeout 5 "$BIN/px4-param" set "CAL_MAG0_${axis}OFF" 0 >/dev/null 2>&1 || true
         done
         timeout 5 "$BIN/px4-param" set SENS_MAG_AUTOCAL 0 >/dev/null 2>&1 || true
+        # Battery: PX4's simulated one drains from full to half in the first 30 s
+        # armed and stays there (SIM_BAT_DRAIN 60, SIM_BAT_MIN_PCT 50). Here it
+        # drains all the way, a full charge in SIM_BAT_DRAIN seconds of flight: an
+        # hour unless a test of the battery budget asks for less (eval_m2.sh,
+        # BATTERY=). What the real battery gives is not known before the hardware.
+        timeout 5 "$BIN/px4-param" set SIM_BAT_MIN_PCT 0 >/dev/null 2>&1 || true
+        timeout 5 "$BIN/px4-param" set SIM_BAT_DRAIN "${SIM_BAT_DRAIN:-3600}" >/dev/null 2>&1 \
+            && echo "[sim] battery: a full charge lasts ${SIM_BAT_DRAIN:-3600} s of flight"
         # Log only while armed. PX4 SITL defaults to SDLOG_MODE=1 (from boot until
         # the first disarm), so a sim left idle logs forever: ~1 GB/hour with the
         # SITL profile, which once filled the disk (44 GB). The logger has already

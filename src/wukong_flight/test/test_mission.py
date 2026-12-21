@@ -619,6 +619,329 @@ def test_land_request_before_takeoff_cancels():
     assert m.phase == Phase.ABORTED
 
 
+def _draining(seconds, drop_at=None, drop_to=None):
+    """Drain the battery in so many seconds of flight, as an on_tick for run()."""
+    used = [0.0]
+
+    def tick(i, mission, vehicle):
+        s = vehicle.s
+        if s.armed:
+            used[0] += DT / seconds
+        if drop_at is not None and s.t >= drop_at:
+            used[0] = max(used[0], 1.0 - drop_to)
+        vehicle.s = replace(s, battery=1.0 - used[0])
+    return tick
+
+
+def test_the_battery_budget_sends_the_drone_home_the_way_it_came():
+    """
+    Each leg must leave the way home, a wait, the landing and the reserve in the battery.
+
+    A square of 30 m legs takes 45 s. On a battery of 900 s it is flown whole; on one
+    of 170 s the drone turns back, the way it came, and lands at home with over 15%.
+    (The hover is work still to do: without it the rest of the plan would itself be
+    the way home, and from the far corner no longer than the way back.)
+    """
+    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), Hover(1), ReturnHome()]
+    m, v = Mission(plan), FakeVehicle()
+    run(m, v, on_tick=_draining(900.0))
+    assert m.phase == Phase.DONE and m.failure is None and m.battery > 0.85
+    m, v, events = Mission(plan), FakeVehicle(), []
+    run(m, v, on_tick=_draining(170.0), events=events)
+    assert m.phase == Phase.DONE and m.failure.startswith('battery at ')
+    assert any('back the way it came' in e for _, e in events)
+    assert (0, 30, 5) not in m.flown and (30, 30, 5) in m.flown     # turned back at the far corner
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+    assert m.battery >= 0.15
+    # A battery PX4 says nothing of is not judged, and a flight home is not turned back.
+    m, v = Mission(plan), FakeVehicle()
+    run(m, v)
+    assert m.failure is None and math.isnan(m.battery)
+
+
+def test_a_battery_no_longer_heard_in_flight_sends_the_drone_home():
+    """
+    The charge was heard, then nothing for 30 s: go home, how much is left is not known.
+
+    PX4 SITL's battery simulator stopped once (log/eval_m2/20261220-154220): the reading
+    stayed at 100% and the drone flew a whole job on a battery that held a third of it.
+    """
+    plan = [Takeoff(5), GoTo(30, 0, 5), Hover(40), GoTo(30, 30, 5), GoTo(0, 30, 5), ReturnHome()]
+    drain = _draining(900.0)
+
+    def tick(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if vehicle.s.t > 12.0:
+            vehicle.s = replace(vehicle.s, battery=math.nan)
+    m, v = Mission(plan), FakeVehicle()
+    run(m, v, on_tick=tick)
+    assert m.phase == Phase.DONE and m.failure.startswith('no battery reading for 30 s')
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+    assert 0.97 < m.battery < 1.0                  # the last charge heard, not NaN
+
+
+def test_a_drone_returning_as_planned_is_not_turned_back_for_the_battery():
+    """
+    On the plan's own ReturnHome, neither a lost reading nor a short charge turns it.
+
+    Codex, PR 68: 10 m from home, 30 s without a reading sent it back along the trail.
+    """
+    square = [Takeoff(5), GoTo(35, 0, 5), GoTo(35, 35, 5), GoTo(0, 35, 5)]
+    # The way home as one ReturnHome, and as HouseTask plans it: legs, then ReturnHome.
+    for plan, lost in [(square + [ReturnHome()], True), (square + [ReturnHome()], False),
+                       (square + [GoTo(0, 0, 5), ReturnHome()], True),
+                       (square + [GoTo(0, 0, 5), ReturnHome()], False),
+                       (square + [GoTo(0, 15, 5), GoTo(0, 0, 5), Land()], True),
+                       (square + [GoTo(0, 15, 5), ReturnHome()], False)]:
+        drain, since = _draining(3000.0), []
+
+        def tick(i, mission, vehicle):
+            drain(i, mission, vehicle)
+            if mission.index >= 4:
+                since.append(vehicle.s.t)
+                vehicle.s = replace(vehicle.s, battery=math.nan if lost else 0.05)
+        m, v = Mission(plan, MissionConfig(max_speed=1.0)), FakeVehicle()
+        run(m, v, on_tick=tick)
+        assert since[-1] - since[0] > 31.0             # long enough for the reading to be missed
+        assert m.failure is None and m.phase == Phase.DONE
+        assert list(m.plan) == plan                    # no way back added
+        assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
+def test_work_before_a_planned_return_is_left_for_the_battery_and_the_plan_flown_home():
+    """
+    Hovering with only the way home left: leave the hover, fly the plan's way home.
+
+    Codex, PR 68: the reading lost as a 60 s hover began, the hover was flown whole.
+    """
+    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), Hover(60), ReturnHome()]
+    for lost in (True, False):
+        drain, hover = _draining(3000.0), []
+
+        def tick(i, mission, vehicle):
+            drain(i, mission, vehicle)
+            if mission.index >= 4:
+                vehicle.s = replace(vehicle.s, battery=math.nan if lost else 0.05)
+            if mission.index == 4:
+                hover.append(vehicle.s.t)
+        m, v, events = Mission(plan), FakeVehicle(), []
+        run(m, v, on_tick=tick, events=events)
+        assert m.failure.startswith('no battery reading' if lost else 'battery at 5%')
+        assert hover[-1] - hover[0] < (31.0 if lost else 1.0)
+        assert any("for the plan's own way home" in e for _, e in events)
+        assert list(m.plan) == plan and m.phase == Phase.DONE
+        assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
+def test_a_leg_that_closes_a_loop_is_flown_out_when_that_is_the_shorter_way_home():
+    """
+    Short of charge 5 m before a point passed earlier: on to it, not back round the loop.
+
+    Codex, PR 68: the budget counted the way from the leg's end, the abort flew the
+    loop backwards, 193 s against 84 s.
+    """
+    plan = [Takeoff(5), GoTo(10, 0, 5), GoTo(10, 30, 5), GoTo(40, 30, 5), GoTo(40, 0, 5),
+            GoTo(10, 0, 5), Hover(30), GoTo(10, -20, 5), ReturnHome()]
+    drain, since = _draining(3000.0), []
+
+    def tick(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if mission.index == 5 and vehicle.s.x < 15.0 and not mission.failure:
+            vehicle.s = replace(vehicle.s, battery=0.20)
+            since.append(len(vehicle.setpoints))
+    m, v, events = Mission(plan, MissionConfig(max_speed=1.0)), FakeVehicle(), []
+    run(m, v, on_tick=tick, events=events)
+    assert m.failure.startswith('battery at 20%')
+    assert any('on to the end of this leg' in e for _, e in events)
+    back = [(g.north, g.east) for g in m.plan[6:] if isinstance(g, GoTo)]
+    assert back == [(0, 0)] and isinstance(m.plan[-1], Land)
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+    assert max(sp.y for sp in v.setpoints[since[0]:]) < 1.0    # not round the loop again
+
+
+def test_a_hold_on_the_way_home_is_cut_short_when_the_charge_will_not_cover_the_way_back():
+    """
+    A leg home times out 5 m from home: the way back is the whole trail, and is budgeted.
+
+    Codex, PR 68: the plan's short way home was still counted through the hold, the
+    wait was sat out, and the drone landed with 12.7%.
+    """
+    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), GoTo(0, 0, 5),
+            ReturnHome()]
+    drain = _draining(350.0)
+
+    def tick(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if mission.index == 4 and mission.phase in (Phase.RUNNING, Phase.HOLD) \
+                and not mission.failure and vehicle.s.y < 5.0:
+            vehicle.s = replace(vehicle.s, y=5.0)
+    m, v, events = Mission(plan, MissionConfig(max_speed=1.0, leg_timeout=5.0)), FakeVehicle(), []
+    phases = run(m, v, on_tick=tick, events=events)
+    assert Phase.HOLD in phases and m.phase == Phase.DONE
+    assert any('battery at' in e and 'back the way it came' in e for _, e in events)
+    assert not any('nobody took over' in e for _, e in events)     # the wait was not sat out
+    assert m.battery >= 0.15
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
+def test_a_leg_flown_out_for_the_battery_that_cannot_be_flown_goes_back_the_way_it_came():
+    """The leg closing the loop is blocked 5 m from its end: back round it, not down there."""
+    plan = [Takeoff(5), GoTo(10, 0, 5), GoTo(10, 30, 5), GoTo(40, 30, 5), GoTo(40, 0, 5),
+            GoTo(10, 0, 5), Hover(30), GoTo(10, -20, 5), ReturnHome()]
+    drain = _draining(3000.0)
+
+    def tick(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if mission.index == 5 and vehicle.s.x < 25.0 and not mission.failure:
+            vehicle.s = replace(vehicle.s, battery=0.30)
+        if mission.index == 5 and vehicle.s.x < 15.0 and mission.phase == Phase.RUNNING \
+                and not any('flown out' in e for _, e in events):
+            vehicle.s = replace(vehicle.s, x=15.0)
+    m, v, events = Mission(plan, MissionConfig(max_speed=1.0, leg_timeout=5.0)), FakeVehicle(), []
+    run(m, v, on_tick=tick, events=events)
+    assert any('on to the end of this leg' in e for _, e in events)
+    assert any('on the leg flown out for the battery: back the way it came' in e
+               for _, e in events)
+    assert not any('landing where it is' in e for _, e in events)
+    assert m.phase == Phase.DONE and math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
+def test_passing_over_the_takeoff_point_with_work_left_is_not_the_way_home():
+    """
+    Short of charge hovering over the takeoff point, with a leg out still planned: land.
+
+    Codex, PR 68: the point counted as the plan's way home, the plan was flown on with
+    the battery no longer asked, and the drone landed with 11.9%.
+    """
+    plan = [Takeoff(5), GoTo(10, 0, 5), GoTo(0, 0, 5), Hover(10), GoTo(30, 0, 5), Hover(20),
+            ReturnHome()]
+    m, v, events = Mission(plan, MissionConfig(max_speed=1.0)), FakeVehicle(), []
+    run(m, v, on_tick=_draining(130.0), events=events)
+    assert m.phase == Phase.DONE and m.failure.startswith('battery at ')
+    assert (30, 0, 5) not in m.flown and m.battery >= 0.15
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
+def test_a_last_leg_away_from_home_is_not_taken_for_the_way_home():
+    """
+    The plan ends with a leg outwards and ReturnHome: short on that leg, turn back now.
+
+    Codex, PR 68: the ways home were compared from the leg's end, where the plan's
+    return is the shorter, so the leg counted as going home, the battery was not
+    asked, and the drone landed with 12.9%. From where it is, back is shorter.
+    """
+    plan = [Takeoff(5), GoTo(15, 0, 5), GoTo(15, 15, 5), Hover(1), GoTo(45, 15, 5), ReturnHome()]
+    m, v, events = Mission(plan, MissionConfig(max_speed=0.5)), FakeVehicle(), []
+    run(m, v, on_tick=_draining(260.0), events=events)
+    assert m.phase == Phase.DONE and m.failure.startswith('battery at ')
+    assert any('back the way it came' in e for _, e in events)
+    assert (45, 15, 5) not in m.flown and m.battery >= 0.15
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
+def _random_plan(rng):
+    """Return a plan of a few legs on a 10 m grid: loops, passes over home, hovers."""
+    grid = [-30, -20, -10, 0, 10, 20, 30]
+    pts, plan = [(0, 0)], [Takeoff(5)]
+    for _ in range(rng.randint(2, 7)):
+        kind = rng.random()
+        if kind < 0.15 and len(pts) > 2:
+            p = rng.choice(pts[:-1])            # back to a point passed: a loop, or home
+        elif kind < 0.25:
+            p = (0, 0)
+        else:
+            p = (rng.choice(grid), rng.choice(grid))
+        if p == pts[-1]:
+            continue
+        pts.append(p)
+        plan.append(GoTo(p[0], p[1], rng.choice([5, 5, 8])))
+        if rng.random() < 0.35:
+            plan.append(Hover(rng.choice([2, 10, 30])))
+    if rng.random() < 0.3 and pts[-1] != (0, 0):
+        plan += [GoTo(0, 0, 5), rng.choice([ReturnHome(), Land()])]
+    else:
+        plan.append(ReturnHome())
+    return plan
+
+
+# Seeds that landed short or away from home on earlier versions of the budget
+# (PR 68: 41c76b5 and 74942ca), found by running 3000 of them.
+_ONCE_WRONG = [504, 578, 646, 683, 696, 974, 1046, 1386, 1867, 1964, 2878]
+
+
+@pytest.mark.parametrize('seeds', [range(300), _ONCE_WRONG])
+def test_random_plans_come_home_with_the_reserve(seeds):
+    """
+    Whatever the plan and the battery: down at the takeoff point, with 15% or more.
+
+    Random plans, a steady drain of 90 to 700 s for a full charge, 1 to 3 m/s, a
+    leg timed out in some, the reading lost in some. The ways home were got wrong
+    case by case in review (PR 68) until they were checked like this: of 3000 such
+    flights 3 and then 11 landed short on two earlier versions. Set aside: a leg
+    timed out on the way back, where the drone lands where it is (_time_out); and,
+    for the charge, a flight whose reading was lost.
+    """
+    import random
+    turned = 0
+    for seed in seeds:
+        rng = random.Random(seed)
+        plan = _random_plan(rng)
+        drain = _draining(float(rng.choice([90, 120, 160, 220, 300, 450, 700])))
+        speed = rng.choice([1.0, 2.0, 3.0])
+        leg = rng.choice([0, 0, 0, 1, 2, 3, 4])
+        lost_at = rng.choice([None, None, None, 15.0, 40.0, 80.0])
+
+        def tick(i, mission, vehicle, drain=drain, lost_at=lost_at):
+            drain(i, mission, vehicle)
+            if lost_at is not None and vehicle.s.t > lost_at:
+                vehicle.s = replace(vehicle.s, battery=math.nan)
+        try:
+            m = Mission(plan, MissionConfig(max_speed=speed, time_out_at_leg=leg))
+        except PlanRejected:
+            continue
+        v, events = FakeVehicle(), []
+        run(m, v, on_tick=tick, events=events)
+        if any('on the way back: landing where it is' in e for _, e in events):
+            continue
+        turned += bool(m.failure and m.failure.startswith(('battery at', 'no battery')))
+        assert m.phase == Phase.DONE, (seed, plan)
+        assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed, (seed, plan)
+        assert lost_at is not None or m.battery >= 0.15, (seed, m.battery, plan)
+    assert turned >= len(seeds) // 6          # the battery did turn many of them
+
+
+def test_the_charge_reported_is_the_one_the_drone_landed_with():
+    """PX4's simulated battery is full again once disarmed: that is not what was left."""
+    plan = [Takeoff(5), GoTo(30, 0, 5), ReturnHome()]
+    drain = _draining(900.0)
+
+    def tick(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if not vehicle.s.armed and mission.phase in (Phase.LAND, Phase.DONE):
+            vehicle.s = replace(vehicle.s, battery=1.0)
+    m, v = Mission(plan), FakeVehicle()
+    run(m, v, on_tick=tick)
+    assert m.phase == Phase.DONE and 0.9 < m.battery < 0.99 and m.battery_age < 0.2
+
+    # A reading that stopped on the way home is not the charge landed with: its age
+    # says so (Codex, PR 68).
+    def silent(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if isinstance(mission.plan[mission.index], ReturnHome):
+            vehicle.s = replace(vehicle.s, battery=math.nan)
+    m, v = Mission(plan), FakeVehicle()
+    run(m, v, on_tick=silent)
+    assert m.phase == Phase.DONE and m.failure is None and m.battery_age > 10.0
+
+
+def test_the_way_home_itself_is_not_given_up_for_the_battery():
+    """Coming home over the takeoff point needs only the landing, not the trail again."""
+    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), ReturnHome()]
+    m, v = Mission(plan), FakeVehicle()
+    run(m, v, on_tick=_draining(230.0))
+    assert m.failure is None and m.phase == Phase.DONE
+
+
 def _stuck(index, north=None, east=None):
     """Keep the vehicle from going past north or east on plan[index], as an on_tick for run()."""
     def tick(i, mission, vehicle):
