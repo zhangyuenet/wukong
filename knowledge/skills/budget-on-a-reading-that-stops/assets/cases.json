@@ -579,5 +579,135 @@
   "split": "heldout",
   "added_in": "0.1",
   "inline": true
+ },
+ {
+  "id": "high-then-low",
+  "rates": [
+   [
+    2.0,
+    100
+   ],
+   [
+    40.0,
+    400
+   ]
+  ],
+  "flying_from": 2.0,
+  "until": 105,
+  "lost": [
+   [
+    70,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    74.7,
+    "reading"
+   ],
+   [
+    75.3,
+    99.7,
+    "reckoned"
+   ],
+   [
+    100.3,
+    105,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A full charge in 100 s for 38 s, then in 400 s, and the reading lost 30 s on: reckoned at the earlier, higher rate, which no later sample lowers.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "low-then-high",
+  "rates": [
+   [
+    2.0,
+    400
+   ],
+   [
+    30.0,
+    150
+   ]
+  ],
+  "flying_from": 2.0,
+  "until": 130,
+  "lost": [
+   [
+    95,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    99.7,
+    "reading"
+   ],
+   [
+    100.3,
+    124.7,
+    "reckoned"
+   ],
+   [
+    125.3,
+    130,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A full charge in 400 s, then in 150 s for 65 s, and the reading lost: reckoned at the later, higher rate, measured over the recent window.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "high-then-low-quarter",
+  "rates": [
+   [
+    4.0,
+    150
+   ],
+   [
+    32.0,
+    600
+   ]
+  ],
+  "flying_from": 4.0,
+  "every": 2.0,
+  "until": 115,
+  "lost": [
+   [
+    80,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    84.7,
+    "reading"
+   ],
+   [
+    85.3,
+    109.7,
+    "reckoned"
+   ],
+   [
+    110.3,
+    115,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A full charge in 150 s for 28 s, then in 600 s for 50 s, a sample every 2 s, then lost.",
+  "split": "heldout",
+  "added_in": "0.1",
+  "inline": true
  }
 ]

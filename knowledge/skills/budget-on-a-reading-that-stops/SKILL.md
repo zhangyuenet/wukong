@@ -61,7 +61,9 @@ Keep three things, and let them share the clock and nothing else.
 2. **The rate.** Between samples received in the job that lie at least `measure` apart:
    the higher of the rate since the first of them and the rate over a recent `window`.
    Keep the **highest rate measured so far**; no later sample lowers it. Until two
-   samples lie `measure` apart there is no rate, only a default.
+   samples lie `measure` apart there is no rate, only a default. (With the highest
+   kept, the rate since the first sample adds nothing once the job is older than the
+   window; wukong has both, and no case here can tell.)
 3. **The answer**, from the age of the last sample (now less its time):
 
 | The last sample is | A rate has been measured | Answer |
@@ -127,14 +129,20 @@ keeps 3% for what the estimate leaves out.
 
 E1, simulation only.
 
-- 17 cases, generated worlds (a steady drain, a link that samples every 0.5 to 2 s and
-  repeats for 5 s, losses, gaps): 13 `dev`, 4 `heldout` with other batteries, sample
-  periods and timings. wukong's implementation passes 17/17. The held-out worlds come
-  from the same model and the same author as the others: they are not independent
-  evidence, and E2 is not claimed.
-- Four implementations that must fail each pass 1 of 17 (the case with no sample at
+- 20 cases, generated worlds (a drain that is steady or changes once, a link that
+  samples every 0.5 to 2 s and repeats for 5 s, losses, gaps): 15 `dev`, 5 `heldout`
+  with other batteries, sample periods and timings. wukong's implementation passes
+  20/20. The held-out worlds come from the same model and the same author as the
+  others: they are not independent evidence, and E2 is not claimed.
+- Four implementations that must fail each pass 1 of 20 (the case with no sample at
   all): the last value held, always stop, a sample as old as its last reading, the
   default rate.
+- Ten defects put into wukong's implementation one at a time, one for each statement
+  of the Method: nine fail between 1 and 19 cases (the default rate only 15, the
+  highest rate not kept 2, nothing until a rate is measured 19, no stop without a rate
+  4, samples from before the job counted towards the rate 13, no recent window 1, no
+  limit on reckoning 11, half the measuring time 3, half a sample's age 5). The tenth,
+  no rate since the first sample, fails none: see the Method.
 - In wukong's own tests, behind the same class: 3000 random flights with the reading
   lost for good or for a while, none landed under 15% (the lowest 24.7%) and the charge
   budgeted on was never above the true one; 2000 more with the drain changing between
@@ -150,6 +158,8 @@ E1, simulation only.
 - A real battery: voltage sag under load, a fuel gauge that corrects itself in steps, a
   reading that rises. Only a steady or stepwise-changing drain was simulated.
 - Noise in the cases here (wukong's own random tests have 0.5% and 1%).
+- A drain that rises and is lost before the window has passed in it: the recent rate
+  is then a mix of the two, and too low.
 - A link that delivers samples late or out of order.
 - Quantities other than a battery's charge.
 - A rate that rises after the reading stopped.

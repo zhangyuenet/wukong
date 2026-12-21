@@ -29,17 +29,24 @@ on). The keeper has:
                              not take off; in flight, go home). charge is not read
                              with 'stop'.
 
-Each case is a small world (assets/cases.json): a battery that drains steadily once
-the flight begins, a link that samples it every so often and repeats its last sample,
-stretches in which the link receives nothing (lost), and stretches in which nothing
-is given to the keeper (gap) while the link goes on receiving. The world is stepped
-at 20 Hz, and on every step:
+Each case is a small world (assets/cases.json): a battery that drains once the
+flight begins, steadily or at one rate and then another (rates), a link that samples
+it every so often and repeats its last sample, stretches in which the link receives
+nothing (lost), and stretches in which nothing is given to the keeper (gap) while
+the link goes on receiving. The world is stepped at 20 Hz, and on every step:
 
 - what must be as the case expects, in each of its stretches (expect);
-- unless it is 'stop', charge is never above the last sample given;
-- unless it is 'stop', once the keeper has been given samples MEASURABLE apart in
-  flight, by this script's own account of what it gave, charge is within OVER above
-  and UNDER below the true charge.
+- unless it is 'stop', charge is no more than the last sample given less its age
+  at the highest rate the keeper can know (by OVER): the default, and the rate of
+  each stretch of the drain it was given samples across, by this script's own
+  account of what it gave: measure and a sample more for the first stretch of the
+  flight, window and a sample more for a later one;
+- unless it is 'stop', charge is no less than that sample less its age at the
+  highest rate the battery has had so far, or the default if that is higher (by
+  UNDER): a keeper may not answer low to be safe, from the first sample on.
+
+On a steady drain the two together hold charge to the true one once a rate can be
+known, and to the default's reckoning before.
 
 A case passes with no step that breaks one of these. A case marked known_failure is
 one wukong's implementation is known to fail: reported, not counted.
@@ -64,8 +71,8 @@ PARAMS = {'default_rate': 1.0 / 900.0, 'measure': 20.0, 'window': 60.0, 'fresh':
           'silent': 30.0}
 DT = 0.05              # s a step
 REPEAT = 5.0           # s the link gives its last sample for
-OVER = 0.002           # of a full charge: the most the charge kept may lie above the true
-UNDER = 0.01           # and below it, on a steady drain
+OVER = 0.002           # of a full charge: above what the keeper can know
+UNDER = 0.01           # and below what the battery has spent at its fastest
 
 Make = Callable[[Dict[str, float]], Any]
 
@@ -145,33 +152,42 @@ def run(make: Make, case: Dict) -> str:
     """Step the case's world with a new keeper; return what it broke first, '' if nothing."""
     keeper = make(dict(PARAMS))
     every, begins = case.get('every', 1.0), case['flying_from']
+    # The drain: [from when, a full charge lasts so long], the first from the flight's start.
+    rates = [[a, 1.0 / s] for a, s in case.get('rates', [[begins, case.get('drain_s', 1.0)]])]
     lost = [[a, math.inf if b is None else b] for a, b in case.get('lost', [])]
     gaps = case.get('gap', [])
     sample: List[float] = []
-    given: List[float] = []        # the times of the samples given, taken in flight
-    last = math.nan                # the last charge given
+    given: List[List[float]] = [[] for _ in rates]   # times of the samples given, by stretch
+    last, at, true = math.nan, -math.inf, 1.0
     for k in range(int(round(case['until'] / DT)) + 1):
         t = k * DT
-        true = 1.0 - max(0.0, t - begins) / case['drain_s']
+        now = max([i for i, (a, _) in enumerate(rates) if t >= a], default=-1)
+        if k and now >= 0:
+            true -= rates[now][1] * DT
         if not _within(t, lost, False) and (not sample or t - sample[0] >= every - 1e-9):
-            sample = [t, true]
+            sample = [t, true, now]
         if sample and not _within(t, gaps, True) and t - sample[0] < REPEAT:
             keeper.take(sample[0], sample[1], sample[0] >= begins)
-            last = sample[1]
-            if sample[0] >= begins and sample[0] not in given[-1:]:
-                given.append(sample[0])
+            last, at = sample[1], sample[0]
+            if sample[2] >= 0 and at not in given[sample[2]][-1:]:
+                given[sample[2]].append(at)
         charge, what = keeper.ask(t)
         for a, b, want in case['expect']:
             if a <= t <= b and what != want:
                 return f'at {t:.2f} s {what!r}, not {want!r}'
         if what == 'stop':
             continue
-        if not charge <= last + 1e-9:
-            return f'at {t:.2f} s the charge kept, {charge:.4f}, is above the last sample'
-        measurable = given and given[-1] - given[0] >= PARAMS['measure'] + every
-        if measurable and not true - UNDER <= charge <= true + OVER:
-            return (f'at {t:.2f} s the charge kept is {charge:.4f} and the true one '
-                    f'{true:.4f}')
+        known = [PARAMS['default_rate']] + [
+            r for i, ((_, r), g) in enumerate(zip(rates, given))
+            if g and g[-1] - g[0] >= PARAMS['window' if i else 'measure'] + every]
+        had = [PARAMS['default_rate']] + [r for _, r in rates[:now + 1]]
+        age = t - at
+        if not charge <= last - max(known) * age + OVER:
+            return (f'at {t:.2f} s the charge kept, {charge:.4f}, is above the last sample, '
+                    f'{last:.4f}, less its {age:.2f} s at {100 * max(known):.3f}% a second')
+        if not charge >= last - max(had) * age - UNDER:
+            return (f'at {t:.2f} s the charge kept, {charge:.4f}, is below the last sample, '
+                    f'{last:.4f}, less its {age:.2f} s at {100 * max(had):.3f}% a second')
     return ''
 
 
