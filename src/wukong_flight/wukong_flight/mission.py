@@ -17,7 +17,7 @@ relative to the takeoff point as (north, east, altitude-up) and converted here.
 from dataclasses import dataclass, field, replace
 import enum
 import math
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .skills import (check_plan, Decide, describe, GoTo, Hover, Land, Limits, ReturnHome,
                      Scan, Skill, Takeoff, TakePhoto, TERMINAL)
@@ -332,7 +332,8 @@ class Mission:
         self._charges: List[Tuple[float, float]] = []
         self.battery: float = math.nan
         self._back_time: Tuple[object, float] = (None, 0.0)
-        self._by_plan = False       # the rest of the plan is the shorter way home
+        self._homebound = False     # found on the plan's own way home, the shortest: fly on
+        self._flying_out: Optional[int] = None    # the leg flown out before the way back
 
     # -- public -------------------------------------------------------------
 
@@ -485,7 +486,8 @@ class Mission:
         wait for the safety pilot, and the landing; without the reserve. Going to
         above the takeoff point, or to a point it has been at, the way back is the
         way from there (_way_back). Where the rest of the plan is itself the way
-        home and the shorter one (_rest_home), it is that way.
+        home and the shorter one (_rest_home), it is that way. This is what going
+        on costs: the shorter of the ways 'on' and 'plan' of _ways_home.
         """
         cfg = self.config
         assert self._target is not None and self._home is not None
@@ -494,28 +496,45 @@ class Mission:
             # the way back from here through the last point reached (_back_out),
             # whatever the plan had next (Codex, PR 68: a leg home that timed out 5 m
             # from home was budgeted 80 s, and the hold and the way back took 196 s).
-            self._by_plan = False
             last = self.flown[-1]
             seconds = (max(0.0, cfg.handover_wait - self._elapsed(s))
                        + math.dist(self.plan_position(s), last) / cfg.max_speed
                        + cfg.battery_stop + self._way_time([last] + self._way_back()))
             return self.drain(s) * seconds, seconds
-        t = self._target
+        ways = self._ways_home(s)
+        seconds = min(t for k, t in ways.items() if k != 'back') + cfg.handover_wait
+        return self.drain(s) * seconds, seconds
+
+    def _ways_home(self, s: VehicleState) -> Dict[str, float]:
+        """
+        Return the seconds each way home open to the drone now takes, from where it is.
+
+        back: stop, to the last point reached, and the way it came from there (_back_out).
+        on: to the point it is going to, and the way back from there; shorter than
+            back where the leg closes a loop of the trail.
+        plan: to that point and on by the rest of the plan, where that is only legs
+            home (_rest_home), or the point is itself over the takeoff point.
+        Each is the whole of it from here, so that they can be compared (Codex, PR 68,
+        three findings: ways compared from different places).
+        """
+        cfg = self.config
+        assert self._target is not None and self._home is not None
+        t, here, last = self._target, self.plan_position(s), self.flown[-1]
         there = math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) / cfg.max_speed
         off = (0.0, 0.0) if self.frame == 'local' else (self._home.x, self._home.y)
         goal = (round(t.x - off[0], 2), round(t.y - off[1], 2), round(self._home.z - t.z, 2))
         key = (len(self.flown), goal, self.index, len(self.plan))
         if self._back_time[0] != key:
             home = math.hypot(goal[0] - self.start[0], goal[1] - self.start[1]) < cfg.tolerance
-            way = [goal] if home else [goal] + self._way_back(self.flown + [goal])
-            back = self._way_time(way)
-            rest = None if home else self._rest_home(goal)
-            # The leg being flown ends over the takeoff point, or what follows it is
-            # the way home and the shorter one: the plan is the way home.
-            self._by_plan = home or (rest is not None and rest < back - 1.0)
-            self._back_time = (key, rest if self._by_plan and rest is not None else back)
-        seconds = there + self._back_time[1] + cfg.handover_wait
-        return self.drain(s) * seconds, seconds
+            on = self._way_time([goal] if home else [goal] + self._way_back(self.flown + [goal]))
+            rest = self._way_time([goal]) if home else self._rest_home(goal)
+            self._back_time = (key, (on, rest, self._way_time([last] + self._way_back())))
+        on, rest, back = self._back_time[1]
+        ways = {'back': math.dist(here, last) / cfg.max_speed + cfg.battery_stop + back,
+                'on': there + on}
+        if rest is not None:
+            ways['plan'] = there + rest
+        return ways
 
     def _way_time(self, way: Sequence[Tuple[float, float, float]]) -> float:
         """Return the seconds to fly through way and land from its last point."""
@@ -548,34 +567,25 @@ class Mission:
 
     def _battery_short(self, s: VehicleState) -> bool:
         """Whether the charge left no longer covers going on and coming home (battery_needed)."""
-        if math.isnan(s.battery) or not self.flown \
-                or self.phase not in (Phase.RUNNING, Phase.HOLD) or self._going_home(s):
+        if math.isnan(s.battery) or not self._budgeted():
             return False
         cfg = self.config
         return s.battery - self.battery_needed(s)[0] < cfg.battery_reserve + cfg.battery_margin
 
-    def _going_home(self, s: VehicleState) -> bool:
+    def _budgeted(self) -> bool:
         """
-        Whether the drone is on its way home already, by the way that is shortest.
+        Whether the battery can still change what the drone does.
 
-        Backing out; flying the plan's own ReturnHome or Land; on a leg that ends over the
-        takeoff point; or with nothing left in the plan but the way home, where that
-        is shorter than the way back (_rest_home).
-        Turning it back along the trail then only makes the flight longer (Codex, PR 68:
-        10 m from home on ReturnHome, it went back 40 m to the last waypoint).
+        Not before it has flown anywhere; not once it is going back the way it came, has
+        been found on the shortest way home already (_low_battery), or flies the plan's
+        own ReturnHome or Land, straight to the takeoff point. Holding for the pilot it
+        can: the hold may be cut short.
         """
-        if self._backing_out:
+        if not self.flown or self._backing_out or self.phase not in (Phase.RUNNING, Phase.HOLD):
+            return False
+        if self.phase == Phase.HOLD:
             return True
-        if self.phase != Phase.RUNNING:
-            return False        # holding: the way back follows, not the plan
-        if self.index < len(self.plan) and isinstance(self.plan[self.index],
-                                                      (ReturnHome, Land)):
-            return True
-        if self._target is None or self._home is None \
-                or not isinstance(self.plan[self.index], GoTo):
-            return False        # still at work: a hover, photo, scan or decision
-        self.battery_needed(s)
-        return self._by_plan
+        return not self._homebound and not isinstance(self.plan[self.index], (ReturnHome, Land))
 
     @property
     def backing_out(self) -> bool:
@@ -594,13 +604,18 @@ class Mission:
 
     def _battery_lost(self, s: VehicleState) -> bool:
         """Whether the charge, heard earlier in this flight, has not been for battery_silent."""
-        return (self._charge_t is not None and bool(self.flown)
-                and self.phase in (Phase.RUNNING, Phase.HOLD)
-                and s.t - self._charge_t > self.config.battery_silent
-                and not self._going_home(s))
+        return (self._charge_t is not None and self._budgeted()
+                and s.t - self._charge_t > self.config.battery_silent)
 
     def _low_battery(self, s: VehicleState, out: Output, why: str = '') -> None:
-        """Stop where the drone is and go home the way it came: the battery covers no more."""
+        """
+        Go home by the shortest way open from here: the battery covers no more, or is not known.
+
+        Of _ways_home: back the way it came, at once; or on to the end of the leg and
+        back from there; or by the plan's own legs home, leaving the work before them.
+        Holding for the pilot, only the first is open. A drone found on the plan's way
+        home already flies on, and the battery is not asked again: nothing is shorter.
+        """
         assert self._target is not None
         if not why:
             need, seconds = self.battery_needed(s)
@@ -608,34 +623,30 @@ class Mission:
                    f'take {seconds:.0f} s and {100 * need:.0f}% at '
                    f'{6000 * self.drain(s):.1f}% a minute, to land with '
                    f'{100 * self.config.battery_reserve:.0f}%')
-        self.failure = self.failure or why
-        self.battery_needed(s)
-        if self._by_plan and self.phase == Phase.RUNNING:
-            # At work (a hover, photo, scan or decision) with only the way home after
-            # it, and that the shorter one: leave the work and fly the plan's way home
-            # (Codex, PR 68). An answer that comes late is for a skill no longer flown.
-            out.events.append(f'{why}: leaving "{describe(self.plan[self.index])}" for the '
-                              "plan's own way home")
-            self._next_skill(s, out)
+        skill = self.plan[self.index]
+        ways = self._ways_home(s) if self.phase == Phase.RUNNING else {'back': 0.0}
+        if not isinstance(skill, GoTo):
+            ways.pop('on', None)        # at work: there is no leg to fly out
+        # Back the way it came unless another way is shorter by more than a second; of
+        # the others the plan's own, where they are the same (a leg to the takeoff point).
+        first = {'back': 1.0, 'plan': 0.5, 'on': 0.0}
+        way = min(ways, key=lambda k: ways[k] - first[k])
+        if way == 'plan' and isinstance(skill, GoTo):
+            self._homebound = True
+            out.events.append(f"{why}: on the plan's own way home already, "
+                              f'{ways["plan"]:.0f} s to the ground; flying on')
             return
-        # The budget is for the leg's end and the way back from there. Stopping here
-        # instead goes back through the last point reached, which is the longer way
-        # where the leg closes a loop of the trail (Codex, PR 68: 193 s against the
-        # 84 s budgeted): then the leg is flown out and the way back taken from its end.
-        cfg = self.config
-        skill, last = self.plan[self.index], self.flown[-1]
-        if isinstance(skill, GoTo) and self.phase == Phase.RUNNING:
-            goal = (skill.north, skill.east, skill.altitude)
-            here = self.plan_position(s)
-            on = (math.dist(here, goal) / cfg.max_speed
-                  + self._way_time([goal] + self._way_back(self.flown + [goal])))
-            back = (math.dist(here, last) / cfg.max_speed + cfg.battery_stop
-                    + self._way_time([last] + self._way_back()))
-            if on < back - 1.0:
-                self._back_out(s, out, why, after=goal)
-                return
-        self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
-        self._back_out(s, out, why)
+        self.failure = self.failure or why
+        if way == 'plan':
+            # An answer that comes late is for a skill no longer flown.
+            self._homebound = True
+            out.events.append(f'{why}: leaving "{describe(skill)}" for the plan\'s own way home')
+            self._next_skill(s, out)
+        elif way == 'on':
+            self._back_out(s, out, why, after=(skill.north, skill.east, skill.altitude))
+        else:
+            self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+            self._back_out(s, out, why)
 
     def _test_due(self, s: VehicleState) -> bool:
         """Whether a leg timed out for a test (time_out_at_leg) is halfway along now."""
@@ -656,6 +667,14 @@ class Mission:
         why = f'skill {self.index + 1} timed out'
         if self._test_left >= 0:
             why += f' (for a test: leg {self._legs}, MissionConfig.time_out_at_leg)'
+        if self._backing_out and self.index == self._flying_out:
+            # The leg being flown out before the way back (_low_battery) is not one
+            # flown before, and the way it came is still open behind the drone: take
+            # that, at once (the hold for the pilot was given up with the battery).
+            self._flying_out, self._backing_out = None, False
+            self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+            self._back_out(s, out, f'{why} on the leg flown out for the battery')
+            return
         if self._backing_out:
             self._brake(s, out, f'{why} on the way back: landing where it is')
             return
@@ -736,6 +755,7 @@ class Mission:
         for p in way:
             length, here = length + math.dist(here, p), p
         if after is not None:
+            self._flying_out = self.index
             out.events.append(f'{why}: on to the end of this leg, then back the way it came, '
                               f'{len(way)} leg(s) and {length:.0f} m, to land at the takeoff '
                               'point')

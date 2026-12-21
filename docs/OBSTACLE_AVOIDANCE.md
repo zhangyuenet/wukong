@@ -1126,15 +1126,25 @@ flight has drained at: the higher of the rate since takeoff and the rate over th
 60 s, so a battery draining faster than before is believed at once and one draining
 slower only slowly. Before 20 s of flight have measured it, a full charge in 15 minutes
 is assumed. When the charge left, less that need, falls under 18% (the 15% to land with
-and 3% for what the estimate leaves out), the drone stops and goes home the way it
-came. The check does not wait for the leg's end: it also turns back a drone that hovers
-too long. A drone already on its way home is not turned again: backing out, on the
-plan's own return, or with nothing left in the plan but legs home that are shorter than
-the way back (the budget then counts those legs). At work with only such legs left (the
-last photo, a hover), it leaves the work and flies them. With no battery
-reading the budget does nothing (PX4's own action stays, L4). The report gives the
-reason and lists what was not photographed as not inspected; a flight that ended before
-any photo was planned says the whole home was not inspected.
+and 3% for what the estimate leaves out), the drone goes home. The check does not wait
+for the leg's end: it also turns back a drone that hovers too long.
+
+Which way home (`Mission._ways_home`, `_low_battery`): the shortest of those open from
+where the drone is, each counted whole from there.
+- Back the way it came, at once: through the last point reached and along the trail.
+  This one unless another is shorter by more than a second.
+- On to the end of the leg being flown, and back from there: shorter where the leg
+  closes a loop of the trail. If that leg then cannot be flown, back the way it came.
+- By the plan's own legs home, where nothing but such legs is left in the plan: work
+  before them (the last photo, a hover) is left. A drone on such a leg already flies on.
+
+The need the charge is set against is what going on costs: the shorter of the last two.
+The plan's own `ReturnHome` or `Land` is not turned. Holding for the pilot, the need is
+the rest of the wait and the way back, and the hold is cut short for it. With no battery
+reading the budget does nothing (PX4's own action stays, L4); a reading older than 5 s
+is no reading, and a flight that had one and then has none for 30 s goes home the same
+way. The report gives the reason and lists what was not photographed as not inspected; a
+flight that ended before any photo was planned says the whole home was not inspected.
 
 Not in the budget yet: the cold, the wind (a headwind home takes longer), and a choice
 by the model of what to give up when the charge will not cover the whole job (it goes

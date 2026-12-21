@@ -20,6 +20,8 @@ south of the takeoff point, 5 m up, and the simulated charge made to fall fast
     hover  in a hover with only the plan's return after it: the hover is left and
            the plan's return flown
     home   on the plan's last leg home: nothing is turned, the plan is flown out
+    away   on a last leg that goes further out before the plan's return: back
+           the way it came, at once
     hold   holding for the pilot after a leg home timed out: the wait is cut
            short and the way back flown
 
@@ -66,8 +68,15 @@ def cases() -> dict:
             'plan': square + [GoTo(0, -8, 5), ReturnHome()],
             'config': MissionConfig(), 'fast': 10, 'limit': 6.0,
             'when': lambda m: m.index == 4 and m.phase == Phase.RUNNING,
-            'see': ['mission complete'],
-            'never': [TURN, 'back the way it came', 'mission failed']},
+            'see': [TURN + ".*on the plan's own way home already", 'mission complete'],
+            'never': ['back the way it came', 'mission failed']},
+        'away': {
+            'plan': [Takeoff(5), GoTo(-15, 0, 5), GoTo(-15, -15, 5), Hover(1),
+                     GoTo(-45, -15, 5), ReturnHome()],
+            'config': MissionConfig(), 'fast': 20, 'limit': 30.0,
+            'when': lambda m: m.index == 4 and m.phase == Phase.RUNNING,
+            'see': [TURN + '.*: back the way it came'],
+            'never': ['on to the end of this leg', 'nobody took over']},
         'hold': {
             'plan': square + [GoTo(0, 0, 5), ReturnHome()],
             'config': MissionConfig(time_out_at_leg=4), 'fast': 20, 'limit': 30.0,
@@ -169,7 +178,7 @@ def score(name: str, run: str) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('what', choices=['fly', 'score'])
-    ap.add_argument('case', choices=['loop', 'hover', 'home', 'hold'])
+    ap.add_argument('case', choices=['loop', 'hover', 'home', 'away', 'hold'])
     ap.add_argument('run', nargs='?', help='score: the directory of the flight')
     args = ap.parse_args(argv)
     if args.what == 'fly':
