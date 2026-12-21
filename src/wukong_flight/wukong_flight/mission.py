@@ -513,7 +513,7 @@ class Mission:
         on: to the point it is going to, and the way back from there; shorter than
             back where the leg closes a loop of the trail.
         plan: to that point and on by the rest of the plan, where that is only legs
-            home (_rest_home), or the point is itself over the takeoff point.
+            home and a landing over the takeoff point (_rest_home).
         Each is the whole of it from here, so that they can be compared (Codex, PR 68,
         three findings: ways compared from different places).
         """
@@ -525,9 +525,12 @@ class Mission:
         goal = (round(t.x - off[0], 2), round(t.y - off[1], 2), round(self._home.z - t.z, 2))
         key = (len(self.flown), goal, self.index, len(self.plan))
         if self._back_time[0] != key:
-            home = math.hypot(goal[0] - self.start[0], goal[1] - self.start[1]) < cfg.tolerance
-            on = self._way_time([goal] if home else [goal] + self._way_back(self.flown + [goal]))
-            rest = self._way_time([goal]) if home else self._rest_home(goal)
+            # Each is a way that ends on the ground as it will be flown: a point over
+            # the takeoff point is the way home only if the plan lands from it (Codex,
+            # PR 68: with work and legs after it, it was taken for the plan's way home,
+            # the plan was flown on unbudgeted, and the drone landed with 11.9%).
+            on = self._way_time([goal] + self._way_back(self.flown + [goal]))
+            rest = self._rest_home(goal)
             self._back_time = (key, (on, rest, self._way_time([last] + self._way_back())))
         on, rest, back = self._back_time[1]
         ways = {'back': math.dist(here, last) / cfg.max_speed + cfg.battery_stop + back,
@@ -556,7 +559,9 @@ class Mission:
             if isinstance(skill, GoTo):
                 way.append((skill.north, skill.east, skill.altitude))
             elif isinstance(skill, ReturnHome):
-                way.append((self.start[0], self.start[1], way[-1][2]))
+                over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])
+                if over >= self.config.tolerance:      # else it only lands from there
+                    way.append((self.start[0], self.start[1], way[-1][2]))
                 return self._way_time(way)
             elif isinstance(skill, Land):
                 over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])

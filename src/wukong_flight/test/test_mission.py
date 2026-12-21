@@ -806,6 +806,22 @@ def test_a_leg_flown_out_for_the_battery_that_cannot_be_flown_goes_back_the_way_
     assert m.phase == Phase.DONE and math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
 
 
+def test_passing_over_the_takeoff_point_with_work_left_is_not_the_way_home():
+    """
+    Short of charge hovering over the takeoff point, with a leg out still planned: land.
+
+    Codex, PR 68: the point counted as the plan's way home, the plan was flown on with
+    the battery no longer asked, and the drone landed with 11.9%.
+    """
+    plan = [Takeoff(5), GoTo(10, 0, 5), GoTo(0, 0, 5), Hover(10), GoTo(30, 0, 5), Hover(20),
+            ReturnHome()]
+    m, v, events = Mission(plan, MissionConfig(max_speed=1.0)), FakeVehicle(), []
+    run(m, v, on_tick=_draining(130.0), events=events)
+    assert m.phase == Phase.DONE and m.failure.startswith('battery at ')
+    assert (30, 0, 5) not in m.flown and m.battery >= 0.15
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
 def test_a_last_leg_away_from_home_is_not_taken_for_the_way_home():
     """
     The plan ends with a leg outwards and ReturnHome: short on that leg, turn back now.
@@ -821,6 +837,77 @@ def test_a_last_leg_away_from_home_is_not_taken_for_the_way_home():
     assert any('back the way it came' in e for _, e in events)
     assert (45, 15, 5) not in m.flown and m.battery >= 0.15
     assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
+def _random_plan(rng):
+    """Return a plan of a few legs on a 10 m grid: loops, passes over home, hovers."""
+    grid = [-30, -20, -10, 0, 10, 20, 30]
+    pts, plan = [(0, 0)], [Takeoff(5)]
+    for _ in range(rng.randint(2, 7)):
+        kind = rng.random()
+        if kind < 0.15 and len(pts) > 2:
+            p = rng.choice(pts[:-1])            # back to a point passed: a loop, or home
+        elif kind < 0.25:
+            p = (0, 0)
+        else:
+            p = (rng.choice(grid), rng.choice(grid))
+        if p == pts[-1]:
+            continue
+        pts.append(p)
+        plan.append(GoTo(p[0], p[1], rng.choice([5, 5, 8])))
+        if rng.random() < 0.35:
+            plan.append(Hover(rng.choice([2, 10, 30])))
+    if rng.random() < 0.3 and pts[-1] != (0, 0):
+        plan += [GoTo(0, 0, 5), rng.choice([ReturnHome(), Land()])]
+    else:
+        plan.append(ReturnHome())
+    return plan
+
+
+# Seeds that landed short or away from home on earlier versions of the budget
+# (PR 68: 41c76b5 and 74942ca), found by running 3000 of them.
+_ONCE_WRONG = [504, 578, 646, 683, 696, 974, 1046, 1386, 1867, 1964, 2878]
+
+
+@pytest.mark.parametrize('seeds', [range(300), _ONCE_WRONG])
+def test_random_plans_come_home_with_the_reserve(seeds):
+    """
+    Whatever the plan and the battery: down at the takeoff point, with 15% or more.
+
+    Random plans, a steady drain of 90 to 700 s for a full charge, 1 to 3 m/s, a
+    leg timed out in some, the reading lost in some. The ways home were got wrong
+    case by case in review (PR 68) until they were checked like this: of 3000 such
+    flights 3 and then 11 landed short on two earlier versions. Set aside: a leg
+    timed out on the way back, where the drone lands where it is (_time_out); and,
+    for the charge, a flight whose reading was lost.
+    """
+    import random
+    turned = 0
+    for seed in seeds:
+        rng = random.Random(seed)
+        plan = _random_plan(rng)
+        drain = _draining(float(rng.choice([90, 120, 160, 220, 300, 450, 700])))
+        speed = rng.choice([1.0, 2.0, 3.0])
+        leg = rng.choice([0, 0, 0, 1, 2, 3, 4])
+        lost_at = rng.choice([None, None, None, 15.0, 40.0, 80.0])
+
+        def tick(i, mission, vehicle, drain=drain, lost_at=lost_at):
+            drain(i, mission, vehicle)
+            if lost_at is not None and vehicle.s.t > lost_at:
+                vehicle.s = replace(vehicle.s, battery=math.nan)
+        try:
+            m = Mission(plan, MissionConfig(max_speed=speed, time_out_at_leg=leg))
+        except PlanRejected:
+            continue
+        v, events = FakeVehicle(), []
+        run(m, v, on_tick=tick, events=events)
+        if any('on the way back: landing where it is' in e for _, e in events):
+            continue
+        turned += bool(m.failure and m.failure.startswith(('battery at', 'no battery')))
+        assert m.phase == Phase.DONE, (seed, plan)
+        assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed, (seed, plan)
+        assert lost_at is not None or m.battery >= 0.15, (seed, m.battery, plan)
+    assert turned >= len(seeds) // 6          # the battery did turn many of them
 
 
 def test_the_charge_reported_is_the_one_the_drone_landed_with():
