@@ -42,6 +42,9 @@ WHOLE_HOME = 'the whole home'      # wukong_mission.inspection.WHOLE_HOME
 OFFLINE = '(offline) photo not judged'      # FakeJudge's findings
 LAND_WITH = 15.0       # %, the least charge a battery flight may land with
 ACTION = 2             # PX4's battery warning from which its own action fires (critical)
+STAMP = re.compile(r'^\[\w+\] \[(\d+\.\d+)\]')        # a ROS log line's time
+POSE_SLACK = 3.0       # s the poses may begin after the takeoff or end before the landing
+POSE_GAP = 15.0        # s, the longest stretch of the flight with no pose (a stall is shorter)
 END = re.compile(r"battery at the end ([\d.]+)%, PX4's worst battery warning (\d)")
 SKILL = re.compile(r'skill \d+/\d+: (.*)')
 
@@ -89,9 +92,7 @@ def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
         if 'left offboard' in line or 'PX4 failsafe' in line:
             problems.append(f'PX4 ACTED: {line.strip()[-120:]}')
             break
-    if poses is None or not poses.rows:
-        # A recording with nothing in it would pass every check made on it (Codex, PR 68).
-        problems.append('NO TRUE POSES: where it flew and landed cannot be checked')
+    problems += uncovered(poses, lines)
     rows, found, _ = evaluate.evaluate(report, truth, poses)
     # Where it flew and what it photographed besides, as for any flight; what it
     # did not photograph is judged below, by what the report says of it.
@@ -120,6 +121,37 @@ def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
     else:
         problems += unreported(report, truth, poses)
     return said, problems
+
+
+def uncovered(poses: Optional[evaluate.TruePoses], lines: List[str]) -> List[str]:
+    """
+    Return why the true poses do not show where the drone flew and landed, if they do not.
+
+    A recording with nothing in it, or one that stopped before the landing, passes
+    every check made on it (Codex, PR 68): it must begin by the takeoff, show the
+    drone in the air, and go on to the landing, by the times in the mission's log.
+    """
+    if poses is None or not poses.rows:
+        return ['NO TRUE POSES: where it flew and landed cannot be checked']
+    start = [float(m.group(1)) for line in lines if '-> running' in line
+             for m in [STAMP.search(line)] if m]
+    end = [float(m.group(1)) for line in lines if '-> done' in line
+           for m in [STAMP.search(line)] if m]
+    if not start or not end:
+        return ['NO TRUE POSES: the log does not say when the drone took off and landed, '
+                'to tell whether the poses cover it']
+    why = []
+    if poses.t[0] > start[0] + POSE_SLACK:
+        why.append(f'they begin {poses.t[0] - start[0]:.0f} s after the takeoff')
+    if poses.t[-1] < end[-1] - POSE_SLACK:
+        why.append(f'they end {end[-1] - poses.t[-1]:.0f} s before the landing')
+    if max(r['alt'] for r in poses.rows) < 1.0:
+        why.append('none is in the air')
+    gap = max((b - a for a, b in zip(poses.t, poses.t[1:])
+               if a >= start[0] and b <= end[-1]), default=0.0)
+    if gap > POSE_GAP:
+        why.append(f'{gap:.0f} s of the flight without one')
+    return [f'NO TRUE POSES for the whole flight: {"; ".join(why)}'] if why else []
 
 
 def unreported(report: dict, truth: dict, poses: Optional[evaluate.TruePoses]) -> List[str]:

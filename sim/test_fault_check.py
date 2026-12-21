@@ -57,6 +57,25 @@ def test_a_true_pose_recording_with_nothing_in_it_fails(tmp_path):
     assert [p[:13] for p in problems] == ['NO TRUE POSES']
 
 
+def test_true_poses_must_cover_the_flight_to_the_landing(tmp_path):
+    import json
+    lines = ['[INFO] [100.0] [run_task]: -> running', '[INFO] [200.0] [run_task]: -> done']
+
+    def poses(times, alt=5.0):
+        path = tmp_path / 'p.jsonl'
+        path.write_text(''.join(json.dumps(
+            {'t': t, 'n': 0.0, 'e': 0.0, 'alt': 0.0 if t in (times[0], times[-1]) else alt,
+             'heading': 0.0, 'roll': 0.0, 'pitch': 0.0}) + '\n' for t in times))
+        return fault_check.evaluate.TruePoses(str(path))
+    whole = [95.0 + k for k in range(110)]
+    assert not fault_check.uncovered(poses(whole), lines)
+    assert 'before the landing' in fault_check.uncovered(poses(whole[:40]), lines)[0]
+    assert 'after the takeoff' in fault_check.uncovered(poses(whole[30:]), lines)[0]
+    assert 'none is in the air' in fault_check.uncovered(poses(whole, alt=0.0), lines)[0]
+    assert 'without one' in fault_check.uncovered(poses(whole[:20] + whole[60:]), lines)[0]
+    assert fault_check.uncovered(poses(whole), lines[:1])      # no landing in the log
+
+
 def test_landing_under_the_reserve_fails():
     assert any(p.startswith('CHARGE') for p in _check(HALF, _log(charge=14.9))[1])
 
