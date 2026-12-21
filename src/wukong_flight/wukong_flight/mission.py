@@ -555,8 +555,9 @@ class Mission:
         if self._backing_out or (self.index < len(self.plan) and isinstance(
                 self.plan[self.index], (ReturnHome, Land))):
             return True
-        if self._target is None or self._home is None:
-            return False
+        if self._target is None or self._home is None \
+                or not isinstance(self.plan[self.index], GoTo):
+            return False        # still at work: a hover, photo, scan or decision
         self.battery_needed(s)
         return self._by_plan
 
@@ -577,6 +578,15 @@ class Mission:
                    f'{6000 * self.drain(s):.1f}% a minute, to land with '
                    f'{100 * self.config.battery_reserve:.0f}%')
         self.failure = self.failure or why
+        self.battery_needed(s)
+        if self._by_plan and self.phase == Phase.RUNNING:
+            # At work (a hover, photo, scan or decision) with only the way home after
+            # it, and that the shorter one: leave the work and fly the plan's way home
+            # (Codex, PR 68). An answer that comes late is for a skill no longer flown.
+            out.events.append(f'{why}: leaving "{describe(self.plan[self.index])}" for the '
+                              "plan's own way home")
+            self._next_skill(s, out)
+            return
         self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
         self._back_out(s, out, why)
 

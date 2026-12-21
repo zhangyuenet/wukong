@@ -1130,7 +1130,8 @@ and 3% for what the estimate leaves out), the drone stops and goes home the way 
 came. The check does not wait for the leg's end: it also turns back a drone that hovers
 too long. A drone already on its way home is not turned again: backing out, on the
 plan's own return, or with nothing left in the plan but legs home that are shorter than
-the way back (the budget then counts those legs). With no battery
+the way back (the budget then counts those legs). At work with only such legs left (the
+last photo, a hover), it leaves the work and flies them. With no battery
 reading the budget does nothing (PX4's own action stays, L4). The report gives the
 reason and lists what was not photographed as not inspected; a flight that ended before
 any photo was planned says the whole home was not inspected.

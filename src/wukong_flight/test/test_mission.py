@@ -708,6 +708,31 @@ def test_a_drone_returning_as_planned_is_not_turned_back_for_the_battery():
         assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
 
 
+def test_work_before_a_planned_return_is_left_for_the_battery_and_the_plan_flown_home():
+    """
+    Hovering with only the way home left: leave the hover, fly the plan's way home.
+
+    Codex, PR 68: the reading lost as a 60 s hover began, the hover was flown whole.
+    """
+    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), Hover(60), ReturnHome()]
+    for lost in (True, False):
+        drain, hover = _draining(3000.0), []
+
+        def tick(i, mission, vehicle):
+            drain(i, mission, vehicle)
+            if mission.index >= 4:
+                vehicle.s = replace(vehicle.s, battery=math.nan if lost else 0.05)
+            if mission.index == 4:
+                hover.append(vehicle.s.t)
+        m, v, events = Mission(plan), FakeVehicle(), []
+        run(m, v, on_tick=tick, events=events)
+        assert m.failure.startswith('no battery reading' if lost else 'battery at 5%')
+        assert hover[-1] - hover[0] < (31.0 if lost else 1.0)
+        assert any("for the plan's own way home" in e for _, e in events)
+        assert list(m.plan) == plan and m.phase == Phase.DONE
+        assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
 def test_the_charge_reported_is_the_one_the_drone_landed_with():
     """PX4's simulated battery is full again once disarmed: that is not what was left."""
     plan = [Takeoff(5), GoTo(30, 0, 5), ReturnHome()]
