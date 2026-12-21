@@ -203,6 +203,15 @@ with environment variables):
 - The count is of rounds in a row, per pull request; the findings of the three rounds
   need not be alike. A round that passes starts it again. After a stop, work and a new
   count begin only when the owner says so.
+- Asking for a review. Codex reviews a pull request by itself when it is opened: the
+  author waits for that review and does not comment `@codex review` on a new pull
+  request. `@codex review` is commented only after the findings of the last round have
+  been dealt with and the new commit is pushed, and never while a review is running.
+  Why: on pull request 71 the comment, made two seconds after opening, started a second
+  review of the same commit; one of the two found a P2 and the other "no major issues",
+  six seconds apart, and the pull request was merged on the second.
+- Before a pull request is called clean, every finding on its head commit is read, not
+  the last summary alone: a review that finds nothing does not cancel another's finding.
 - The reviewer keeps the same count and stops reviewing at the same point
   ([AGENTS.md](../AGENTS.md), "When to pause PR reviews").
 - Why: pull request 68 went through twelve rounds, eleven in a row with findings, all of
