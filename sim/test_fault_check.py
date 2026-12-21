@@ -74,6 +74,12 @@ def test_true_poses_must_cover_the_flight_to_the_landing(tmp_path):
     assert 'none is in the air' in fault_check.uncovered(poses(whole, alt=0.0), lines)[0]
     assert 'without one' in fault_check.uncovered(poses(whole[:20] + whole[60:]), lines)[0]
     assert fault_check.uncovered(poses(whole), lines[:1])      # no landing in the log
+    # A stretch without a pose that begins before the takeoff, or ends after the landing.
+    assert 'without one' in fault_check.uncovered(poses([99.0, 198.0, 201.0]), lines)[0]
+    assert 'without one' in fault_check.uncovered(poses([99.0, 102.0, 201.0]), lines)[0]
+    assert 'without one' in fault_check.uncovered(poses([99.0, 150.0, 201.0]), lines)[0]
+    assert 'none is in the air' in fault_check.uncovered(poses([90.0, 95.0, 205.0, 210.0]),
+                                                         lines)[0]
 
 
 def test_landing_under_the_reserve_fails():

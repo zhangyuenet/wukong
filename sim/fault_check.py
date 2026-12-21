@@ -148,10 +148,13 @@ def uncovered(poses: Optional[evaluate.TruePoses], lines: List[str]) -> List[str
         why.append(f'they begin {poses.t[0] - start[0]:.0f} s after the takeoff')
     if poses.t[-1] < end[-1] - POSE_SLACK:
         why.append(f'they end {end[-1] - poses.t[-1]:.0f} s before the landing')
-    if max(r['alt'] for r in poses.rows) < 1.0:
+    # The flight is the time between the two; a pose outside it shows nothing of it,
+    # and a stretch without a pose counts for the part of it inside (Codex, PR 68).
+    inside = [(t, r) for t, r in zip(poses.t, poses.rows) if start[0] <= t <= end[-1]]
+    if max((r['alt'] for _, r in inside), default=0.0) < 1.0:
         why.append('none is in the air')
-    gap = max((b - a for a, b in zip(poses.t, poses.t[1:])
-               if a >= start[0] and b <= end[-1]), default=0.0)
+    marks = [start[0]] + [t for t, _ in inside] + [end[-1]]
+    gap = max(b - a for a, b in zip(marks, marks[1:]))
     if gap > POSE_GAP:
         why.append(f'{gap:.0f} s of the flight without one')
     return [f'NO TRUE POSES for the whole flight: {"; ".join(why)}'] if why else []
