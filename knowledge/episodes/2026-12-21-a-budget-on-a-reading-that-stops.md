@@ -3,7 +3,7 @@ id: 2026-12-21-a-budget-on-a-reading-that-stops
 date: 2026-12-21
 kind: fix
 topic: readings-that-stop
-skills: []
+skills: [budget-on-a-reading-that-stops]
 conditions:
   data: simulation (Gazebo Harmonic, PX4 SITL) and a fake vehicle in unit tests
   platform: simulated x500; the charge PX4 reports once a second, repeated by the link for 5 s
