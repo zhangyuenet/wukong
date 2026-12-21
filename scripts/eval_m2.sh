@@ -158,24 +158,48 @@ step_battery() {  # step_battery <log dir>
         > /dev/null 2>&1 && echo "as before $(date +%s.%N)" >> "$log/battery.txt"
 }
 
+start_sim() {  # start_sim <scenario> <log dir>: 0 once PX4 is up
+    (SCENARIO="$1" HEADLESS=1 setsid "$ROOT/scripts/sim.sh" < /dev/null > "$2/sim.log" 2>&1 &)
+    for _ in $(seq 1 180); do
+        grep -q 'logger restarted' "$2/sim.log" 2>/dev/null && break
+        grep -qE 'Aborted|already running' "$2/sim.log" 2>/dev/null && break
+        sleep 1
+    done
+    grep -q 'logger restarted' "$2/sim.log" 2>/dev/null || return 1
+    sleep 3
+}
+battery_stamp() {
+    timeout 5 "$ROOT/scripts/px4cmd.sh" listener battery_status -n 1 2>/dev/null \
+        | awk '/timestamp:/ { print $2; exit }'
+}
+battery_alive() {  # whether battery_status has a new timestamp after 2 s
+    local a b
+    a=$(battery_stamp); sleep 2; b=$(battery_stamp)
+    [ -n "$b" ] && [ "$a" != "$b" ]
+}
+
 declare -A result note
 for sc in "${scenarios[@]}"; do
     echo "[eval] === $sc ==="
     log="$OUT/$sc"
     mkdir -p "$log"
-    (SCENARIO="$sc" HEADLESS=1 setsid "$ROOT/scripts/sim.sh" < /dev/null > "$log/sim.log" 2>&1 &)
-    for _ in $(seq 1 180); do
-        grep -q 'logger restarted' "$log/sim.log" 2>/dev/null && break
-        grep -qE 'Aborted|already running' "$log/sim.log" 2>/dev/null && break
-        sleep 1
+    # PX4 SITL's battery simulator at times stops before takeoff (docs/DEV_SETUP.md,
+    # "Battery unhealthy"; 4 of 38 flights on 2026-12-20): the charge is then no longer
+    # heard and the drone comes home for that. Start again, once, when its status
+    # does not move.
+    for try in 1 2; do
+        start_sim "$sc" "$log" || break
+        battery_alive && break
+        echo "[eval] $sc: PX4's simulated battery does not publish; starting again"
+        stop_sim
+        mv "$log/sim.log" "$log/sim_battery_stopped.log"
     done
-    if ! grep -q 'logger restarted' "$log/sim.log"; then
-        echo "[eval] $sc: simulation did not start (see $log/sim.log)"
+    if ! grep -q 'logger restarted' "$log/sim.log" 2>/dev/null; then
+        echo "[eval] $sc: simulation did not start (see $log)"
         result[$sc]="sim failed"
         stop_sim
         continue
     fi
-    sleep 3
     # The truth this run is scored against, kept with it. 本次打分用的真值，与结果放在一起。
     cp "$ROOT/sim/generated/$sc/truth.json" "$log/truth.json"
     python3 "$ROOT/sim/truth_pose.py" "$log/truth_poses.jsonl" > "$log/truth_pose.log" 2>&1 &

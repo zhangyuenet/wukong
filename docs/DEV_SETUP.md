@@ -624,10 +624,12 @@ failed and refuses to arm.
 Check with `./scripts/px4cmd.sh uorb top -1 battery_status cpuload`: if the RATE of both is
 0, this is the problem. Restarting the simulation fixes it.
 
-When it armed all the same (2026-12-20, twice in 22 flights), the mission no longer
+When it armed all the same (2026-12-20), the mission no longer
 hears the charge: it takes a reading older than 5 s for unknown, and after 30 s without
 one in flight it goes home the way it came (`no battery reading for 30 s`).
-`eval_m2.sh` notes such a run as `PX4's simulated battery stopped: environment`.
+`eval_m2.sh` notes such a run as `PX4's simulated battery stopped: environment`, and
+before each flight starts the simulation again, once, when `battery_status` does not
+move (from 2026-12-20, after 4 of 38 flights that day were lost to it).
 
 The trigger has not been found: idling for more than 10 minutes and flying 4 times in a row
 both failed to reproduce it. Finding the cause needs gdb attached to the PX4 process, and
