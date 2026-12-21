@@ -19,6 +19,7 @@ import enum
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from .battery import ChargeReading
 from .skills import (check_plan, Decide, describe, GoTo, Hover, Land, Limits, ReturnHome,
                      Scan, Skill, Takeoff, TakePhoto, TERMINAL)
 
@@ -333,24 +334,17 @@ class Mission:
         self._test_left = -1.0       # m left on this leg when it is timed out for a test
         self._backing_out = False    # flying the way back (_back_out)
         self._landing_since: Optional[float] = None  # PX4 first seen in its land mode
-        # The battery, in three parts that share one clock and nothing else
-        # (OBSTACLE_AVOIDANCE.md L5).
-        # The sample: the last charge the link received and when (battery,
-        # _battery_t), each sample taken once.
-        # The rate: the samples received flying, the first and those of the last
-        # battery_window (_charge_0, _charges), and the highest rate measured between
-        # them in this flight (_rate_top), which no later sample lowers.
-        # The clock (_clock): the link's own, s.t as step is given it. Never the
-        # mission's, which leaves out the waits for PX4 (_waited): the charge is spent
-        # through a wait too. No time is ever taken off it: with the waits taken off
-        # the rates' times as well, a sample received after a wait fell back onto the
-        # first and the rate learnt was lost (Codex, PR 72).
+        # The battery (battery.py): the sample, the rate and what holds with no
+        # reading, on one clock (_clock): the link's own, s.t as step is given it.
+        # Never the mission's, which leaves out the waits for PX4 (_waited): the
+        # charge is spent through a wait too. No time is ever taken off it: with the
+        # waits taken off the rates' times as well, a sample received after a wait
+        # fell back onto the first and the rate learnt was lost (Codex, PR 72).
         self._clock = -math.inf
-        self.battery: float = math.nan
-        self._battery_t = self._armed_t = -math.inf  # when battery was received; last armed
-        self._charge_0: Optional[Tuple[float, float]] = None
-        self._charges: List[Tuple[float, float]] = []
-        self._rate_top = 0.0
+        self._reading = ChargeReading(
+            config.battery_rate, config.battery_measure, config.battery_window,
+            config.battery_fresh, config.battery_silent)
+        self._armed_t = -math.inf        # when PX4 was last seen armed
         self._back_time: Tuple[object, float] = (None, 0.0)
         self._homebound = False     # found on the plan's own way home, the shortest: fly on
         self._flying_out: Optional[int] = None    # the leg flown out before the way back
@@ -489,54 +483,25 @@ class Mission:
         self.failure = self.failure or why
         self._enter(Phase.HOLD, s, out, why)
 
+    @property
+    def battery(self) -> float:
+        """Return the last charge received, 0 to 1; NaN where none was."""
+        return self._reading.last
+
     def drain(self, s: VehicleState) -> float:
         """
         Return the charge a second of flight takes, measured on this flight if it can be.
 
-        With a reading: the rate measured (_measured), battery_rate until there is
-        one. With none: the rate the charge is reckoned with (_reckoning_rate).
+        With a reading: the rate measured, battery_rate until there is one. With
+        none: the rate the charge is reckoned with (ChargeReading.rate).
         """
-        if not self._battery_fresh():
-            return self._reckoning_rate()
-        return self._measured() or self.config.battery_rate
-
-    def _measured(self) -> float:
-        """
-        Return the rate measured between the samples of the charge, 0.0 if not yet.
-
-        The higher of the rate since the first sample of the flight and the rate over
-        the last battery_window, each where battery_measure seconds lie between its
-        samples, by the times the link received them. Once there is one there always
-        is: the first sample stays, and the times only grow.
-        """
-        if not self._charges:
-            return 0.0
-        t1, c1 = self._charges[-1]
-        rates = [(c0 - c1) / (t1 - t0)
-                 for t0, c0 in ([self._charge_0] if self._charge_0 else []) + self._charges[:1]
-                 if t1 - t0 >= self.config.battery_measure]
-        return max(rates, default=0.0)
-
-    def _reckoning_rate(self) -> float:
-        """Return the rate a sample is reckoned on with: the highest there is a reason for."""
-        return max(self._rate_top, self.config.battery_rate)
-
-    def _battery_fresh(self) -> bool:
-        """Whether there is a reading: a sample received no more than battery_fresh ago."""
-        return self._clock - self._battery_t <= self.config.battery_fresh
+        if not self._reading.fresh(self._clock):
+            return self._reading.rate()
+        return self._reading.measured() or self.config.battery_rate
 
     def charge(self, s: VehicleState) -> float:
-        """
-        Return the charge the budget is kept on: the last sample, reckoned on to now.
-
-        The last charge received less what the time since has taken at the highest
-        rate measured in this flight (battery_rate where none was). The same a second
-        after a sample as 20 s after the last one there will be, so a reading that
-        stops leaves the budget where it was. NaN where no charge was ever received.
-        """
-        if math.isnan(self.battery):
-            return math.nan
-        return self.battery - self._reckoning_rate() * max(0.0, self._clock - self._battery_t)
+        """Return the charge the budget is kept on: the last sample, reckoned on to now."""
+        return self._reading.charge(self._clock)
 
     def battery_needed(self, s: VehicleState) -> Tuple[float, float]:
         """
@@ -666,28 +631,11 @@ class Mission:
         Near zero: the charge is the one it landed with. More: the reading stopped
         that long before the landing, and what was left then is not known.
         """
-        return max(0.0, self._armed_t - self._battery_t)
+        return max(0.0, self._armed_t - self._reading.at)
 
     def _battery_lost(self, s: VehicleState) -> str:
-        """
-        Say why a flight with no reading can no longer go on, '' where it can.
-
-        No sample for battery_silent: a reckoning is no reading. Or no reading (no
-        sample for battery_fresh) and no rate measured in this flight to reckon on
-        with: battery_rate is a guess, and a battery of 90 s spends ten times that.
-        """
-        cfg = self.config
-        age = self._clock - self._battery_t
-        if not self._budgeted() or age <= cfg.battery_fresh:
-            return ''
-        last = ('none was received' if math.isnan(self.battery)
-                else f'the last one {100 * self.battery:.0f}%')
-        if age > cfg.battery_silent:
-            return f'no battery reading for {cfg.battery_silent:.0f} s ({last})'
-        if not self._rate_top:
-            return (f'no battery reading for {cfg.battery_fresh:.0f} s and no rate measured in '
-                    f'this flight to reckon the charge with ({last})')
-        return ''
+        """Say why a flight with no reading can no longer go on, '' where it can."""
+        return self._reading.lost(self._clock) if self._budgeted() else ''
 
     def _low_battery(self, s: VehicleState, out: Output, why: str = '') -> None:
         """
@@ -702,9 +650,9 @@ class Mission:
         if not why:
             need, seconds = self.battery_needed(s)
             at = f'{100 * self.charge(s):.0f}%'
-            if not self._battery_fresh():
+            if not self._reading.fresh(self._clock):
                 at = (f'about {100 * self.charge(s):.0f}%, reckoned with no reading for '
-                      f'{self._clock - self._battery_t:.0f} s from the last, '
+                      f'{self._clock - self._reading.at:.0f} s from the last, '
                       f'{100 * self.battery:.0f}%')
             why = (f'battery at {at}: the way home, a wait and the landing '
                    f'take {seconds:.0f} s and {100 * need:.0f}% at '
@@ -989,17 +937,9 @@ class Mission:
         if s.armed:
             self._armed_t = self._clock
         at = self._clock if math.isnan(s.battery_t) else s.battery_t
-        if (not math.isnan(s.battery) and at > self._battery_t
-                and (s.armed or self._armed_t == -math.inf)):
-            self.battery, self._battery_t = s.battery, at
+        if not math.isnan(s.battery) and (s.armed or self._armed_t == -math.inf):
             # The rate: between the samples received flying.
-            if self.phase in FLYING_PHASES and s.armed:
-                if self._charge_0 is None:
-                    self._charge_0 = (at, s.battery)
-                self._charges.append((at, s.battery))
-                while at - self._charges[0][0] > cfg.battery_window:
-                    self._charges.pop(0)
-                self._rate_top = max(self._rate_top, self._measured())
+            self._reading.take(at, s.battery, self.phase in FLYING_PHASES and s.armed)
 
         # Safety checks while we are the one flying. 飞行中的安全检查。
         if self.phase in FLYING_PHASES:
@@ -1045,7 +985,7 @@ class Mission:
             # PX4 runs its own checks when we ask it to arm. PX4 解锁时自己会做检查。
             ready = s.connected and s.position_valid and not s.armed and s.landed
             # No takeoff on a charge that is not known: nothing would be budgeted.
-            if ready and self._battery_fresh():
+            if ready and self._reading.fresh(self._clock):
                 if self.frame == 'local' and math.hypot(
                         s.x - self.start[0], s.y - self.start[1]) > 1.0:
                     self._abort(s, out, f'vehicle at ({s.x:.1f}, {s.y:.1f}) is not at the '

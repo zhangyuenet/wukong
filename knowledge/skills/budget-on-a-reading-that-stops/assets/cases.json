@@ -1,0 +1,583 @@
+[
+ {
+  "id": "whole",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 90,
+  "expect": [
+   [
+    0,
+    90,
+    "reading"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "The reading never stops: it is the reading throughout.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "lost-late",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 90,
+  "lost": [
+   [
+    40,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    44.7,
+    "reading"
+   ],
+   [
+    45.3,
+    69.7,
+    "reckoned"
+   ],
+   [
+    70.3,
+    90,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "Lost for good 38 s into the flight, a rate measured: reckoned from 5 s after the last sample, stop 30 s after it.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "lost-early",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 60,
+  "lost": [
+   [
+    12,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    16.7,
+    "reading"
+   ],
+   [
+    17.3,
+    60,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "Lost for good 10 s into the flight, no rate measured yet: stop 5 s after the last sample, not a guess for 30 s.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "lost-while-arming",
+  "drain_s": 200,
+  "flying_from": 3.0,
+  "until": 40,
+  "lost": [
+   [
+    0.5,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    4.7,
+    "reading"
+   ],
+   [
+    5.3,
+    40,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "The last sample is from before the flight began (PR 72, round 1): stop 5 s after it, whenever the flying began.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "never",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 30,
+  "lost": [
+   [
+    -1,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    30,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "No sample at all: stop from the start (no takeoff).",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "short-dropout",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 90,
+  "lost": [
+   [
+    30,
+    33
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    90,
+    "reading"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "Three seconds without a sample is no loss: a sample is the reading for 5 s.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "dropout-and-back",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 90,
+  "lost": [
+   [
+    40,
+    52
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    44.7,
+    "reading"
+   ],
+   [
+    45.3,
+    51.7,
+    "reckoned"
+   ],
+   [
+    52.4,
+    90,
+    "reading"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "Twelve seconds without, then back: reckoned meanwhile, the reading again after.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "sample-kept-through-a-gap",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 90,
+  "lost": [
+   [
+    42.2,
+    null
+   ]
+  ],
+  "gap": [
+   [
+    36,
+    46
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    35.7,
+    "reading"
+   ],
+   [
+    40.3,
+    45.7,
+    "reckoned"
+   ],
+   [
+    46.3,
+    46.7,
+    "reading"
+   ],
+   [
+    47.3,
+    71.7,
+    "reckoned"
+   ],
+   [
+    72.3,
+    90,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "Nothing given for 10 s; the link's last sample is from inside that gap and is given after it, 4 s old (PR 72, round 2: the rate learnt was lost to it).",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "gap-then-lost",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 95,
+  "lost": [
+   [
+    52,
+    null
+   ]
+  ],
+  "gap": [
+   [
+    40,
+    50
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    39.7,
+    "reading"
+   ],
+   [
+    44.3,
+    49.7,
+    "reckoned"
+   ],
+   [
+    50.3,
+    56.7,
+    "reading"
+   ],
+   [
+    57.3,
+    81.7,
+    "reckoned"
+   ],
+   [
+    82.3,
+    95,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A gap of 10 s, then lost for good: the 30 s run on the clock the samples are stamped on, gap and all (PR 72, round 1).",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "fast-battery",
+  "drain_s": 90,
+  "flying_from": 2.0,
+  "until": 62,
+  "lost": [
+   [
+    30,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    34.7,
+    "reading"
+   ],
+   [
+    35.3,
+    59.7,
+    "reckoned"
+   ],
+   [
+    60.3,
+    62,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A battery of 90 s spends ten times the default rate: the charge reckoned must still be the true one.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "slow-sampling",
+  "drain_s": 300,
+  "flying_from": 2.0,
+  "until": 90,
+  "every": 2.0,
+  "lost": [
+   [
+    50,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    54.7,
+    "reading"
+   ],
+   [
+    55.3,
+    79.7,
+    "reckoned"
+   ],
+   [
+    80.3,
+    90,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A sample every 2 s.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "lost-just-before-a-rate",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 50,
+  "lost": [
+   [
+    21,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    25.7,
+    "reading"
+   ],
+   [
+    26.3,
+    50,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "Samples 19 s apart in flight are not yet a rate: stop.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "lost-just-after-a-rate",
+  "drain_s": 200,
+  "flying_from": 2.0,
+  "until": 60,
+  "lost": [
+   [
+    23,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    27.7,
+    "reading"
+   ],
+   [
+    28.3,
+    52.7,
+    "reckoned"
+   ],
+   [
+    53.3,
+    60,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "Samples 21 s apart are: reckoned.",
+  "split": "dev",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "half-second-samples",
+  "drain_s": 450,
+  "flying_from": 4.0,
+  "until": 100,
+  "every": 0.5,
+  "lost": [
+   [
+    55,
+    70
+   ]
+  ],
+  "gap": [
+   [
+    60,
+    66
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    59.7,
+    "reading"
+   ],
+   [
+    60.3,
+    69.7,
+    "reckoned"
+   ],
+   [
+    70.4,
+    100,
+    "reading"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A sample every 0.5 s, a battery of 450 s, the reading lost for 15 s with a gap of 6 s inside the loss.",
+  "split": "heldout",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "short-battery-lost",
+  "drain_s": 120,
+  "flying_from": 1.0,
+  "until": 70,
+  "lost": [
+   [
+    26,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    30.7,
+    "reading"
+   ],
+   [
+    31.3,
+    55.7,
+    "reckoned"
+   ],
+   [
+    56.3,
+    70,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A battery of 120 s, lost 25 s into the flight.",
+  "split": "heldout",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "two-dropouts",
+  "drain_s": 700,
+  "flying_from": 2.0,
+  "until": 110,
+  "lost": [
+   [
+    30,
+    37
+   ],
+   [
+    60,
+    95
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    34.7,
+    "reading"
+   ],
+   [
+    35.3,
+    36.7,
+    "reckoned"
+   ],
+   [
+    37.4,
+    63.7,
+    "reading"
+   ],
+   [
+    64.4,
+    88.7,
+    "reckoned"
+   ],
+   [
+    89.4,
+    94.7,
+    "stop"
+   ],
+   [
+    95.4,
+    110,
+    "reading"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "A short loss, then one longer than 30 s, then the reading back: it is the reading again (whether the robot has turned for home meanwhile is its own affair).",
+  "split": "heldout",
+  "added_in": "0.1",
+  "inline": true
+ },
+ {
+  "id": "long-wait-on-the-ground",
+  "drain_s": 200,
+  "flying_from": 30.0,
+  "until": 70,
+  "lost": [
+   [
+    45,
+    null
+   ]
+  ],
+  "expect": [
+   [
+    0,
+    49.7,
+    "reading"
+   ],
+   [
+    50.3,
+    70,
+    "stop"
+   ]
+  ],
+  "source": "generated: the link of wukong's tests (test_mission._as_the_link), a sample every so often, repeated for 5 s",
+  "note": "Thirty seconds on the ground with a reading are no rate: lost 15 s into the flight, stop.",
+  "split": "heldout",
+  "added_in": "0.1",
+  "inline": true
+ }
+]

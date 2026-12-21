@@ -3,7 +3,7 @@ id: 2026-12-20-a-full-battery-that-was-an-old-reading
 date: 2026-12-20
 kind: fix
 topic: software-under-load
-skills: []
+skills: [budget-on-a-reading-that-stops]
 conditions:
   data: simulation (Gazebo Harmonic, PX4 SITL)
   platform: simulated x500, PX4's simulated battery set to last 1500 s of flight

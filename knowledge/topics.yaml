@@ -114,7 +114,7 @@ readings-that-stop:
   about: >-
     A value a decision rests on that goes old or stops arriving: its age, what is still
     known without it, and what the robot does then.
-  skills: []
+  skills: [budget-on-a-reading-that-stops]
 
 testing-safety-logic:
   about: >-

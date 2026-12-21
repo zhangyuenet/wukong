@@ -3,7 +3,7 @@ id: 2026-12-21-a-check-that-asked-the-code-under-test
 date: 2026-12-21
 kind: fix
 topic: testing-safety-logic
-skills: []
+skills: [budget-on-a-reading-that-stops]
 conditions:
   data: a fake vehicle in unit tests
   platform: the mission state machine alone, stepped at 20 Hz against a vehicle that chases setpoints
