@@ -109,3 +109,15 @@ simulated-pictures:
     What a simulator's camera draws that a real camera would not, and what a model judging
     its photos makes of it.
   skills: []
+
+readings-that-stop:
+  about: >-
+    A value a decision rests on that goes old or stops arriving: its age, what is still
+    known without it, and what the robot does then.
+  skills: []
+
+testing-safety-logic:
+  about: >-
+    Tests of the logic that keeps the robot safe: where their truth comes from, what
+    shows that they still check it, and what they miss.
+  skills: []

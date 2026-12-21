@@ -773,10 +773,10 @@ def test_a_reading_lost_before_a_rate_is_measured_sends_the_drone_home_at_once(b
     """
     No reading and no rate of this flight's own to reckon with: home, 5 s after the sample.
 
-    A battery of 90 s spends ten times battery_rate. Reckoned on at that guess for
-    the 30 s of the other rule, the charge was kept 30% too high (PR 71, the random
-    test). The reading back, before the drone turns or after: one that is back within
-    the 5 s changes nothing, and a drone that has turned for home flies home.
+    A battery of 90 s spends ten times battery_rate: reckoned on at that guess for
+    the 30 s of the other rule, the charge is kept 30% too high. The reading back,
+    before the drone turns or after: one that is back within the 5 s changes nothing,
+    and a drone that has turned for home flies home.
     """
     plan = [Takeoff(5), GoTo(30, 0, 5), Hover(60), GoTo(30, 30, 5), ReturnHome()]
     tick = _as_the_link(_draining(90.0), 12.0, back)

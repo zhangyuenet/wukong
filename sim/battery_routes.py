@@ -105,7 +105,7 @@ def cases() -> dict:
             'when': lambda m: m.index >= 1 and m.phase == Phase.RUNNING,
             'see': ['the charge is not heard',
                     'no battery reading for 5 s and no rate measured .*: back the way it came'],
-            'never': ['battery at ', 'no battery reading for 30 s', 'nobody took over']},
+            'never': [TURN, 'no battery reading for 30 s', 'nobody took over']},
         'ground': {
             'plan': [Takeoff(5), GoTo(-25, 0, 5), ReturnHome()],
             'config': MissionConfig(ready_timeout=15.0), 'ground': True,
