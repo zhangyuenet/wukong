@@ -1146,7 +1146,10 @@ reckoned from the last sample: that charge less the time since it was taken (not
 it was last read: the link repeats it for 5 s) at the highest rate there is a reason for
 (the rate measured then, the rate since takeoff once 2 s of it were sampled, a full
 charge in 15 min), so the drone turns where the reading would have
-turned it, or sooner. After 30 s without a reading it goes home whatever the reckoning
+turned it, or sooner. The battery is kept on the link's clock, through a wait
+for PX4 too (the mission's own clock leaves such waits out), and the flight's account
+starts from the last sample there is when the flying begins, one from before included.
+After 30 s without a reading it goes home whatever the reckoning
 says: a reckoning is no reading. A flight that never heard the charge has nothing to
 reckon from, and the budget does nothing (PX4's own action stays, L4). The report gives the reason and lists what was not photographed as not inspected; a
 flight that ended before any photo was planned says the whole home was not inspected.
