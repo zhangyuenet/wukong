@@ -189,3 +189,23 @@ with environment variables):
   flight or a review; a method confirmed under new conditions; an approach given up),
   the same commit adds an episode to `knowledge/episodes/`, and updates or starts the
   skill it supports ([KNOWLEDGE.md](KNOWLEDGE.md)).
+
+## 9. Review rounds
+
+- A review round is one completed review of a pull request. It does not pass when it
+  reports at least one P1 or P2 finding. A round counts once, however many findings,
+  replies or commits it holds.
+- **Three rounds in a row that do not pass: development on the pull request stops.** No
+  further fix is pushed and no further review is asked for. The owner is told, with the
+  findings of the three rounds and what they have in common, and the goal of the pull
+  request and the way it is built are discussed together before any more code is
+  written. The outcome may be a new design, a smaller goal, or the pull request closed.
+- The count is of rounds in a row, per pull request; the findings of the three rounds
+  need not be alike. A round that passes starts it again. After a stop, work and a new
+  count begin only when the owner says so.
+- The reviewer keeps the same count and stops reviewing at the same point
+  ([AGENTS.md](../AGENTS.md), "When to pause PR reviews").
+- Why: pull request 68 went through twelve rounds, eleven in a row with findings, all of
+  them right and eight of them P1. Seven were about one thing, the way home and its
+  budget, got wrong one case at a time; by the third round the design, not the cases,
+  was what needed looking at.

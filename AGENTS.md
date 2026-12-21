@@ -18,6 +18,20 @@ not write or change product code, tests or project documents.
   technical question, judge independently and give the basis, the trade-offs and the
   conditions under which the conclusion holds.
 
+## When to pause PR reviews
+
+Check the PR's review history before each review. Count consecutive completed rounds
+that each report at least one P1 or P2, even if the findings change. Count each round
+once, regardless of how many findings, replies or commits it contains. A round with
+neither P1 nor P2 resets the count.
+
+**Stop after the third consecutive round with a P1 or P2.** Leave one comment on the PR
+summarizing the three rounds and asking the project owner to recheck the PR's goal and
+implementation approach and decide whether to keep improving the PR or withdraw it.
+Decline further reviews, even after new commits, until the owner explicitly chooses to
+continue. Start a new count only then. Never withdraw the PR on the owner's behalf
+without explicit authorization.
+
 ## Pull request scope and acceptance
 
 Each pull request (PR) addresses one clearly defined problem. Its description must open
