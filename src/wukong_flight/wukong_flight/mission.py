@@ -578,6 +578,11 @@ class Mission:
         return self._by_plan
 
     @property
+    def backing_out(self) -> bool:
+        """Tell whether the drone is going back the way it came, to land (_back_out)."""
+        return self._backing_out
+
+    @property
     def battery_age(self) -> float:
         """
         Return how long before the drone was last armed the charge (battery) was heard, s.

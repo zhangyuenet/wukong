@@ -45,6 +45,7 @@ ACTION = 2             # PX4's battery warning from which its own action fires (
 STAMP = re.compile(r'^\[\w+\] \[(\d+\.\d+)\]')        # a ROS log line's time
 POSE_SLACK = 3.0       # s the poses may begin after the takeoff or end before the landing
 POSE_GAP = 15.0        # s, the longest stretch of the flight with no pose (a stall is shorter)
+TURNED = re.compile(r"battery at .*%: .*(back the way it came|for the plan's own way home)")
 END = re.compile(r"battery at the end ([\d.]+)%, PX4's worst battery warning (\d)")
 SKILL = re.compile(r'skill \d+/\d+: (.*)')
 
@@ -53,7 +54,9 @@ def phase_at(lines: List[str]) -> str:
     """Return what the drone was doing when it turned for home, from the log before that."""
     part, doing = 'survey', '?'
     for line in lines:
-        if 'back the way it came' in line and 'battery at' in line:
+        # However it went home from there: back the way it came, on to the leg's end
+        # first, or by the plan's own way (Mission._low_battery; Codex, PR 68).
+        if TURNED.search(line):
             break
         if 'survey done' in line:
             part = 'photos'

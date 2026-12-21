@@ -678,6 +678,11 @@ with and PX4's worst battery warning.
   moment: once the log has shown the patterns in order, the charge falls fast (a full
   charge in `BATTERY_FAST` s, default 40) until the drone turns for home, then at the
   flight's rate again. The times are in `battery.txt`.
+- `./scripts/eval_battery_routes.sh` flies the ways home an inspection is rarely at when
+  the charge runs short (a leg closing a loop, a hover before the plan's return, the
+  plan's last leg home, a hold for the pilot), each with a plan of a few legs south of
+  the takeoff point on `basic`, and scores them (`sim/battery_routes.py`). About two
+  minutes a case; results in `log/eval_battery/`.
 
 What is known (2026-12-01): every run logs that line about once a minute, many of them on
 the wall clock's minute, with position 0.5 s and status up to 2 s old. The truth-pose

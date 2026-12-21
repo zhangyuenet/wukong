@@ -121,6 +121,12 @@ def fault_check_truth():
 def test_the_phase_is_read_from_the_log():
     assert fault_check.phase_at(['skill 3/9: depth scan "low ring station 2"',
                                  f'x: {NOTE}; back the way it came']).startswith('survey')
+    # Left for the plan's own way home at the last photo: still photographing.
+    assert fault_check.phase_at(
+        ['survey done', 'skill 58/60: take photo "south gutter segment 4 of 4"',
+         f'{NOTE}: leaving "take photo" for the plan\'s own way home',
+         'skill 59/60: go to N 0.0 E 0.0 alt 6.0', 'skill 60/60: return home and land']
+    ).startswith('photographing')
     assert fault_check.phase_at(['survey done', 'skill 30/60: go to N 1.0 E 2.0 alt 5.0',
                                  f'x: {NOTE}; back the way it came']
                                 ).startswith('going to a viewpoint')
