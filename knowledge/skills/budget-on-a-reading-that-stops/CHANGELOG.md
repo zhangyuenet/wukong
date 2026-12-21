@@ -5,7 +5,7 @@ MAJOR.MINOR (docs/KNOWLEDGE.md section 8).
 
 ## [0.1] - 2026-12-21
 
-First draft. Evidence E1 proposed, status draft; neither approved by the owner yet.
+First draft. Evidence E1, status draft, approved by the owner on 2026-12-21.
 
 ### Added
 - Method (the sample, the rate and the answer kept apart on one clock; reading,
