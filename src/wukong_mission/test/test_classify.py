@@ -198,3 +198,23 @@ def test_offline_the_truth_tells_a_tree_by_a_wall_or_over_a_roof_from_the_wall()
     assert t.what_is_it(('', ()), pts[[0, 4]], '').kind == 'building'
     assert t.what_is_it(('', ()), pts[:2], '').kind == 'tree'
     assert on_buildings(np.zeros((0, 3)), truth).shape == (0,)
+
+
+def test_offline_the_truth_marks_the_target_from_above_where_it_stands():
+    """An offline flight has its outline too: the truth's roofs, as a faultless model's."""
+    from wukong_mission import outline
+    house = [[12.0, -6.0], [12.0, 6.0], [22.0, 6.0], [22.0, -6.0]]
+    other = [[12.0, -20.0], [12.0, -9.0], [22.0, -9.0], [22.0, -20.0]]
+    truth = {'buildings': [
+        {'target': True, 'kind': 'detached', 'height': 7.5,
+         'footprints': [{'corners': house, 'eave_height': 5.0}]},
+        {'target': False, 'kind': 'detached', 'height': 7.5,
+         'footprints': [{'corners': other, 'eave_height': 5.0}]}]}
+    pose = (16.0, -5.0, 30.0, 0.1, 0.0, 0.0, math.radians(-90.0), 0.0)
+    t = TruthClassifier(truth)
+    assert hasattr(t, 'mark_target')             # what HouseTask asks before the climb
+    a = t.mark_target(('a.jpg', pose), '', 0.0, 1.2)
+    assert a['kind'] == 'detached' and not a['cut_by_picture'] and len(a['others']) == 1
+    m = outline.place('a.jpg', pose, 1.0, a, 5.0)
+    for c in house:
+        assert min(math.dist(c, p) for p in m.outline) < 0.1

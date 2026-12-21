@@ -426,6 +426,23 @@ class TruthClassifier:
             return WhatIsIt(kind='building', confidence='high', notes='from the truth')
         return WhatIsIt(kind='tree', confidence='high', notes='from the truth')
 
+    def mark_target(self, photo: Photo, out: str, ground: float, hfov_deg: float,
+                    site: Optional[str] = None) -> dict:
+        """
+        Mark the target on a photo from above as a faultless model would (truth_outline).
+
+        So that an offline flight goes the way a flight with a model does: the
+        outline first, the survey laid out by it, and what of it no eave was measured
+        along reported. Without it an offline flight had no outline at all, and an
+        edge the depth never saw was neither photographed nor reported (three of
+        some 25 flights of tree_corner, 2026-12-20 and 21). Drawn by the pose the
+        photo is believed taken at, the one the answer is then placed by: the
+        outline lands where the truth has it, without the pose's error a real
+        photo carries (sim/mission_check.py draws it by the true pose).
+        """
+        from .truth_outline import perfect_answer, read_truth
+        return perfect_answer(read_truth(self.truth), photo[1])
+
 
 def on_buildings(points: np.ndarray, truth: dict, grow: float = 0.5,
                  branch: float = 0.3) -> np.ndarray:
