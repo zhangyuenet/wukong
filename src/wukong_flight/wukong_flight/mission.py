@@ -328,6 +328,7 @@ class Mission:
         # with the points flown so far (worked out again when there are more).
         self._charge_0: Optional[Tuple[float, float]] = None
         self._charge_t: Optional[float] = None       # when the charge was last heard, flying
+        self._battery_t = self._armed_t = -math.inf  # when self.battery was heard; last armed
         self._charges: List[Tuple[float, float]] = []
         self.battery: float = math.nan
         self._back_time: Tuple[object, float] = (None, 0.0)
@@ -560,6 +561,16 @@ class Mission:
             return False        # still at work: a hover, photo, scan or decision
         self.battery_needed(s)
         return self._by_plan
+
+    @property
+    def battery_age(self) -> float:
+        """
+        Return how long before the drone was last armed the charge (battery) was heard, s.
+
+        Near zero: the charge is the one it landed with. More: the reading stopped
+        that long before the landing, and what was left then is not known.
+        """
+        return max(0.0, self._armed_t - self._battery_t)
 
     def _battery_lost(self, s: VehicleState) -> bool:
         """Whether the charge, heard earlier in this flight, has not been for battery_silent."""
@@ -845,8 +856,10 @@ class Mission:
         holding = False
         # The charge counts while armed: PX4's simulated battery is full again once
         # disarmed, and what the drone came down with is what is reported.
+        if s.armed:
+            self._armed_t = s.t
         if not math.isnan(s.battery) and (s.armed or math.isnan(self.battery)):
-            self.battery = s.battery
+            self.battery, self._battery_t = s.battery, s.t
             if self.phase in FLYING_PHASES:
                 self._charge_t = s.t
                 if self._charge_0 is None:

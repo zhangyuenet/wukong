@@ -770,7 +770,17 @@ def test_the_charge_reported_is_the_one_the_drone_landed_with():
             vehicle.s = replace(vehicle.s, battery=1.0)
     m, v = Mission(plan), FakeVehicle()
     run(m, v, on_tick=tick)
-    assert m.phase == Phase.DONE and 0.9 < m.battery < 0.99
+    assert m.phase == Phase.DONE and 0.9 < m.battery < 0.99 and m.battery_age < 0.2
+
+    # A reading that stopped on the way home is not the charge landed with: its age
+    # says so (Codex, PR 68).
+    def silent(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if isinstance(mission.plan[mission.index], ReturnHome):
+            vehicle.s = replace(vehicle.s, battery=math.nan)
+    m, v = Mission(plan), FakeVehicle()
+    run(m, v, on_tick=silent)
+    assert m.phase == Phase.DONE and m.failure is None and m.battery_age > 10.0
 
 
 def test_the_way_home_itself_is_not_given_up_for_the_battery():
