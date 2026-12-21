@@ -330,6 +330,7 @@ class Px4Link:
             roll=self._roll, pitch=self._pitch,
             resets_missed=self.frame.missed,
             battery=self._battery if t - self._battery_t < BATTERY_STALE_S else math.nan,
+            battery_t=self._battery_t,
             gimbal_pitch=self._gimbal[0] if t - self._gimbal_t < GIMBAL_STALE_S else math.nan,
             gimbal_roll=self._gimbal[1] if t - self._gimbal_t < GIMBAL_STALE_S else math.nan,
         )

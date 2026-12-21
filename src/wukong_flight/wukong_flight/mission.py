@@ -77,6 +77,11 @@ class VehicleState:
     resets_missed: int = 0
     # The charge left in the battery, 0 to 1; NaN when PX4 has not said.
     battery: float = math.nan
+    # When that charge was sampled, on the clock of t: the link goes on giving the
+    # last one for some seconds (px4_link, BATTERY_STALE_S), and a charge taken for
+    # fresh on every step would be reckoned on from too late and at too low a rate.
+    # NaN: sampled at t.
+    battery_t: float = math.nan
 
 
 @dataclass(frozen=True)
@@ -221,9 +226,11 @@ class MissionConfig:
     # A flight that has heard the charge and then hears none is budgeted on the
     # charge reckoned from the last one heard (Mission.charge), and after this long
     # goes home whatever that says: a reckoning is no reading. The rate reckoned
-    # with needs battery_heard seconds of readings to be this flight's own.
+    # with needs battery_heard seconds of samples to be this flight's own: with
+    # 5 s, a reading lost 7 s after arming was reckoned on at battery_rate, a tenth
+    # of the true rate of a 90 s battery (the random test, PR 71).
     battery_silent: float = 30.0           # s
-    battery_heard: float = 5.0             # s
+    battery_heard: float = 2.0             # s
 
     def __post_init__(self) -> None:
         if self.tolerance <= 0 or self.max_speed <= 0:
@@ -482,28 +489,39 @@ class Mission:
         cfg = self.config
         if math.isnan(s.battery):
             return self._rate if self._charge_t is not None else cfg.battery_rate
-        rates = []
-        for t0, c0 in ([self._charge_0] if self._charge_0 else []) + self._charges[:1]:
-            if s.t - t0 >= cfg.battery_measure:
-                rates.append((c0 - s.battery) / (s.t - t0))
-        return max(rates) if rates else cfg.battery_rate
+        return self._measured() or cfg.battery_rate
+
+    def _measured(self) -> float:
+        """
+        Return the rate measured between the samples of the charge, 0.0 if not yet.
+
+        The higher of the rate since the first sample of the flight and the rate over
+        the last battery_window, each where battery_measure seconds lie between its
+        samples. By the times the samples were taken, not the times they were read.
+        """
+        if not self._charges:
+            return 0.0
+        t1, c1 = self._charges[-1]
+        rates = [(c0 - c1) / (t1 - t0)
+                 for t0, c0 in ([self._charge_0] if self._charge_0 else []) + self._charges[:1]
+                 if t1 - t0 >= self.config.battery_measure]
+        return max(rates, default=0.0)
 
     def charge(self, s: VehicleState) -> float:
         """
-        Return the charge the budget is kept on: the one heard, or reckoned from the last.
+        Return the charge the budget is kept on: the last sample, reckoned on to now.
 
         A reading that stops leaves the drone as much in need of the way home as
-        before. Without one, the last charge heard in this flight less what the time
-        since has taken, at the highest rate there is a reason for: the one the budget
-        used then, the one since takeoff where battery_heard seconds of it were
-        heard, and battery_rate. NaN for a flight that has heard none: nothing to
+        before. The last charge sampled in this flight less what the time since the
+        sample has taken, at the highest rate there is a reason for: the one measured
+        then, the one since takeoff where battery_heard seconds of it were sampled,
+        and battery_rate. The same between two samples a second apart as after the
+        last one there will be. NaN for a flight that has heard none: nothing to
         reckon from.
         """
-        if not math.isnan(s.battery):
-            return s.battery
         if self._charge_t is None:
-            return math.nan
-        return self.battery - self._rate * (s.t - self._charge_t)
+            return s.battery
+        return self.battery - self._rate * max(0.0, s.t - self._charge_t)
 
     def battery_needed(self, s: VehicleState) -> Tuple[float, float]:
         """
@@ -652,7 +670,7 @@ class Mission:
         assert self._target is not None
         if not why:
             need, seconds = self.battery_needed(s)
-            at = f'{100 * s.battery:.0f}%'
+            at = f'{100 * self.charge(s):.0f}%'
             if math.isnan(s.battery):
                 at = (f'about {100 * self.charge(s):.0f}%, reckoned with no reading for '
                       f'{s.t - self._charge_t:.0f} s from the last, '
@@ -936,18 +954,21 @@ class Mission:
         # disarmed, and what the drone came down with is what is reported.
         if s.armed:
             self._armed_t = s.t
-        if not math.isnan(s.battery) and (s.armed or math.isnan(self.battery)):
-            self.battery, self._battery_t = s.battery, s.t
+        # A sample counts once, at the time it was taken (VehicleState.battery_t).
+        at = s.t if math.isnan(s.battery_t) else s.battery_t
+        if (not math.isnan(s.battery) and at > self._battery_t
+                and (s.armed or math.isnan(self.battery))):
+            self.battery, self._battery_t = s.battery, at
             if self.phase in FLYING_PHASES:
-                self._charge_t = s.t
+                self._charge_t = at
                 if self._charge_0 is None:
-                    self._charge_0 = (s.t, s.battery)
-                self._charges.append((s.t, s.battery))
-                while s.t - self._charges[0][0] > cfg.battery_window:
+                    self._charge_0 = (at, s.battery)
+                self._charges.append((at, s.battery))
+                while at - self._charges[0][0] > cfg.battery_window:
                     self._charges.pop(0)
                 t0, c0 = self._charge_0
-                early = (c0 - s.battery) / (s.t - t0) if s.t - t0 >= cfg.battery_heard else 0.0
-                self._rate = max(self.drain(s), early, cfg.battery_rate)
+                early = (c0 - s.battery) / (at - t0) if at - t0 >= cfg.battery_heard else 0.0
+                self._rate = max(self._measured(), early, cfg.battery_rate)
 
         # Safety checks while we are the one flying. 飞行中的安全检查。
         if self.phase in FLYING_PHASES:

@@ -633,6 +633,45 @@ def _draining(seconds, drop_at=None, drop_to=None):
     return tick
 
 
+def _as_the_link(drain, lost_from=math.inf, lost_to=math.inf, every=1.0, stale=5.0):
+    """
+    Give the mission the charge as px4_link does, as an on_tick for run().
+
+    drain: an on_tick that sets the true charge (_draining). The charge is sampled
+    every so often, not on every step; each sample is given with the time it was
+    taken and for stale seconds after it, then NaN (px4_link, BATTERY_STALE_S). No
+    sample is taken from lost_from to lost_to. The first form of these tests gave a
+    fresh charge on every step and NaN the moment it was lost, which the link never
+    does (Codex, PR 71). tick.true is the true charge while last armed; tick.over
+    the most the charge the budget was kept on (Mission.charge) lay above the true
+    one, once the flight had battery_heard seconds of samples and one more to
+    reckon with.
+    """
+    sample = [-math.inf, math.nan]
+    given = [None]
+
+    def tick(i, mission, vehicle):
+        if given[0] is not None and mission.phase in (Phase.RUNNING, Phase.HOLD):
+            state, true = given[0]
+            kept = mission.charge(state)
+            heard = (mission._charge_0 is not None and state.t - mission._charge_0[0]
+                     >= mission.config.battery_heard + every)
+            if heard and not math.isnan(kept):
+                tick.over = max(tick.over, kept - true)
+        drain(i, mission, vehicle)
+        s = vehicle.s
+        if s.armed:
+            tick.true = s.battery
+        if not lost_from < s.t <= lost_to and s.t - sample[0] >= every - 1e-9:
+            sample[:] = [s.t, s.battery]
+        true = s.battery
+        vehicle.s = replace(s, battery_t=sample[0],
+                            battery=sample[1] if s.t - sample[0] < stale else math.nan)
+        given[0] = (vehicle.s, true)
+    tick.true, tick.over = 1.0, -math.inf
+    return tick
+
+
 def test_the_battery_budget_sends_the_drone_home_the_way_it_came():
     """
     Each leg must leave the way home, a wait, the landing and the reserve in the battery.
@@ -873,11 +912,13 @@ def _fly_random(seed, leg=None):
     """
     Fly the random plan of a seed against the fake vehicle and say how it ended.
 
-    A steady drain of 90 to 700 s for a full charge, 1 to 3 m/s, a leg timed out in
-    some (leg overrides which; 0 for none), the reading lost in some, for good or
-    for a while. Returns None for a plan the check rejects, else the mission, the
-    vehicle, its events, the true charge at the end (the reading may be lost) and
-    whether the reading was lost.
+    The charge comes as the link gives it (_as_the_link): a sample a second, the
+    last one for 5 s after they stop. A steady drain of 90 to 700 s for a full
+    charge, 1 to 3 m/s, a leg timed out in some (leg overrides which; 0 for none),
+    the reading lost in some, for good or for a while. Returns None for a plan
+    the check rejects, else the mission, the vehicle, its events, the true charge
+    at the end (the reading may be lost), whether the reading was lost, and the
+    most the charge kept lay above the true one (_as_the_link).
     """
     import random
     rng = random.Random(seed)
@@ -889,14 +930,10 @@ def _fly_random(seed, leg=None):
     lost_for = rng.choice([math.inf, math.inf, 8.0, 20.0, 45.0])      # then heard again
     if lost_at is not None and rng.random() < 0.15:
         lost_at = rng.choice([7.0, 10.0])        # with few seconds of readings to go by
-    charge = [1.0]
-
-    def tick(i, mission, vehicle):
-        drain(i, mission, vehicle)
-        if vehicle.s.armed:
-            charge[0] = vehicle.s.battery
-        if lost_at is not None and lost_at < vehicle.s.t <= lost_at + lost_for:
-            vehicle.s = replace(vehicle.s, battery=math.nan)
+    if lost_at is None:
+        tick = _as_the_link(drain)
+    else:
+        tick = _as_the_link(drain, lost_at, lost_at + lost_for)
     try:
         m = Mission(plan, MissionConfig(max_speed=speed,
                                         time_out_at_leg=timed_out if leg is None else leg))
@@ -904,7 +941,7 @@ def _fly_random(seed, leg=None):
         return None
     v, events = FakeVehicle(), []
     run(m, v, on_tick=tick, events=events)
-    return m, v, events, charge[0], lost_at is not None
+    return m, v, events, tick.true, lost_at is not None, tick.over
 
 
 @pytest.mark.parametrize(('seeds', 'turned', 'again', 'reckoned'),
@@ -922,6 +959,9 @@ def test_random_plans_come_home_with_the_reserve(seeds, turned, again, reckoned)
       that lost its reading too, budgeted on the charge reckoned from the last one
       heard (Mission.charge). Before that, 14 of 1526 such flights among 3000 came
       down with less, the lowest with 4%.
+    - On every step the charge the budget is kept on is no more than the true one
+      (by 0.2%), the reading lost or not: reckoned from when the last sample was
+      taken, not from when it was last read (_as_the_link).
     - Every flight ends at the takeoff point, but one whose leg was timed out on
       the way back: there the drone lands where it is (_time_out), another rule.
       Each of those is flown again with no leg timed out and held to all of it.
@@ -930,15 +970,16 @@ def test_random_plans_come_home_with_the_reserve(seeds, turned, again, reckoned)
     for seed in seeds:
         flight = _fly_random(seed)
         assert flight is not None, seed          # the plans made here all pass the check
-        m, v, events, charge, lost = flight
+        m, v, events, charge, lost, over = flight
         assert m.phase == Phase.DONE and v.s.landed, seed
         assert charge >= 0.15, (seed, charge)
         if any('on the way back: landing where it is' in e for _, e in events):
             counts['again'] += 1
-            m, v, events, charge, lost = _fly_random(seed, leg=0)
+            m, v, events, charge, lost, over = _fly_random(seed, leg=0)
             assert m.phase == Phase.DONE and v.s.landed, seed
         assert math.hypot(v.s.x, v.s.y) < 0.6, (seed, v.s.x, v.s.y)
         assert charge >= 0.15, (seed, charge)
+        assert over <= 0.002, (seed, over)       # never kept on more than there is
         counts['home'] += 1
         counts['lost'] += lost
         counts['reckoned'] += 'reckoned' in (m.failure or '')
@@ -963,18 +1004,11 @@ def test_a_reading_that_stops_leaves_the_budget_kept_on_the_charge_reckoned():
     plan = [Takeoff(5), GoTo(45, 0, 5), Hover(60), ReturnHome()]
 
     def flight(lost_from, lost_to):
-        drain, true = _draining(200.0), [1.0]
-
-        def tick(i, mission, vehicle):
-            drain(i, mission, vehicle)
-            if vehicle.s.armed:
-                true[0] = vehicle.s.battery
-            if lost_from < vehicle.s.t <= lost_to:
-                vehicle.s = replace(vehicle.s, battery=math.nan)
+        tick = _as_the_link(_draining(200.0), lost_from, lost_to)
         m, v, events = Mission(plan, MissionConfig(max_speed=2.0)), FakeVehicle(), []
         run(m, v, on_tick=tick, events=events)
         assert m.phase == Phase.DONE and v.s.landed and math.hypot(v.s.x, v.s.y) < 0.6
-        return m, true[0]
+        return m, tick.true
     whole, left = flight(math.inf, math.inf)
     assert whole.failure.startswith('battery at ') and 'reckoned' not in whole.failure
     blind, left_blind = flight(45.0, math.inf)

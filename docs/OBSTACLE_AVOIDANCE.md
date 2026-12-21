@@ -1142,9 +1142,10 @@ The need the charge is set against is what going on costs: the shorter of the la
 The plan's own `ReturnHome` or `Land` is not turned. Holding for the pilot, the need is
 the rest of the wait and the way back, and the hold is cut short for it. A reading older than
 5 s is no reading. A flight that had one and then has none is budgeted on the charge
-reckoned from the last one heard: that charge less the time since at the highest rate
-there is a reason for (the rate the budget used then, the rate since takeoff once 5 s of
-it were heard, a full charge in 15 min), so the drone turns where the reading would have
+reckoned from the last sample: that charge less the time since it was taken (not since
+it was last read: the link repeats it for 5 s) at the highest rate there is a reason for
+(the rate measured then, the rate since takeoff once 2 s of it were sampled, a full
+charge in 15 min), so the drone turns where the reading would have
 turned it, or sooner. After 30 s without a reading it goes home whatever the reckoning
 says: a reckoning is no reading. A flight that never heard the charge has nothing to
 reckon from, and the budget does nothing (PX4's own action stays, L4). The report gives the reason and lists what was not photographed as not inspected; a
