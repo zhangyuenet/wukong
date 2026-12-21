@@ -25,6 +25,11 @@ that each report at least one P1 or P2, even if the findings change. Count each 
 once, regardless of how many findings, replies or commits it contains. A round with
 neither P1 nor P2 resets the count.
 
+Count per subject, not per PR. A PR that continues the subject of an earlier one (it
+fixes a finding the earlier one was merged or closed with, or replaces it) starts with
+the earlier PR's count; its description names that PR and the count. Check the earlier
+PR's review history as well.
+
 **Stop after the third consecutive round with a P1 or P2.** Leave one comment on the PR
 summarizing the three rounds and asking the project owner to recheck the PR's goal and
 implementation approach and decide whether to keep improving the PR or withdraw it.
