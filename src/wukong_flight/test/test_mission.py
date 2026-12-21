@@ -759,6 +759,31 @@ def test_a_leg_that_closes_a_loop_is_flown_out_when_that_is_the_shorter_way_home
     assert max(sp.y for sp in v.setpoints[since[0]:]) < 1.0    # not round the loop again
 
 
+def test_a_hold_on_the_way_home_is_cut_short_when_the_charge_will_not_cover_the_way_back():
+    """
+    A leg home times out 5 m from home: the way back is the whole trail, and is budgeted.
+
+    Codex, PR 68: the plan's short way home was still counted through the hold, the
+    wait was sat out, and the drone landed with 12.7%.
+    """
+    plan = [Takeoff(5), GoTo(30, 0, 5), GoTo(30, 30, 5), GoTo(0, 30, 5), GoTo(0, 0, 5),
+            ReturnHome()]
+    drain = _draining(350.0)
+
+    def tick(i, mission, vehicle):
+        drain(i, mission, vehicle)
+        if mission.index == 4 and mission.phase in (Phase.RUNNING, Phase.HOLD) \
+                and not mission.failure and vehicle.s.y < 5.0:
+            vehicle.s = replace(vehicle.s, y=5.0)
+    m, v, events = Mission(plan, MissionConfig(max_speed=1.0, leg_timeout=5.0)), FakeVehicle(), []
+    phases = run(m, v, on_tick=tick, events=events)
+    assert Phase.HOLD in phases and m.phase == Phase.DONE
+    assert any('battery at' in e and 'back the way it came' in e for _, e in events)
+    assert not any('nobody took over' in e for _, e in events)     # the wait was not sat out
+    assert m.battery >= 0.15
+    assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed
+
+
 def test_the_charge_reported_is_the_one_the_drone_landed_with():
     """PX4's simulated battery is full again once disarmed: that is not what was left."""
     plan = [Takeoff(5), GoTo(30, 0, 5), ReturnHome()]

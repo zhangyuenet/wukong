@@ -489,6 +489,17 @@ class Mission:
         """
         cfg = self.config
         assert self._target is not None and self._home is not None
+        if self.phase == Phase.HOLD and not self._backing_out:
+            # Holding for the pilot: what follows is the rest of the wait and then
+            # the way back from here through the last point reached (_back_out),
+            # whatever the plan had next (Codex, PR 68: a leg home that timed out 5 m
+            # from home was budgeted 80 s, and the hold and the way back took 196 s).
+            self._by_plan = False
+            last = self.flown[-1]
+            seconds = (max(0.0, cfg.handover_wait - self._elapsed(s))
+                       + math.dist(self.plan_position(s), last) / cfg.max_speed
+                       + cfg.battery_stop + self._way_time([last] + self._way_back()))
+            return self.drain(s) * seconds, seconds
         t = self._target
         there = math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) / cfg.max_speed
         off = (0.0, 0.0) if self.frame == 'local' else (self._home.x, self._home.y)
@@ -547,14 +558,18 @@ class Mission:
         """
         Whether the drone is on its way home already, by the way that is shortest.
 
-        Backing out; on the plan's own ReturnHome or Land; on a leg that ends over the
+        Backing out; flying the plan's own ReturnHome or Land; on a leg that ends over the
         takeoff point; or with nothing left in the plan but the way home, where that
         is shorter than the way back (_rest_home).
         Turning it back along the trail then only makes the flight longer (Codex, PR 68:
         10 m from home on ReturnHome, it went back 40 m to the last waypoint).
         """
-        if self._backing_out or (self.index < len(self.plan) and isinstance(
-                self.plan[self.index], (ReturnHome, Land))):
+        if self._backing_out:
+            return True
+        if self.phase != Phase.RUNNING:
+            return False        # holding: the way back follows, not the plan
+        if self.index < len(self.plan) and isinstance(self.plan[self.index],
+                                                      (ReturnHome, Land)):
             return True
         if self._target is None or self._home is None \
                 or not isinstance(self.plan[self.index], GoTo):
