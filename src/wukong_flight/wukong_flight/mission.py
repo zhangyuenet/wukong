@@ -218,9 +218,12 @@ class MissionConfig:
     # its length at max_speed, and 0.4 m/s for the landing as a whole.
     battery_stop: float = 2.0              # s a leg takes on top of its length
     battery_descent: float = 0.4           # m/s, PX4's landing, to disarmed
-    # A flight that has heard the charge and then hears none for this long goes home
-    # the same way: how much is left is not known any more.
+    # A flight that has heard the charge and then hears none is budgeted on the
+    # charge reckoned from the last one heard (Mission.charge), and after this long
+    # goes home whatever that says: a reckoning is no reading. The rate reckoned
+    # with needs battery_heard seconds of readings to be this flight's own.
     battery_silent: float = 30.0           # s
+    battery_heard: float = 5.0             # s
 
     def __post_init__(self) -> None:
         if self.tolerance <= 0 or self.max_speed <= 0:
@@ -329,6 +332,7 @@ class Mission:
         self._charge_0: Optional[Tuple[float, float]] = None
         self._charge_t: Optional[float] = None       # when the charge was last heard, flying
         self._battery_t = self._armed_t = -math.inf  # when self.battery was heard; last armed
+        self._rate = 0.0         # the charge a second took when it was last heard (charge)
         self._charges: List[Tuple[float, float]] = []
         self.battery: float = math.nan
         self._back_time: Tuple[object, float] = (None, 0.0)
@@ -470,13 +474,36 @@ class Mission:
         self._enter(Phase.HOLD, s, out, why)
 
     def drain(self, s: VehicleState) -> float:
-        """Return the charge a second of flight takes, measured on this flight if it can be."""
+        """
+        Return the charge a second of flight takes, measured on this flight if it can be.
+
+        With no reading now, the rate the charge is reckoned with (charge).
+        """
         cfg = self.config
+        if math.isnan(s.battery):
+            return self._rate if self._charge_t is not None else cfg.battery_rate
         rates = []
         for t0, c0 in ([self._charge_0] if self._charge_0 else []) + self._charges[:1]:
             if s.t - t0 >= cfg.battery_measure:
                 rates.append((c0 - s.battery) / (s.t - t0))
         return max(rates) if rates else cfg.battery_rate
+
+    def charge(self, s: VehicleState) -> float:
+        """
+        Return the charge the budget is kept on: the one heard, or reckoned from the last.
+
+        A reading that stops leaves the drone as much in need of the way home as
+        before. Without one, the last charge heard in this flight less what the time
+        since has taken, at the highest rate there is a reason for: the one the budget
+        used then, the one since takeoff where battery_heard seconds of it were
+        heard, and battery_rate. NaN for a flight that has heard none: nothing to
+        reckon from.
+        """
+        if not math.isnan(s.battery):
+            return s.battery
+        if self._charge_t is None:
+            return math.nan
+        return self.battery - self._rate * (s.t - self._charge_t)
 
     def battery_needed(self, s: VehicleState) -> Tuple[float, float]:
         """
@@ -572,10 +599,11 @@ class Mission:
 
     def _battery_short(self, s: VehicleState) -> bool:
         """Whether the charge left no longer covers going on and coming home (battery_needed)."""
-        if math.isnan(s.battery) or not self._budgeted():
+        charge = self.charge(s)
+        if math.isnan(charge) or not self._budgeted():
             return False
         cfg = self.config
-        return s.battery - self.battery_needed(s)[0] < cfg.battery_reserve + cfg.battery_margin
+        return charge - self.battery_needed(s)[0] < cfg.battery_reserve + cfg.battery_margin
 
     def _budgeted(self) -> bool:
         """
@@ -624,7 +652,12 @@ class Mission:
         assert self._target is not None
         if not why:
             need, seconds = self.battery_needed(s)
-            why = (f'battery at {100 * s.battery:.0f}%: the way home, a wait and the landing '
+            at = f'{100 * s.battery:.0f}%'
+            if math.isnan(s.battery):
+                at = (f'about {100 * self.charge(s):.0f}%, reckoned with no reading for '
+                      f'{s.t - self._charge_t:.0f} s from the last, '
+                      f'{100 * self.battery:.0f}%')
+            why = (f'battery at {at}: the way home, a wait and the landing '
                    f'take {seconds:.0f} s and {100 * need:.0f}% at '
                    f'{6000 * self.drain(s):.1f}% a minute, to land with '
                    f'{100 * self.config.battery_reserve:.0f}%')
@@ -912,6 +945,9 @@ class Mission:
                 self._charges.append((s.t, s.battery))
                 while s.t - self._charges[0][0] > cfg.battery_window:
                     self._charges.pop(0)
+                t0, c0 = self._charge_0
+                early = (c0 - s.battery) / (s.t - t0) if s.t - t0 >= cfg.battery_heard else 0.0
+                self._rate = max(self.drain(s), early, cfg.battery_rate)
 
         # Safety checks while we are the one flying. 飞行中的安全检查。
         if self.phase in FLYING_PHASES:
