@@ -53,7 +53,7 @@ from .explore import (back_along, ExploreConfig, FRAME_SIDE_DEG, FRAME_VIEW_DEG,
                       legs_facing_ahead, reach, sloped, Stop, stops_of, too_steep)
 from .gutter_task import DOWN_LABEL, GutterRequest, GutterTask, matching_gutters
 from .inspection import (EAVE_PIECES, InspectionConfig, lengthened, OUTLINE_STRETCHES,
-                         plan_inspection, Skipped, surfaces_from_heightmap)
+                         plan_inspection, ROOF_NOT_SEEN, Skipped, surfaces_from_heightmap)
 from .judge import Judge
 from .pathplan import CAMERA_ABOVE_BODY, Planner, PointSight, route_home
 from .prior import (agreed_pieces, building_labels, heights_at, measured_as_given,
@@ -266,6 +266,10 @@ class SurveyConfig:
     top_area: float = 2.0               # m^2
     top_near: float = 4.5               # m
     top_apart: float = 2.0              # m
+    # What of that roof is still not seen when the survey ends is reported, a piece
+    # of roof_told or more (_roof_not_seen).
+    roof_told: float = 0.5              # m^2
+    roof_rim: float = 1.0               # m; and what lies this near it (roof_not_seen)
     # Photograph this far past a party wall read from the overview photo, so
     # that the boundary between the homes shows in the picture (in Gazebo the
     # reading was up to 1.1 m off; 1.0 m missed one). The part past it is judged
@@ -587,6 +591,109 @@ def ring_stations(rect: Rectangle, offset: float, spacing: float,
             face = (max(-rect.length / 2, min(rect.length / 2, u)),
                     max(-rect.width / 2, min(rect.width / 2, v)))
             out.append((rect.to_ne(u, v), rect.to_ne(*face)))
+    return out
+
+
+def roof_seen(polygon: Sequence[Sequence[float]], hm: HeightMap, fill: float, res: float = 0.5
+              ) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Return the places of the roof inside an outline, and which of them a scan saw.
+
+    polygon: the home's outline marked from above, (north, east): inside it it is all
+    roof, seen or not. The places are the middles of a grid of res within it, (N, 2);
+    one is seen where the height map has a height within fill of it (a hole between a
+    scan's rays is no roof missed).
+    """
+    from .outline import beyond
+    poly = np.array(polygon, float)
+    lo, hi = poly.min(axis=0), poly.max(axis=0)
+    at = np.stack(np.meshgrid(np.arange(lo[0] + res / 2, hi[0], res),
+                              np.arange(lo[1] + res / 2, hi[1], res), indexing='ij'),
+                  axis=-1).reshape(-1, 2)
+    at = at[beyond(at, poly) <= 0.0]
+    seen = np.isfinite(hm.top)
+    if fill > 0.0:
+        seen = _dilate_mask(seen, max(1, int(round(fill / hm.res))))
+    ij = np.floor((at - np.array(hm.origin)) / hm.res).astype(int)
+    on = (ij >= 0).all(axis=1) & (ij < np.array(seen.shape)).all(axis=1)
+    known = np.zeros(len(at), bool)
+    known[on] = seen[ij[on, 0], ij[on, 1]]
+    return at, known
+
+
+def stand_by(piece: np.ndarray, at: np.ndarray, near: float,
+             may_stand: Callable[[Sequence[float]], bool]) -> Optional[np.ndarray]:
+    """
+    Return where to stand to see into a piece of roof not seen, (north, east), or None.
+
+    Of the places at, the one nearest the piece's middle that the drone may stand at
+    and that has some of the piece within near of it: the down camera sees that far
+    ahead. Its middle may be further: roof not seen is closed to the drone with the
+    map's margin, so the middle of a piece 6 m wide has no place within near of it that
+    is open, and a rule that asked for one gave no station at all (two_storey,
+    20261221-193848: 56 m^2 of roof not seen with a margin of 2 m, the east eave over
+    the garage measured over 3 of its 10 m). From its side the camera sees the piece's
+    rim; what is left is nearer the next time.
+    """
+    mid = piece.mean(axis=0)
+    gap = np.linalg.norm(at[:, None] - piece[None], axis=2).min(axis=1)
+    for k in np.argsort(np.linalg.norm(at - mid, axis=1), kind='stable'):
+        if gap[k] <= near and may_stand(at[k]):
+            return at[k]
+    return None
+
+
+def pieces_of(places: np.ndarray, res: float) -> List[np.ndarray]:
+    """Return places on a grid of res, (N, 2), in pieces that touch, corners too; largest first."""
+    if not len(places):
+        return []
+    grid = np.round((places - places.min(axis=0)) / res).astype(int)
+    cells = {(int(i), int(j)): k for k, (i, j) in enumerate(grid)}
+    out = []
+    while cells:
+        first = next(iter(cells))
+        todo, piece = [first], [cells.pop(first)]
+        while todo:
+            i, j = todo.pop()
+            for c in ((i + a, j + b) for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                if c in cells:
+                    piece.append(cells.pop(c))
+                    todo.append(c)
+        out.append(places[sorted(piece)])
+    return sorted(out, key=len, reverse=True)
+
+
+def roof_not_seen(polygon: Sequence[Sequence[float]], hm: HeightMap, fill: float, told: float,
+                  rim: float, res: float = 0.5) -> List[Skipped]:
+    """
+    Return what HouseTask._roof_not_seen does, of the outline polygon and the map hm.
+
+    A piece is what roof_seen leaves with fill, of told m^2 or more. With fill a piece
+    is smaller all round than what was not seen, so it is told with every place by it
+    that has no height itself, and with the places within rim of those: where a roof's
+    edge runs into roof not seen, its last stretch is too short to make an eave or a
+    piece of one (heightmap.eave_pieces: under 0.5 m, or within 0.6 m of another eave's
+    end), and nothing else says that it may run on. On two_storey (20261221-193848) the
+    east eave's first 0.6 m were measured so, the next 6 m not seen.
+    """
+    at, known = roof_seen(polygon, hm, fill, res)
+    bare = at[~roof_seen(polygon, hm, 0.0, res)[1]]
+    found = [p for p in pieces_of(at[~known], res) if len(p) * res ** 2 >= told - 1e-9]
+    out = []
+    for k, core in enumerate(found, 1):
+        by = np.linalg.norm(bare[:, None] - core[None], axis=2).min(axis=1) <= fill + res
+        cells = at[np.linalg.norm(at[:, None] - bare[by][None], axis=2).min(axis=1) <= rim]
+        lo, hi = bare[by].min(axis=0) - res / 2, bare[by].max(axis=0) + res / 2
+        mid = (lo + hi) / 2
+        ends = (((mid[0], lo[1]), (mid[0], hi[1])) if hi[1] - lo[1] >= hi[0] - lo[0]
+                else ((lo[0], mid[1]), (hi[0], mid[1])))
+        why = (f"{by.sum() * res ** 2:.1f} m^2 of the roof inside the home's outline as "
+               f'marked from above, N {lo[0]:.1f} to {hi[0]:.1f}, E {lo[1]:.1f} to '
+               f'{hi[1]:.1f}: no scan saw it; an eave may run there, and a gutter hang')
+        out.append(Skipped(f'roof not seen {k} of {len(found)}', ROOF_NOT_SEEN, k,
+                           tuple(float(v) for v in ends[0]), tuple(float(v) for v in ends[1]),
+                           why, len(found),
+                           points=[(float(n), float(e)) for n, e in cells], cell=res))
     return out
 
 
@@ -3692,50 +3799,48 @@ class HouseTask(GutterTask):
         the garage, neither photographed nor reported). The largest piece first, facing
         its middle: from above it if the drone may stand there, else from the nearest place
         it may. Roof not seen may stand as tall as any house, so a large piece is seen
-        from its side first, and what is left of it from further in next.
+        from its side first, and what is left of it from further in next (stand_by).
+        What is still not seen when the survey ends, the report says (_roof_not_seen).
         """
         hm = self._heightmap(survey_only=True) if self._whole is not None else None
         if hm is None:
             return []
-        from .outline import beyond
         s, r = self.survey, _long_axis(self._whole)
         alt = self._roof_altitude()
-        poly = np.array(self.outline.outline)
         res = 0.5
-        lo, hi = poly.min(axis=0), poly.max(axis=0)
-        at = np.stack(np.meshgrid(np.arange(lo[0] + res / 2, hi[0], res),
-                                  np.arange(lo[1] + res / 2, hi[1], res), indexing='ij'),
-                      axis=-1).reshape(-1, 2)
-        at = at[beyond(at, poly) <= 0.0]
-        seen = _dilate_mask(np.isfinite(hm.top), max(1, int(round(s.seen_fill / hm.res))))
-        ij = np.floor((at - np.array(hm.origin)) / hm.res).astype(int)
-        on = (ij >= 0).all(axis=1) & (ij < np.array(seen.shape)).all(axis=1)
-        known = np.zeros(len(at), bool)
-        known[on] = seen[ij[on, 0], ij[on, 1]]
+        at, known = roof_seen(self.outline.outline, hm, s.seen_fill, res)
         left = at[~known]
         stood = [g[:2] for ring, _, g in self._faces.values() if ring == 'top']
         stood += [p[:2] for p in self._skipped_stations]
+
+        def may_stand(p: Sequence[float]) -> bool:
+            spot = (round(float(p[0]), 2), round(float(p[1]), 2))
+            return (all(math.dist(spot, q) >= s.top_apart for q in stood)
+                    and planner.free((*spot, alt)))
         out = []
+        none = 0
         while len(left) * res ** 2 >= s.top_area:
             near = np.linalg.norm(left[:, None] - left[None], axis=2) <= s.top_reach
             k = int(near.sum(axis=1).argmax())
             if near[k].sum() * res ** 2 < s.top_area:
                 break
-            mid = left[near[k]].mean(axis=0)
+            piece = left[near[k]]
+            mid = piece.mean(axis=0)
             left = left[~near[k]]
-            for p in [mid, *sorted(at, key=lambda q: math.dist(q, mid))]:
-                off = math.dist(p, mid)
-                if off > s.top_near:
-                    break
-                spot = (round(float(p[0]), 2), round(float(p[1]), 2))
-                if any(math.dist(spot, q) < s.top_apart for q in stood) \
-                        or not planner.free((*spot, alt)):
-                    continue
-                # Above its middle there is nothing to face: along the house, inwards.
-                u, v = r.to_uv(spot)
-                face = (mid if off > 0.5 else r.to_ne(u + (10.0 if u <= 0.0 else -10.0), v))
-                out.append((spot, (round(float(face[0]), 2), round(float(face[1]), 2))))
-                break
+            p = stand_by(piece, at, s.top_near, may_stand)
+            if p is None:
+                none += 1
+                continue
+            spot = (round(float(p[0]), 2), round(float(p[1]), 2))
+            # Above its middle there is nothing to face: along the house, inwards.
+            u, v = r.to_uv(spot)
+            face = (mid if math.dist(p, mid) > 0.5
+                    else r.to_ne(u + (10.0 if u <= 0.0 else -10.0), v))
+            out.append((spot, (round(float(face[0]), 2), round(float(face[1]), 2))))
+        if none and not out:
+            self.log(f'[house] {(~known).sum() * res ** 2:.0f} m^2 of the roof inside the '
+                     f'outline was not seen, and the drone may stand within {s.top_near:g} m '
+                     'of none of it')
         return out
 
     @staticmethod
@@ -4203,6 +4308,7 @@ class HouseTask(GutterTask):
         pieces = self._eave_pieces(hm, rest, target.cells)
         if names is None and not self.is_row:
             pieces += self._outline_stretches(hm, list(self.eaves) + chosen, rest)
+            pieces += self._roof_not_seen(hm)
         self.targets, self.skipped = targets, skipped + pieces
         for sk in skipped:
             self.log(f'[house] skipping {sk.label}: {sk.reason}')
@@ -4274,6 +4380,24 @@ class HouseTask(GutterTask):
                 self.log(f'[house] {e.name}: carried on from {e.length:.1f} m to '
                          f"{f.length:.1f} m, as the home's outline from above has it")
         return longer
+
+    def _roof_not_seen(self, hm: HeightMap, res: float = 0.5) -> List[Skipped]:
+        """
+        Return the pieces of roof inside the outline marked from above that no scan saw.
+
+        An eave may run there, one not on the outline at that: the main roof's over a
+        wing's. The top ring goes to see such roof (_top_stations), and may not get to:
+        no place to stand, a station skipped, the survey's limit of stations. Whatever
+        the reason, the roof was not seen and the report says where, cell by cell, so
+        that nobody takes the gutters under it for inspected (two_storey,
+        20261221-193848: 6.9 m of the east gutter neither photographed nor reported).
+        A piece under roof_told in all is left: a hole between two scans. What lies
+        within roof_rim of a piece is told with it (roof_not_seen).
+        """
+        if self._whole is None:
+            return []
+        return roof_not_seen(self.outline.outline, hm, self.survey.seen_fill,
+                             self.survey.roof_told, self.survey.roof_rim, res)
 
     def _outline_stretches(self, hm: HeightMap, eaves: Sequence, pieces: Sequence[EdgePiece]
                            ) -> List[Skipped]:

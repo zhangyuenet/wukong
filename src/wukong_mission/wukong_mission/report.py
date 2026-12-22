@@ -9,7 +9,7 @@ from typing import List, Optional, TYPE_CHECKING
 
 from wukong_flight.skills import describe
 
-from .inspection import EAVE_PIECES, OUTLINE_STRETCHES, WHOLE_HOME
+from .inspection import EAVE_PIECES, OUTLINE_STRETCHES, ROOF_NOT_SEEN, WHOLE_HOME
 from .judge import Verdict
 from .planner import Plan
 
@@ -37,6 +37,8 @@ def skipped_extra(sk: 'Skipped', ground: float = 0.0) -> dict:
         # A stretch of the roof's lower edge not measured as an eave: where it is,
         # cell by cell.
         x['edge'] = [list(p) for p in sk.points]
+        if sk.cell:
+            x['cell'] = sk.cell
     return x
 
 
@@ -66,6 +68,8 @@ def _segment_summary(verdicts: List[Verdict]) -> str:
             if g == EAVE_PIECES else
             f"{len(ix)} stretch{'es' if len(ix) > 1 else ''} of the home's outline where no eave "
             'was measured' if g == OUTLINE_STRETCHES else
+            f"{len(ix)} piece{'s' if len(ix) > 1 else ''} of roof that no scan saw"
+            if g == ROOF_NOT_SEEN else
             'every gutter of the home (the flight ended before its photos were planned)'
             if g == WHOLE_HOME else
             f'{g} segment{"s" if len(set(ix)) > 1 else ""} ' + ', '.join(map(str, sorted(set(ix))))

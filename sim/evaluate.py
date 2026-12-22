@@ -118,6 +118,7 @@ NEAREST_BAND = 1.5     # m: gutters this much further than the nearest one are n
 FALSE_ALARMS = 0.1
 NOT_INSPECTED = ('skipped', 'neighbour')
 OUTLINE = 'outline stretches'      # wukong_mission.inspection.OUTLINE_STRETCHES
+ROOF = 'roof not seen'              # wukong_mission.inspection.ROOF_NOT_SEEN
 
 
 def _excused(g: dict, gimbal: bool = True) -> List[Tuple[float, float, str]]:
@@ -362,18 +363,28 @@ def along_edge(x: dict, gutters: Sequence[dict]) -> List[Part]:
     The drone reports a piece of the roof's lower edge not measured as an eave
     by its cells ('edge', heightmap.eave_pieces), which need not lie on a line:
     a corner's three sides. On each gutter (on its floor) it lies along the
-    stretch between the first and last of its cells within EDGE_DISTANCE of the
-    gutter, each standing for half a cell either side.
+    stretches its cells within EDGE_DISTANCE of the gutter stand by, each for half
+    a cell either side, and not along a part of the gutter that none stands by: a
+    piece of roof not seen ('cell' m wide each, ROOF) may touch a gutter in two
+    places with roof that was seen between them.
     """
     out = []
+    cell = float(x.get('cell') or EDGE_CELL)
     for g in gutters:
         if 'height' in x and abs(x['height'] - g['height']) > HEIGHT_DISTANCE:
             continue
         length = _length(g)
-        on = [s for s, d in (_param(p, g['from'], g['to']) for p in x['edge'])
-              if d <= EDGE_DISTANCE and -EDGE_DISTANCE <= s <= length + EDGE_DISTANCE]
-        if on:
-            lo, hi = max(0.0, min(on) - EDGE_CELL / 2), min(length, max(on) + EDGE_CELL / 2)
+        on = sorted(s for s, d in (_param(p, g['from'], g['to']) for p in x['edge'])
+                    if d <= EDGE_DISTANCE
+                    and -EDGE_DISTANCE <= s <= length + EDGE_DISTANCE)
+        runs: List[List[float]] = []
+        for s in on:
+            if runs and s - runs[-1][1] <= 1.5 * cell:
+                runs[-1][1] = s
+            else:
+                runs.append([s, s])
+        for first, last in runs:
+            lo, hi = max(0.0, first - cell / 2), min(length, last + cell / 2)
             if hi - lo > 1e-3:
                 out.append((g, lo, hi))
     return out
@@ -563,9 +574,10 @@ def evaluate(report: dict, truth: dict, poses: Optional['TruePoses'] = None,
                 rows.append((main['name'], x['segment'], 'skip (the scene)', said, True,
                              p.get('findings', '')))
                 continue
-            if not parts and x['gutter'] == OUTLINE:
-                # The home's edge was not measured there, the report says, and a gutter
-                # may hang: none does. Nothing is claimed, so nothing is wrong.
+            if not parts and x['gutter'] in (OUTLINE, ROOF):
+                # The home's edge was not measured there, or its roof not seen, the report
+                # says, and a gutter may hang: none does. Nothing is claimed, so nothing
+                # is wrong.
                 rows.append((x['gutter'], x['segment'], '(no gutter there)', said, True, ''))
                 continue
         if said != 'skipped':
