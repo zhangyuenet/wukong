@@ -301,6 +301,36 @@ def test_a_piece_of_roof_edge_given_cell_by_cell_explains_what_it_lies_along():
     assert evaluate.along_edge(_piece(hook, height=2.5)['extra'], truth['gutters']) == []
 
 
+def test_roof_not_seen_explains_the_gutter_under_its_cells_and_no_more():
+    """A piece of roof no scan saw, told by its cells half a metre wide (ROOF)."""
+    def unseen(cells):
+        p = _piece(cells)
+        p['extra'].update(gutter=evaluate.ROOF, cell=0.5)
+        del p['extra']['height']                 # not seen: no height is known
+        return p
+    truth = _with_trees()
+    block = [(n, 0.25 + 0.5 * k) for n in (10.75, 11.25, 11.75) for k in range(6)]
+    rows, problems, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), unseen(block)]}, truth)
+    assert problems == [] and [r[4] for r in rows] == [True, True]
+    assert evaluate.along_edge(unseen(block)['extra'], truth['gutters'])[0][1:] == \
+        pytest.approx((3.0, 6.0))
+    # It touches the gutter in two places: what lies between them was seen, and is not said.
+    ends = [q for q in block if q[1] < 1.0 or q[1] > 2.0]
+    assert [q[1:] for q in evaluate.along_edge(unseen(ends)['extra'], truth['gutters'])] == \
+        [pytest.approx((3.0, 4.0)), pytest.approx((5.0, 6.0))]
+    # Too little of the stretch behind the tree: still not said.
+    _, problems, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), unseen(block[:2])]}, truth)
+    assert len(problems) == 1 and problems[0].startswith('UNEXPLAINED')
+    # Over the middle of the roof no gutter hangs: nothing is claimed, nothing is wrong.
+    inner = [(n, e) for n in (13.25, 13.75) for e in (0.25, 0.75)]
+    rows, problems, _ = evaluate.evaluate(
+        {'flight_ok': True, 'photos': [_seg(1, -3.0, 0.0), _seg(2, 0.0, 3.0), unseen(inner)]},
+        truth)
+    assert problems == [] and rows[2][2:5] == ('(no gutter there)', 'skipped', True)
+
+
 def test_a_stretch_of_outline_not_measured_explains_the_gutter_there_and_claims_none():
     def named(north, east0, east1):
         p = _seg(1, east0, east1, said='skipped', gutter=evaluate.OUTLINE)

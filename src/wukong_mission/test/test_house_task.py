@@ -1573,7 +1573,7 @@ def test_roof_inside_the_outline_that_no_scan_saw_is_looked_at_from_above():
     assert beside and len(beside) < len(over)
     for (n, e), face in beside:
         assert planner.free((n, e, t._roof_altitude()))
-        assert n < 14.0 < face[0] and math.dist((n, e), face) <= t.survey.top_near + 0.01
+        assert n < 14.0 < face[0]
     # Not again from where it stood, nor over roof seen since.
     for k, (at, face) in enumerate(beside):
         t._faces[f'top ring station {k}'] = ('top', face, (*at, t._roof_altitude()))
@@ -2099,3 +2099,182 @@ def test_a_model_that_fails_leaves_no_outline_and_the_flight_goes_on(tmp_path, m
     assert t.outline is None and t.marks[0].why == 'no network'
     assert check_plan(skills, limits, initial=pose[:3], flown=t.trail).ok
     assert OVERVIEW in [s.label for s in skills if isinstance(s, TakePhoto)]
+
+
+# -- roof inside the outline that no scan saw: looked at from its rim, or told of ---------
+
+def _grid(n0, n1, e0, e1, res=0.5):
+    n, e = np.meshgrid(np.arange(n0 + res / 2, n1, res), np.arange(e0 + res / 2, e1, res),
+                       indexing='ij')
+    return np.column_stack([n.ravel(), e.ravel()])
+
+
+def test_a_place_to_stand_is_found_whenever_one_has_some_of_the_piece_in_reach():
+    """Against a search of its own: any place allowed, within reach of any of the piece."""
+    from wukong_mission.house_task import stand_by
+    rng = np.random.default_rng(3)
+    at = _grid(0.0, 12.0, 0.0, 16.0)
+    counts = {'stood': 0, 'nowhere': 0, 'middle too far': 0}
+    for _ in range(300):
+        lo = rng.uniform((0.0, 0.0), (8.0, 10.0))
+        size = rng.uniform(1.0, 9.0, 2)
+        piece = at[((at >= lo) & (at <= lo + size)).all(axis=1)]
+        if not len(piece):
+            continue
+        margin = float(rng.uniform(0.5, 3.5))
+        open_at = np.linalg.norm(at[:, None] - piece[None], axis=2).min(axis=1) > margin
+        open_at &= rng.random(len(at)) > rng.choice([0.3, 0.998])
+        allowed = {tuple(p) for p in at[open_at]}
+        got = stand_by(piece, at, 4.5, lambda p: tuple(p) in allowed)
+        reach = [p for p in allowed if min(math.dist(p, q) for q in piece) <= 4.5]
+        if not reach:
+            counts['nowhere'] += 1
+            assert got is None
+            continue
+        counts['stood'] += 1
+        assert tuple(got) in reach
+        mid = piece.mean(axis=0)
+        assert math.dist(got, mid) == pytest.approx(min(math.dist(p, mid) for p in reach))
+        counts['middle too far'] += math.dist(got, mid) > 4.5
+    assert counts['stood'] > 150 and counts['nowhere'] > 30, counts
+    assert counts['middle too far'] > 30, counts         # where the old rule gave no station
+
+
+@pytest.mark.parametrize('width', [3.0, 6.0, 9.0])
+@pytest.mark.parametrize('margin', [1.0, 2.0])
+def test_a_band_of_roof_not_seen_is_seen_from_its_rim_inwards_whatever_its_width(width, margin):
+    """
+    two_storey, 20261221-193848: a band 6 m wide and 14 m long, closed with 2 m round it.
+
+    The stations are chosen as _top_stations chooses them, with a camera that sees what
+    lies within top_near of where it stands: no piece of top_area must be left of it.
+    """
+    from wukong_mission.house_task import stand_by, SurveyConfig
+    s = SurveyConfig()
+    at = _grid(0.0, width + 8.0, 0.0, 22.0)
+    left = at[(at[:, 0] > 4.0) & (at[:, 0] < 4.0 + width) & (at[:, 1] > 4.0) & (at[:, 1] < 18.0)]
+    stood = []
+    largest = math.inf
+    for _ in range(60):
+        near = np.linalg.norm(left[:, None] - left[None], axis=2) <= s.top_reach
+        piece = left[near[int(near.sum(axis=1).argmax())]] if len(left) else left
+        largest = len(piece) * 0.25
+        if largest < s.top_area:
+            break
+        p = stand_by(piece, at, s.top_near, lambda q: (
+            np.linalg.norm(left - q, axis=1).min() > margin
+            and all(math.dist(q, o) >= s.top_apart for o in stood)))
+        assert p is not None, (len(left) * 0.25, stood)
+        stood.append(tuple(p))
+        left = left[np.linalg.norm(left - p, axis=1) > s.top_near]
+    # What is left lies in pieces too small to go and see: the report names them.
+    assert largest < s.top_area and 2 <= len(stood) < 60, (largest, len(stood))
+    assert len(left) * 0.25 < 0.1 * width * 14.0
+
+
+def test_every_place_of_the_roof_inside_the_outline_was_seen_or_is_told_of():
+    """
+    At random, with a search of its own: roofs seen in patches, an outline round them.
+
+    A place inside the outline has a height measured near it, or lies in a piece the
+    report names cell by cell, with what lies by it, or in a piece smaller than is told
+    of. No cell is told of further than a metre from a patch that was not seen. The
+    counts say that each of these was met.
+    """
+    from wukong_mission.house_task import roof_not_seen
+    from wukong_mission.inspection import ROOF_NOT_SEEN
+    rng = np.random.default_rng(11)
+    counts = {'places': 0, 'seen': 0, 'told': 0, 'small': 0, 'pieces': 0, 'worlds': 0,
+              'blind': 0, 'by': 0}
+    for _ in range(25):
+        n1, e1 = rng.uniform(7.0, 12.0), rng.uniform(7.0, 13.0)
+        box = [(0.0, 0.0), (n1, 0.0), (n1, e1), (0.0, e1)]
+        n, e = (v.ravel() for v in np.meshgrid(np.arange(-3.0, n1 + 3.0, 0.1),
+                                               np.arange(-3.0, e1 + 3.0, 0.1), indexing='ij'))
+        hide = np.zeros(len(n), bool)
+        for _ in range(int(rng.integers(0, 7))):       # patches no scan saw, of any size
+            c, r = rng.uniform((0.0, 0.0), (n1, e1)), rng.uniform(0.3, 4.0, 2)
+            hide |= (abs(n - c[0]) < r[0]) & (abs(e - c[1]) < r[1])
+        patches = np.column_stack([n, e])[hide]
+        hide |= rng.random(len(n)) < 0.05              # and rays that missed
+        on = (n > 0.0) & (n < n1) & (e > 0.0) & (e < e1)
+        hm = HeightMap.from_points(np.column_stack([n, e, np.where(on, 5.0, 0.0)])[~hide],
+                                   res=0.2, ground_level=0.0)
+        told = roof_not_seen(box, hm, 0.6, 0.5, 1.0)
+        counts['worlds'] += 1
+        counts['pieces'] += len(told)
+        cells = np.array([q for sk in told for q in sk.points]).reshape(-1, 2)
+        assert all(sk.gutter == ROOF_NOT_SEEN and sk.cell == 0.5 and sk.height is None
+                   for sk in told)
+        seen_at = np.column_stack([n, e])[~hide]
+        for q in cells[rng.permutation(len(cells))[:20]]:      # told of: not seen, or by it
+            assert np.linalg.norm(patches - q, axis=1).min() <= 1.0 + 0.36, q
+        # Its own search, on a finer grid: a place is blind with nothing measured within
+        # 0.9 m of it; blind places that touch make a piece.
+        fine = _grid(0.5, n1 - 0.5, 0.5, e1 - 0.5, 0.25)
+        gap = np.array([np.linalg.norm(q - p, axis=1).min(initial=9.0) for p, q in (
+            (p, seen_at[(seen_at[:, 0] > p[0] - 0.9) & (seen_at[:, 0] < p[0] + 0.9)
+                        & (seen_at[:, 1] > p[1] - 0.9) & (seen_at[:, 1] < p[1] + 0.9)])
+            for p in fine)])
+        told_at = np.array([len(cells) and bool((abs(cells - p) <= 0.25 + 1e-6).all(axis=1).any())
+                            for p in fine], bool)
+        todo = {tuple(np.floor(p / 0.25).astype(int)): k
+                for k, p in enumerate(fine) if gap[k] > 0.9}
+        while todo:
+            first = next(iter(todo))
+            stack, piece = [first], [todo.pop(first)]
+            while stack:
+                a, b = stack.pop()
+                for c in ((a + x, b + y) for x in (-1, 0, 1) for y in (-1, 0, 1)):
+                    if c in todo:
+                        piece.append(todo.pop(c))
+                        stack.append(c)
+            if len(piece) * 0.0625 < 0.75:
+                counts['small'] += 1                   # may be under what is told of
+                continue
+            counts['blind'] += 1
+            assert told_at[piece].all(), (n1, e1, fine[piece][~told_at[piece]][:3])
+            by = np.linalg.norm(fine[:, None] - fine[piece][None], axis=2).min(axis=1) <= 0.75
+            counts['by'] += int(by.sum()) - len(piece)
+            assert told_at[by].all(), (n1, e1, fine[by][~told_at[by]][:3])
+        counts['places'] += len(fine)
+        counts['told'] += int(told_at.sum())
+        counts['seen'] += int((gap <= 0.9).sum())
+    assert counts['worlds'] == 25 and counts['pieces'] > 25, counts
+    assert counts['told'] > 10000 and counts['seen'] > 15000, counts
+    assert counts['blind'] > 15 and counts['small'] > 2 and counts['by'] > 2000, (
+        {k: int(v) for k, v in counts.items()})
+
+
+def test_places_that_touch_make_one_piece_corners_too():
+    from wukong_mission.house_task import pieces_of
+    ell = [(0.25, 0.25), (0.75, 0.25), (1.25, 0.25), (1.25, 0.75), (1.75, 1.25)]   # and a corner
+    far = [(5.25, 0.25), (5.25, 0.75)]
+    one, two = pieces_of(np.array(far + ell), 0.5)
+    assert sorted(map(tuple, one)) == sorted(ell) and sorted(map(tuple, two)) == far
+    assert pieces_of(np.empty((0, 2)), 0.5) == []
+
+
+def test_a_hole_in_the_roof_seen_is_told_of_from_half_a_square_metre_with_what_lies_by_it():
+    from wukong_mission.house_task import roof_not_seen
+    box = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+    n, e = (v.ravel() for v in np.meshgrid(np.arange(-2.0, 12.0, 0.1), np.arange(-2.0, 12.0, 0.1),
+                                           indexing='ij'))
+    on = (n > 0.0) & (n < 10.0) & (e > 0.0) & (e < 10.0)
+
+    def told(n0, n1, e0, e1):
+        hole = (n > n0) & (n < n1) & (e > e0) & (e < e1)
+        hm = HeightMap.from_points(np.column_stack([n, e, np.where(on, 5.0, 0.0)])[~hole],
+                                   res=0.2, ground_level=0.0)
+        return roof_not_seen(box, hm, 0.6, 0.5, 1.0)
+    assert told(4.0, 5.0, 4.0, 5.0) == []              # a gap between two scans' rays
+    sk, = told(4.0, 6.0, 4.0, 6.6)                     # 5.2 m^2: 0.8 m by 1.4 m after the fill
+    cells = np.array(sk.points)
+    assert sk.label == 'roof not seen 1 of 1' and sk.segments == 1 and sk.cell == 0.5
+    assert '5.0 m^2' in sk.reason or '5.2 m^2' in sk.reason or '6.0 m^2' in sk.reason
+    # All of the hole, and a metre round it; no further.
+    assert cells[:, 0].min() == pytest.approx(3.25, abs=0.26)
+    assert cells[:, 0].max() == pytest.approx(6.75, abs=0.26)
+    assert cells[:, 1].min() == pytest.approx(3.25, abs=0.26)
+    assert cells[:, 1].max() == pytest.approx(7.35, abs=0.26)
+    assert sk.start[1] < 4.2 and sk.end[1] > 6.4 and sk.start[0] == sk.end[0]   # the way it runs

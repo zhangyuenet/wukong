@@ -90,6 +90,7 @@ class PhotoTarget:
 # (HouseTask._eave_pieces).
 EAVE_PIECES = 'eave pieces'
 OUTLINE_STRETCHES = 'outline stretches'    # the marked outline's, with no eave measured
+ROOF_NOT_SEEN = 'roof not seen'            # inside the marked outline, by no scan
 # The gutter name for all of the home's gutters, when the flight ended before any was
 # planned a photo: reported not inspected (run_task).
 WHOLE_HOME = 'the whole home'
@@ -114,6 +115,9 @@ class Skipped:
     # line (a corner's three sides). start and end are its ends along the way it
     # runs most.
     points: Optional[List[Point]] = None
+    # How wide each of those cells is where not the height map's: a piece of roof
+    # not seen is told on a coarser grid.
+    cell: Optional[float] = None
 
 
 def _extended(e: Eave, before: float, after: float) -> Eave:
