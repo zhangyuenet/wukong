@@ -258,16 +258,15 @@ class SurveyConfig:
     # 靠前，低圈看过去被树冠挡住），像屋顶站点那样再到屋面上方看一次。
     unseen_edge: float = 1.0            # m
     # ...and then over what of the roof, inside the outline marked from above, no survey
-    # scan saw (the top ring, _top_stations): for each piece of it top_reach round with at
-    # least top_area not seen, where the drone may stand nearest it, top_near off at most
-    # (the down camera's wider side sees 4.6 m ahead, 6 m below) and top_apart from where
-    # one stood before.
+    # scan saw (the top ring, _top_stations): for each piece of it of roof_told or more,
+    # top_reach round at a time (roof_to_see), where the drone may stand nearest it,
+    # top_near off at most (the down camera's wider side sees 4.6 m ahead, 6 m below) and
+    # top_apart from where one stood before.
     top_reach: float = 3.0              # m
-    top_area: float = 2.0               # m^2
     top_near: float = 4.5               # m
     top_apart: float = 2.0              # m
-    # What of that roof is still not seen when the survey ends is reported, a piece
-    # of roof_told or more (_roof_not_seen).
+    # What of that roof is still not seen when the survey ends is reported
+    # (_roof_not_seen): the same pieces, of roof_told or more.
     roof_told: float = 0.5              # m^2
     roof_rim: float = 1.0               # m; and what lies this near it (roof_not_seen)
     # Photograph this far past a party wall read from the overview photo, so
@@ -661,6 +660,29 @@ def pieces_of(places: np.ndarray, res: float) -> List[np.ndarray]:
                     todo.append(c)
         out.append(places[sorted(piece)])
     return sorted(out, key=len, reverse=True)
+
+
+def roof_to_see(places: np.ndarray, res: float, told: float, reach: float) -> List[np.ndarray]:
+    """
+    Return what of the roof not seen to go and look at, in the order to do so: (N, 2) each.
+
+    places: where no scan saw the roof, on a grid of res (roof_seen). What is gone to
+    is what the report would tell of (roof_not_seen): the pieces of told m^2 or more,
+    all of each and nothing else. With one measure for both, nothing is reported as
+    not seen that the drone did not first go to see; with two, pieces between them
+    were named in three reports of five and never gone to (2026-12-21). A piece is
+    taken a round of reach at a time, where most of it lies first: one look sees
+    about that much.
+    """
+    kept = [p for p in pieces_of(places, res) if len(p) * res ** 2 >= told - 1e-9]
+    left = np.vstack(kept) if kept else np.empty((0, 2))
+    out = []
+    while len(left):
+        near = np.linalg.norm(left[:, None] - left[None], axis=2) <= reach
+        k = int(near.sum(axis=1).argmax())
+        out.append(left[near[k]])
+        left = left[~near[k]]
+    return out
 
 
 def roof_not_seen(polygon: Sequence[Sequence[float]], hm: HeightMap, fill: float, told: float,
@@ -3809,7 +3831,6 @@ class HouseTask(GutterTask):
         alt = self._roof_altitude()
         res = 0.5
         at, known = roof_seen(self.outline.outline, hm, s.seen_fill, res)
-        left = at[~known]
         stood = [g[:2] for ring, _, g in self._faces.values() if ring == 'top']
         stood += [p[:2] for p in self._skipped_stations]
 
@@ -3819,14 +3840,8 @@ class HouseTask(GutterTask):
                     and planner.free((*spot, alt)))
         out = []
         none = 0
-        while len(left) * res ** 2 >= s.top_area:
-            near = np.linalg.norm(left[:, None] - left[None], axis=2) <= s.top_reach
-            k = int(near.sum(axis=1).argmax())
-            if near[k].sum() * res ** 2 < s.top_area:
-                break
-            piece = left[near[k]]
+        for piece in roof_to_see(at[~known], res, s.roof_told, s.top_reach):
             mid = piece.mean(axis=0)
-            left = left[~near[k]]
             p = stand_by(piece, at, s.top_near, may_stand)
             if p is None:
                 none += 1
