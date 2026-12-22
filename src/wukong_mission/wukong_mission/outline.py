@@ -49,6 +49,8 @@ STEP_UP = 0.5                      # m; two sides' heights this far apart are tw
 OFF = 1.7                          # m
 MINE = 0.5                         # the share of a building's cells in an outline of it
 TOLD = 0.6                         # m; a piece of edge reported this near says it (unmeasured)
+PHOTO = 3.0                        # m; the longest stretch of an eave one photo claims,
+#                                    inspection.InspectionConfig.segment_length
 
 SYSTEM = """\
 You are the eyes of an autonomous drone that inspects the roof gutters of one home. \
@@ -698,18 +700,38 @@ def _climbs(along: np.ndarray, heights: np.ndarray, near: float = 2.0, slope: fl
 
 
 def _along(places: np.ndarray, way: np.ndarray, eave: Any, off: float = 1.0,
-           turn_deg: float = 30.0, past: float = 0.3) -> np.ndarray:
-    """Return which places (north, east) of a side running along way lie along an eave."""
+           turn_deg: float = 20.0, past: float = 0.3, photo: float = PHOTO) -> np.ndarray:
+    """
+    Return which places (north, east) of a side running along way an eave accounts for.
+
+    An eave is photographed, or set aside, in stretches no longer than photo, and a
+    stretch tells of the roof's edge only where it lies along it: both its ends within
+    off of the side's line, and it running the side's way (sim/evaluate.py's on_line, and
+    what a reader of the report takes a stretch for). So a place is accounted for where
+    the eave, abreast of it and as far as photo to either side or to its ends, stays
+    within off of the side's line, whichever way the stretches come to be cut. An eave
+    measured askew crosses the side: a place near the crossing is within off of the
+    eave's line, yet the stretch photographed there ends further off, and what counted
+    as the place's was no one's (tree_corner, 20261221-040019: 2.5 m of the west gutter
+    neither photographed nor reported, by an eave 12.7 deg askew). turn_deg is under
+    the 26 deg that on_line allows by what the outline's own side may be off. places
+    all lie on one line, way's.
+    """
     a, b = np.array(eave.start[:2], float), np.array(eave.end[:2], float)
     size = float(np.linalg.norm(b - a))
-    if size < 1e-6:
+    span = float(np.linalg.norm(way))
+    if size < 1e-6 or span < 1e-9 or not len(places):
         return np.zeros(len(places), bool)
-    u = (b - a) / size
-    if abs(float(u @ way)) < math.cos(math.radians(turn_deg)) * float(np.linalg.norm(way)):
+    u, w = (b - a) / size, way / span
+    if abs(float(u @ w)) < math.cos(math.radians(turn_deg)):
         return np.zeros(len(places), bool)
-    s = (places - a) @ u
-    d = np.abs((places - a) @ np.array([-u[1], u[0]]))
-    return (d <= off) & (s >= -past) & (s <= size + past)
+    s = ((places - a) @ w) / float(u @ w)          # of the eave, abreast of each place
+    across = np.array([-w[1], w[0]])
+    out = (s >= -past) & (s <= size + past)
+    for reach in (-photo, photo):
+        end = a + np.clip(s + reach, 0.0, size)[:, None] * u
+        out &= np.abs((end - places[0]) @ across) <= off
+    return out
 
 
 def outward(start: Sequence[float], end: Sequence[float]) -> Tuple[float, float]:

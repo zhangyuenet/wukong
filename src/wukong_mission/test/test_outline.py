@@ -310,3 +310,127 @@ def test_an_eave_is_carried_on_along_the_outline_to_where_it_ends():
     got, = outline.run_on([west], left, lambda p: p[:, 0] < 13.0)
     assert got.start[0] == pytest.approx(13.0, abs=0.26)
     assert outline.run_on([west], left, lambda p: np.ones(len(p), bool)) == [west]
+
+
+# -- every stretch of the outline lies along an eave's segment, or is told of -------------
+
+BOX = [(20.0, -6.0), (20.0, 6.0), (10.0, 6.0), (10.0, -6.0)]   # a level roof's corners
+LINE, RUNS = 1.0, 0.9      # a claim lies along a gutter: its ends this near, this much its way
+PHOTO = 3.0                # m; the longest stretch of an eave one photo claims
+
+
+def _level_roof():
+    n, e = (v.ravel() for v in np.meshgrid(np.arange(4.0, 26.0, 0.1), np.arange(-12.0, 12.0, 0.1),
+                                           indexing='ij'))
+    z = np.where(_inside(n, e, MAIN), 5.5, 0.0)
+    return HeightMap.from_points(np.column_stack([n, e, z]), ground_level=0.0)
+
+
+def _on(p, a, b):
+    """Return where p lies along the line from a to b, and how far from it."""
+    u = (np.array(b) - a) / math.dist(a, b)
+    r = np.array(p) - a
+    return float(r @ u), abs(float(r @ np.array([-u[1], u[0]])))
+
+
+def _skewed_eaves(rng):
+    """Return eaves by the box's sides, some along them and some askew, and how many askew."""
+    eaves, askew = [], 0
+    for k in range(4):
+        a, b = np.array(BOX[k]), np.array(BOX[(k + 1) % 4])
+        u = (b - a) / math.dist(a, b)
+        out = np.array([u[1], -u[0]])
+        for _ in range(int(rng.integers(0, 4))):
+            s0 = float(rng.uniform(-0.5, math.dist(a, b) - 1.0))
+            size = float(rng.uniform(0.8, math.dist(a, b) - s0 + 0.5))
+            turn = math.radians(float(rng.choice([0.0, rng.uniform(-35.0, 35.0)])))
+            askew += abs(turn) > math.radians(10.0)
+            way = u * math.cos(turn) + out * math.sin(turn)
+            # From off the side too, so that an eave may come to it as well as leave it.
+            start = a + u * s0 + out * float(rng.uniform(-0.6, 0.6) * rng.choice([1.0, 2.7]))
+            eaves.append(_eave(tuple(start), tuple(start + way * size)))
+    return eaves, askew
+
+
+def _claims(eave, rng):
+    """Return the stretches of an eave its photos claim: none longer than PHOTO, cut anywhere."""
+    a, b = np.array(eave.start), np.array(eave.end)
+    size = math.dist(a, b)
+    cuts = [0.0]
+    while size - cuts[-1] > PHOTO:
+        cuts.append(cuts[-1] + float(rng.uniform(0.5, PHOTO)))
+    cuts.append(size)
+    return [(a + (b - a) * (s / size), a + (b - a) * (t / size)) for s, t in zip(cuts, cuts[1:])]
+
+
+def test_each_place_of_the_outline_lies_along_a_claim_of_an_eave_or_in_a_stretch_told_of():
+    """
+    What an eave accounts for is what its photos can claim, however they cut it.
+
+    The scorer, and anyone reading the report, takes a stretch claimed for a gutter's
+    when both its ends lie within a metre of the gutter's line and it runs the gutter's
+    way. An eave measured askew crosses the roof's edge: near the crossing its line is
+    within a metre of the edge, and a photo's stretch of it there ends further off. On
+    tree_corner (20261221-040019) 2.5 m of the west gutter was neither photographed nor
+    reported so. The claims are cut here by the test, not as the product cuts them: the
+    invariant must hold for any.
+    """
+    rng = np.random.default_rng(7)
+    hm, m = _level_roof(), _mark([(n, e, 5.5) for n, e in BOX], 5.5)
+    counts = {'worlds': 0, 'askew': 0, 'places': 0, 'claimed': 0, 'told': 0, 'short': 0}
+    for _ in range(150):
+        eaves, askew = _skewed_eaves(rng)
+        left = outline.unmeasured(m, hm, eaves)
+        claims = [c for e in eaves for c in _claims(e, rng)]
+        counts['worlds'] += 1
+        counts['askew'] += askew
+        for k in range(4):
+            a, b = BOX[k], BOX[(k + 1) % 4]
+            size = math.dist(a, b)
+            spans = []                 # of the side: what a claim lies along
+            for p, q in claims:
+                (s0, d0), (s1, d1) = _on(p, a, b), _on(q, a, b)
+                if max(d0, d1) <= LINE and abs(s1 - s0) > RUNS * math.dist(p, q):
+                    spans.append((min(s0, s1) - 0.35, max(s0, s1) + 0.35))
+            told = []
+            for p, q, _ in left:
+                (s0, d0), (s1, d1) = _on(p, a, b), _on(q, a, b)
+                if max(d0, d1) <= 0.3 and abs(s1 - s0) > 0.5:
+                    told.append((min(s0, s1) - 0.05, max(s0, s1) + 0.05))
+            run = 0.0
+            for s in np.arange(0.3, size - 0.3, 0.1):
+                counts['places'] += 1
+                if any(lo <= s <= hi for lo, hi in told):
+                    counts['told'] += 1
+                    run = 0.0
+                elif any(lo <= s <= hi for lo, hi in spans):
+                    counts['claimed'] += 1
+                    run = 0.0
+                else:                  # a stretch under a metre is left: a gap, a corner
+                    counts['short'] += 1
+                    run += 0.1
+                    assert run < 1.0 + outline.SPACING, (k, s, eaves, left)
+    assert counts['worlds'] == 150 and counts['askew'] > 100, counts
+    assert counts['claimed'] > 10000 and counts['told'] > 10000, counts
+    assert counts['short'] < 0.1 * counts['places'], counts
+
+
+def test_an_eave_askew_accounts_for_the_edge_only_where_its_photos_lie_along_it():
+    """The west eaves of 20261221-040019, by the gutter's own line: north along it, east out."""
+    places = np.column_stack([np.arange(0.2, 10.0, 0.4), np.zeros(25)])
+    way = np.array([10.0, 0.0])
+    # Along it, 0.5 m off: all of what it runs by, and 0.3 m past its ends.
+    got = outline._along(places, way, _eave((2.0, 0.5), (6.0, 0.5)))
+    assert places[got][[0, -1], 0] == pytest.approx([1.8, 6.2])
+    # 12.7 deg askew, 7.4 m long, 0.47 m to one side at its start and 1.16 m to the other
+    # at its end: the old rule took all 7 m of it; a photo's stretch from 4.7 m ended
+    # 1.23 m off. Now only where every stretch of 3 m ends within the metre: abreast of
+    # 3.0 m the eave is 0.26 m off, and 3 m on, 0.94 m.
+    askew = _eave((-0.2, -0.47), (7.0, 1.16))
+    got = outline._along(places, way, askew)
+    assert places[got][-1, 0] == pytest.approx(3.0) and got[:8].all() and not got[8:].any()
+    # 28 deg askew: none of it, however near.
+    assert not outline._along(places, way, _eave((6.2, -0.68), (10.1, 1.41))).any()
+    # A short one, 1 m off at one end: it is one photo's, so nothing of it counts.
+    assert not outline._along(places, way, _eave((4.0, 0.6), (6.0, 1.1))).any()
+    assert outline._along(places, way, _eave((4.0, 0.6), (6.0, 0.95))).sum() == 7
