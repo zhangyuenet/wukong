@@ -1189,10 +1189,15 @@ way home only as far as the first point it may come straight down at, and lands 
   the ground. The mission is given the list (`Mission.land_spots`) and only looks a
   point up in it.
 - **The way there** is the way home: back the way it came, or the legs left of a way
-  home it is on already. At work on a leg whose end is such a point and sooner reached
-  than the first one behind, it flies the leg out. No leg is new, and no space but the
-  column below.
-- **With no such point before the takeoff point** nothing changes: home is the nearest
+  home it is on already. At work on a leg whose end is such a point, that is a place
+  too: of the two the sooner on the ground is taken, and the leg's end where no other
+  lies behind. No leg is new, and no space but the column below.
+- **A leg of that way that cannot be flown** does what it did before the rule spoke.
+  One flown before lands the drone where it is, the last resort of any way back. One
+  not flown before (the leg flown out to its end, a leg of the plan's own way home)
+  sends the drone back the way it came, and the rule is asked again of that way:
+  where the drone stops on such a leg nothing was found open below.
+- **With no such point sooner reached than the takeoff point** nothing changes: home is the nearest
   place known, and the drone goes there as the budget says.
 - It is a fixed rule, with no question to the model: there are seconds. The report
   gives the reason and the place, and lists what was not photographed as not inspected.

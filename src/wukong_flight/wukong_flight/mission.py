@@ -695,21 +695,20 @@ class Mission:
             self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
             self._back_out(s, out, why)
 
-    def _way_down(self, s: VehicleState) -> Tuple[List[GoTo], float]:
+    def _way_down(self, s: VehicleState, on_way: bool) -> Tuple[List[GoTo], float]:
         """
         Return the legs to above the takeoff point from here, and the seconds to the ground.
 
-        The legs as the drone would now fly them. Going back the way it came, on the
-        plan's own way home, or at the plan's return or landing: the legs left in the
-        plan. Else, at work: to the last point reached and back from there (_way_back), as
-        _back_out would lay it. No wait for a pilot is counted: this asks whether home can
-        be reached at all.
+        The legs as the drone would now fly them. on_way, that is going back the way it
+        came, on the plan's own way home, or at the plan's return or landing: the legs
+        left in the plan. Else, at work or holding: to the last point reached and back
+        from there (_way_back), as _back_out would lay it. No wait for a pilot is counted:
+        this asks whether home can be reached at all.
         """
         cfg = self.config
         here = self.plan_position(s)
-        skill = self.plan[self.index]
         legs: List[GoTo] = []
-        if self._backing_out or self._homebound or isinstance(skill, (ReturnHome, Land)):
+        if on_way:
             for k in self.plan[self.index:]:
                 if isinstance(k, GoTo):
                     legs.append(k)
@@ -747,10 +746,10 @@ class Mission:
         as far as the first point it may come straight down at (land_spots) and lands
         there: every leg flown before or checked with the plan, no new space but the
         column below, which whoever gave the spot found open. At work on a leg whose
-        end is such a point, and sooner reached than the first one behind, it flies
-        the leg out and lands there. With no such point before the takeoff point
-        nothing changes: home is the nearest place known. Asked on every step in
-        flight, on the way home too; done once.
+        end is such a point, it flies the leg out and lands there where that is the
+        sooner, or where there is no other. With no such point sooner reached than
+        the takeoff point nothing changes: home is the nearest place known. Asked on
+        every step in flight, on the way home too; done once for each way home laid.
         """
         if (self._short or not self.flown or not self.land_spots
                 or self.phase not in (Phase.RUNNING, Phase.HOLD)):
@@ -759,50 +758,62 @@ class Mission:
         if math.isnan(charge):
             return False
         cfg = self.config
-        legs, seconds = self._way_down(s)
+        skill = self.plan[self.index]
+        # On a way home already, to be cut; holding, it is the way back that is asked.
+        on_way = self.phase == Phase.RUNNING and (
+            self._backing_out or self._homebound or isinstance(skill, (ReturnHome, Land)))
+        legs, seconds = self._way_down(s, on_way)
         left = charge - self.drain(s) * seconds
         if left >= cfg.battery_floor + cfg.battery_margin:
             return False
-        tol = cfg.tolerance
+        here = self.plan_position(s)
+
+        def to_ground(way: Sequence[GoTo]) -> float:
+            t, prev = 0.0, here
+            for g in way:
+                p = (g.north, g.east, g.altitude)
+                t, prev = t + math.dist(prev, p) / cfg.max_speed + cfg.battery_stop, p
+            return t + prev[2] / cfg.battery_descent
+        # The places open to it, each with the seconds to the ground there: the first
+        # on its way home; and, at work on a leg, that leg's end. One list, the soonest
+        # taken: asked one after the other, a place ahead was lost where none lay
+        # behind (Codex, PR 81).
+        choices: List[Tuple[float, List[GoTo], bool]] = []
         at = next((k for k, g in enumerate(legs)
                    if self._may_land((g.north, g.east, g.altitude))), None)
-        if at is None or math.hypot(legs[at].north - self.start[0],
-                                    legs[at].east - self.start[1]) < tol:
-            return False
-        legs = legs[:at + 1]
-        skill = self.plan[self.index]
-        on_way = (self._backing_out or self._homebound
-                  or isinstance(skill, (ReturnHome, Land)))
+        if at is not None and math.hypot(legs[at].north - self.start[0],
+                                         legs[at].east - self.start[1]) >= cfg.tolerance:
+            choices.append((to_ground(legs[:at + 1]), legs[:at + 1], False))
         if (not on_way and self.phase == Phase.RUNNING and isinstance(skill, GoTo)
                 and self._may_land((skill.north, skill.east, skill.altitude))):
-            pos, back, prev = self.plan_position(s), cfg.battery_stop, self.plan_position(s)
-            for g in legs:
-                back += math.dist(prev, (g.north, g.east, g.altitude)) / cfg.max_speed
-                prev = (g.north, g.east, g.altitude)
-            if math.dist(pos, (skill.north, skill.east, skill.altitude)) / cfg.max_speed < back:
-                legs, on_way = [skill], True        # the end of this leg is sooner
-        here, length = self.plan_position(s), 0.0
+            choices.append((to_ground([skill]), [skill], True))
+        if not choices:
+            return False
+        took, legs, ahead = min(choices, key=lambda c: c[0])
+        if took >= seconds:
+            return False                    # home itself is sooner
+        length, prev = 0.0, here
         for g in legs:
-            length += math.dist(here, (g.north, g.east, g.altitude))
-            here = (g.north, g.east, g.altitude)
+            length += math.dist(prev, (g.north, g.east, g.altitude))
+            prev = (g.north, g.east, g.altitude)
         why = (f'battery at {100 * charge:.0f}%: the way home takes {seconds:.0f} s and '
                f'{100 * self.drain(s) * seconds:.0f}% at {6000 * self.drain(s):.1f}% a '
                f'minute, to land with under '
                f'{100 * (cfg.battery_floor + cfg.battery_margin):.0f}%: down short of it, '
-               f'{len(legs)} leg(s) and {length:.0f} m on its way, at N {here[0]:.1f} '
-               f'E {here[1]:.1f}, a place it may come straight down at')
+               f'{len(legs)} leg(s) and {length:.0f} m on its way, at N {prev[0]:.1f} '
+               f'E {prev[1]:.1f}, a place it may come straight down at')
         self._short = True
         self.failure = why if self.failure is None else f'{self.failure}; then {why}'
-        if on_way:
-            # On its way already: the same legs, cut where it comes down.
+        if on_way or ahead:
+            # The leg it is on goes on as it is, and the plan ends where it comes down.
+            # What a leg that cannot be flown does stays as it was: one flown before
+            # lands the drone where it is (_time_out); one not flown before, the plan's
+            # own or the one flown out here, sends it back the way it came, and this
+            # is asked again from there (_back_out).
             self.plan = self.plan[:self.index] + legs + [Land()]
-            self._flying_out = None
-            self._backing_out = True
-            if self.phase == Phase.RUNNING:
-                out.events.append(why)
-            else:
-                self._enter(Phase.RUNNING, s, out, why)
-            self._start_skill(s, out)
+            if ahead:
+                self._flying_out, self._backing_out = self.index, True
+            out.events.append(why)
             return True
         assert self._target is not None
         self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
@@ -898,6 +909,7 @@ class Mission:
         if not self.flown:          # not off the ground yet: nothing to go back along
             self._brake(s, out, f'{why}: landing here')
             return
+        self._short = False         # a new way home: _land_short is asked of it again
         here = self.hold_position(s)
         way = self._way_back()
         if after is not None:
