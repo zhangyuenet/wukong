@@ -203,3 +203,25 @@ def test_a_drop_the_charge_still_covers_ends_at_the_takeoff_point(tmp_path):
     assert fault_check.phase_at(['[house] survey done: 9 stations',
                                  'skill 30/60: go to N 9.7 E 4.3 alt 7.9',
                                  f'-> running ({SHORT})']).startswith('going to a viewpoint')
+    # On its way home already when the charge fell: the return.
+    lines = ['[house] survey done: 9 stations', 'skill 12/60: go to N 18.8 E 13.6 alt 4.5',
+             f'[INFO] [300.0] [run_task]: -> running ({NOTE}: back the way it came, 26 leg(s))',
+             'skill 61/87: go to N 26.8 E 4.7 alt 4.5',
+             f'[INFO] [305.3] [run_task]: {NOTE}; then {SHORT}']
+    assert fault_check.phase_at(lines).startswith('return (go to N 26.8')
+    # The budget speaking first of the same fall, a second before: not the return.
+    lines[4] = lines[4].replace('[305.3]', '[301.0]')
+    assert fault_check.phase_at(lines).startswith('going to a viewpoint (go to N 18.8')
+
+
+def test_px4_taking_the_drone_over_under_its_critical_level_is_no_pass_and_is_named(tmp_path):
+    """tree_corner, 20261222-162314: 52% fell to 6.9%; PX4's action came 2 s after the rule."""
+    report = {'flight_ok': False, 'flight_note': 'left offboard mode, PX4 or pilot in control',
+              'photos': [_seg(1, -3.0, 3.0, said='skipped')]}
+    lines = ['[INFO] [100.0] [run_task]: -> running', f'[INFO] [149.0] [run_task]: {SHORT}',
+             '[ERROR] [151.0] [run_task]: -> aborted (left offboard mode, PX4 or pilot in '
+             'control)', "battery at the end 6.9%, PX4's worst battery warning 2"]
+    problems = fault_check.battery(report, TRUTH, _poses(tmp_path, (1.5, 5.5), alt=6.0), lines,
+                                   drop=True, scene='basic')[1]
+    kinds = [p.split(':')[0] for p in problems]
+    assert 'PX4 ACTED' in kinds and "PX4'S CASE" in kinds and 'NOT FOR THE BATTERY' in kinds

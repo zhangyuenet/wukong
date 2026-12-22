@@ -1197,6 +1197,14 @@ way home only as far as the first point it may come straight down at, and lands 
 - It is a fixed rule, with no question to the model: there are seconds. The report
   gives the reason and the place, and lists what was not photographed as not inspected.
 
+**Where this rule ends: PX4's own battery action.** Under its critical level (7%) PX4
+takes the drone over (`COM_LOW_BAT_ACT`; in simulation 3: return at critical, land where
+it is at emergency, 5%), and the mission does not contest PX4. In Gazebo
+(`20261222-162314`, tree_corner) a fall from 52% to 6.9% was answered by the rule within
+a second (down 23 m on), and by PX4 two seconds later. What PX4 should do there on the
+real drone (its straight return climbs and crosses what the mission goes round; landing
+where it is may be over the roof) is set with the real drone's parameters in M6.
+
 Measured in `sim/mission_check.py` on the truth of each scene: every place the task
 gives keeps the house's clearance and every tree's margin all the way down. On eight
 scenes, 11 to 65 of the 71 to 142 points flown or planned are such places.

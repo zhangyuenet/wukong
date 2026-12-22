@@ -59,24 +59,41 @@ POSE_GAP = 15.0        # s, the longest stretch of the flight with no pose (a st
 TURNED = re.compile(r"battery at .*%: .*(back the way it came|for the plan's own way home"
                     r'|down short of it)')
 SHORT = re.compile(r'down short of it, .* at N (-?[\d.]+) E (-?[\d.]+), a place')
+RETURNING = 3.0        # s on its way home before a fall, for the fall to be on the return
 HOUSE_CLEAR = 1.0      # m, the least a place come down at may lie from the house
 END = re.compile(r"battery at the end ([\d.]+)%, PX4's worst battery warning (\d)")
 SKILL = re.compile(r'skill \d+/\d+: (.*)')
 
 
 def phase_at(lines: List[str]) -> str:
-    """Return what the drone was doing when it turned for home, from the log before that."""
+    """
+    Return what the drone was doing when it turned for home, from the log before that.
+
+    Where it came down short of home (a sudden drop), what it was doing when the
+    charge fell: on its way home already ('return') if it had turned for home
+    RETURNING s or more before. Sooner than that, the budget only spoke first of the
+    same fall, a step or two before the charge was too low for the way home.
+    """
     part, doing = 'survey', '?'
+    said = [float(m.group(1)) for line in lines if 'down short of it' in line
+            for m in [STAMP.search(line)] if m]
     for line in lines:
         # However it went home from there: back the way it came, on to the leg's end
         # first, or by the plan's own way (Mission._low_battery; Codex, PR 68).
         if TURNED.search(line):
+            m = STAMP.search(line)
+            if ('down short of it' not in line and said and m
+                    and said[0] - float(m.group(1)) >= RETURNING):
+                part = 'return'
+                continue
             break
         if 'survey done' in line:
             part = 'photos'
         m = SKILL.search(line)
         if m:
             doing = m.group(1)
+    if part == 'return':
+        return f'return ({doing[:60]})'
     if part == 'survey':
         return f'survey ({doing[:60]})'
     if doing.startswith('take photo'):
@@ -160,6 +177,13 @@ def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
     for line in lines:
         if 'left offboard' in line or 'PX4 failsafe' in line:
             problems.append(f'PX4 ACTED: {line.strip()[-120:]}')
+            if drop and end and int(end[-1].group(2)) >= ACTION:
+                # Under PX4's own critical level its battery action flies the drone
+                # (COM_LOW_BAT_ACT), and the mission does not contest it: a fall that
+                # deep is PX4's case, not the one measured here. Still no pass.
+                problems.append("PX4'S CASE: the charge fell under PX4's critical level "
+                                f'({float(end[-1].group(1)):.1f}% at the end) and its own '
+                                'battery action took the drone over')
             break
     problems += uncovered(poses, lines)
     rows, found, _ = evaluate.evaluate(report, truth, poses)

@@ -387,6 +387,11 @@ up-looking camera) is not planned before M7.
   2027-05-31
 - Bench tests: communication between the flight controller and the onboard computer,
   camera, RC takeover
+- PX4's own failsafe actions set for the real drone, the battery's first: what PX4 does
+  under its critical level, where it takes the drone over from the mission
+  (`OBSTACLE_AVOIDANCE.md` L5, "Where this rule ends"). In simulation it returns in a
+  straight line or lands where it is, and near the house neither is what the mission
+  would do
 - Visual localization (moved from M4): the cameras' own visual-inertial odometry, to
   depend less on GPS near the house
 - Manual test flights (from 2027-04), then the simplest autonomous takeoff and landing
