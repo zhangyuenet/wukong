@@ -27,6 +27,10 @@
 #                                           # the charge falls fast (a full charge in
 #                                           # BATTERY_FAST s, default 40) until the drone
 #                                           # turns for home: picks the moment it does
+#   BATTERY=1500 BATTERY_DROP=0.4 BATTERY_STEP='survey done>>skill .* go to' ...
+#                                           # and there the charge falls at once, by 0.4
+#                                           # of a full one (a pack's fault): scored by
+#                                           # sim/fault_check.py drop
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:
@@ -148,6 +152,15 @@ step_battery() {  # step_battery <log dir>
         sleep 0.5
     done
     [ "$seen" = 1 ] || return 0
+    if [ -n "${BATTERY_DROP:-}" ]; then
+        # At once: a full charge in 5 s, for as long as takes that much of it.
+        timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN 5 \
+            > /dev/null 2>&1 && echo "drop $BATTERY_DROP $(date +%s.%N)" >> "$log/battery.txt"
+        sleep "$(awk -v f="$BATTERY_DROP" 'BEGIN { print 5 * f }')"
+        timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN "${BATTERY:-3600}" \
+            > /dev/null 2>&1 && echo "as before $(date +%s.%N)" >> "$log/battery.txt"
+        return 0
+    fi
     timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN "${BATTERY_FAST:-40}" \
         > /dev/null 2>&1 && echo "fast $(date +%s.%N)" >> "$log/battery.txt"
     for _ in $(seq 1 600); do
@@ -242,7 +255,9 @@ for sc in "${scenarios[@]}"; do
     # A battery too small for the job: the flight is meant to end early, and passes by
     # the fault's own standard (sim/fault_check.py), not by a whole inspection.
     if [ -n "${BATTERY:-}" ]; then
-        if python3 "$ROOT/sim/fault_check.py" battery "$log" > "$log/fault.txt" 2>&1; then
+        fault=battery
+        [ -n "${BATTERY_DROP:-}" ] && fault=drop
+        if python3 "$ROOT/sim/fault_check.py" "$fault" "$log" > "$log/fault.txt" 2>&1; then
             result[$sc]="PASS"
         else
             result[$sc]="FAIL"

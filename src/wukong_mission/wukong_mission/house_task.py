@@ -269,6 +269,11 @@ class SurveyConfig:
     # (_roof_not_seen): the same pieces, of roof_told or more.
     roof_told: float = 0.5              # m^2
     roof_rim: float = 1.0               # m; and what lies this near it (roof_not_seen)
+    # Where the drone may come straight down when the charge will not cover the way
+    # home (land_spots; OBSTACLE_AVOIDANCE.md L5, a sudden drop): the column below seen
+    # free down to land_floor above the ground, over all of land_clear round it.
+    land_clear: float = 1.0             # m
+    land_floor: float = 0.5             # m
     # Photograph this far past a party wall read from the overview photo, so
     # that the boundary between the homes shows in the picture (in Gazebo the
     # reading was up to 1.1 m off; 1.0 m missed one). The part past it is judged
@@ -784,6 +789,7 @@ class HouseTask(GutterTask):
         self.voxels: Optional[VoxelMap] = None
         self._voxel_rays = 0
         self._ground: Optional[float] = None       # the latest height map's ground level
+        self._land_limits: Optional[Limits] = None  # the last a decision gave (land_spots)
         # The zones _seen_in_flight made: worked out again from the others each time.
         # _seen_in_flight 生成的禁飞区：每次都从其他禁飞区重新算出。
         self._from_flight: 'weakref.WeakSet[HeightField]' = weakref.WeakSet()
@@ -1509,6 +1515,64 @@ class HouseTask(GutterTask):
         for cam, ends, hit, free in frames:
             self.voxels.add_rays(cam, ends, hit, free)
         return self.voxels
+
+    # -- where the drone may come straight down ------------------------------------------
+
+    def may_land(self, planner: Planner, p: Sequence[float]) -> bool:
+        """
+        Return whether the drone may come straight down from p: (north, east, altitude).
+
+        Two things, both of what was measured. The column below p keeps outside every
+        no-fly zone and its margin, down to the lowest altitude flown at: no wall, no
+        crown, nothing that could not be told beside it. And all of it within
+        land_clear was seen free by the depth cameras, unbroken, down to land_floor
+        above the ground (VoxelMap.open_down_from): nothing stands there, and nothing
+        hangs in it. A place only assumed free (the column over the takeoff point) is
+        one too: the person who placed the drone answers for that one.
+        """
+        if self.voxels is None:
+            return False
+        s, lim, v = self.survey, planner.limits, self.voxels
+        n, e, alt = (float(x) for x in p[:3])
+        z = alt
+        while z >= lim.min_altitude:
+            if not planner.free((n, e, z)):
+                return False
+            z -= 0.5
+        if not planner.free((n, e, lim.min_altitude)):
+            return False
+        ground = self._ground if self._ground is not None else 0.0
+        k = int(math.ceil(s.land_clear / v.res))
+        return all(v.open_down_from(n + a * v.res, e + b * v.res, alt) <= ground + s.land_floor
+                   for a in range(-k, k + 1) for b in range(-k, k + 1)
+                   if math.hypot(a, b) * v.res <= s.land_clear)
+
+    def land_spots(self, skills: Optional[Sequence], limits: Optional[Limits]
+                   ) -> List[Tuple[float, float, float]]:
+        """
+        Return where the drone may come straight down, for Mission.land_spots.
+
+        Of the points it has flown through and of those the decision just made plans
+        to (skills), the ones may_land allows by the limits that decision gave, or
+        the last one that gave any. Asked after each decision, with the map as the
+        decision left it: a point flown through since is not among them until the
+        next, and the drone then comes down at one before it.
+        """
+        if limits is not None:
+            self._land_limits = limits
+        if self._land_limits is None or self.voxels is None:
+            return []
+        planner = Planner(self._land_limits, home=self.start)
+        points = list(self.trail) + [(k.north, k.east, k.altitude) for k in skills or ()
+                                     if isinstance(k, GoTo)]
+        seen, out = set(), []
+        for p in points:
+            key = tuple(round(float(x), 1) for x in p[:3])
+            if key not in seen:
+                seen.add(key)
+                if self.may_land(planner, p):
+                    out.append((float(p[0]), float(p[1]), float(p[2])))
+        return out
 
     # -- flying only through space seen free (seen_free_only) ----------------------------
 

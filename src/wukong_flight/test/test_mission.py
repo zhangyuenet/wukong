@@ -1943,3 +1943,106 @@ def test_mission_keeps_the_points_flown_and_checks_decisions_with_them():
     m, _ = _run_with_decision(plan, lambda m: ([GoTo(10, 1, 5), GoTo(0, 1, 5), ReturnHome()],
                                                prior()))
     assert not m.decisions[0][1]
+
+
+# -- a charge that no longer covers the way home: down at the first place it may -----------
+
+def _fly_drop(seed, spots_of=0.5, drop=True, config=None):
+    """
+    Fly a random plan with a sudden drop of the charge, and keep this test's own account.
+
+    A battery of 300 to 900 s; at a random time in flight the charge falls at once
+    by 15 to 70% of a full one. Some of the plan's points (spots_of of them, none over
+    the takeoff point) are given as places to come straight down at, from the
+    altitude the plan passes them at. Returns the mission, the vehicle, the events,
+    and the account: where the drone was on each step after the drop (near), the
+    true charge at the end, the spots, the time of the drop.
+    """
+    import random
+    rng = random.Random(seed)
+    plan = _random_plan(rng)
+    pts = sorted({(k.north, k.east, k.altitude) for k in plan
+                  if isinstance(k, GoTo) and (k.north, k.east) != (0, 0)})
+    spots = [p for p in pts if rng.random() < spots_of]
+    seconds = float(rng.choice([300, 450, 600, 900]))
+    at = rng.uniform(8.0, 120.0) if drop else math.inf
+    fall = rng.uniform(0.15, 0.7)
+    used = [0.0, False]
+    acc = {'after': [], 'spots': spots, 'at': at, 'true': 1.0, 'fall': fall}
+
+    def tick(i, mission, vehicle):
+        s = vehicle.s
+        if s.armed:
+            used[0] += DT / seconds
+            if s.t >= at and not used[1]:
+                used[0], used[1] = used[0] + fall, True
+            acc['true'] = 1.0 - used[0]
+            if used[1] and mission._home is not None:
+                acc['after'].append((s.t, *mission.plan_position(s), s.landing))
+        vehicle.s = replace(s, battery=max(0.0, 1.0 - used[0]), battery_t=s.t)
+    m = Mission(plan, config or MissionConfig(max_speed=rng.choice([1.0, 2.0, 3.0])))
+    m.land_spots = tuple(spots)
+    v, events = FakeVehicle(), []
+    run(m, v, on_tick=tick, events=events)
+    return m, v, events, acc
+
+
+def test_a_charge_that_will_not_cover_the_way_home_brings_the_drone_down_at_the_first_place():
+    """
+    At random, by this test's own account of where the drone went.
+
+    - Every flight ends on the ground: at the takeoff point, or at one of the places
+      given, and nowhere else.
+    - One that comes down short of home starts its descent over the place, no higher
+      than the place was given for, and after the mission says so; from saying so to
+      the ground it passes over no other place given: it took the first.
+    - One that gets home with less than 7%, by the true charge, passed over no place
+      given after the drop: there was none on its way. (Half the flights are given
+      few places, so that some do.)
+    - With no place given nothing changes: every flight ends at the takeoff point.
+    The counts say that each of these happened.
+    """
+    counts = {'flights': 0, 'short': 0, 'home': 0, 'home low': 0, 'no drop yet': 0,
+              'from work': 0, 'on the way': 0, 'passed none': 0}
+    for seed in range(800):
+        m, v, events, acc = _fly_drop(seed % 400, spots_of=0.5 if seed < 400 else 0.15)
+        assert m.phase == Phase.DONE and v.s.landed, seed
+        counts['flights'] += 1
+        said = [(t, e) for t, e in events if 'down short of it' in e]
+        over = [(n, e, a) for t, n, e, a, landing in acc['after'] if landing][:1]
+        end = (v.s.x, v.s.y)
+        if math.hypot(*end) < 0.6:
+            counts['home'] += 1
+            if not acc['after']:
+                counts['no drop yet'] += 1
+            elif acc['true'] < 0.07 and not said:
+                counts['home low'] += 1
+                passed = [q for t, n, e, a, _ in acc['after'] if t > acc['at'] + 2.0
+                          for q in acc['spots']
+                          if math.hypot(n - q[0], e - q[1]) < 0.3 and a <= q[2] + 0.3]
+                assert not passed, (seed, passed[:2])
+                counts['passed none'] += 1
+            assert not said, (seed, said)
+            continue
+        counts['short'] += 1
+        assert len(said) == 1, (seed, said)
+        spot = [q for q in acc['spots'] if math.hypot(end[0] - q[0], end[1] - q[1]) < 0.6]
+        assert spot, (seed, end, acc['spots'])
+        assert over and over[0][2] <= max(q[2] for q in spot) + 0.6, (seed, over, spot)
+        assert math.hypot(over[0][0] - end[0], over[0][1] - end[1]) < 0.6, seed
+        between = [(n, e, a) for t, n, e, a, _ in acc['after'] if t > said[0][0]]
+        others = [q for n, e, a in between for q in acc['spots'] if q not in spot
+                  and math.hypot(n - q[0], e - q[1]) < 0.3 and a <= q[2] + 0.3]
+        assert not others, (seed, others[:2])
+        counts['on the way'] += any('back the way it came' in e or 'way home' in e
+                                    for t, e in events if t < said[0][0])
+        counts['from work'] += not any('back the way it came' in e or 'way home' in e
+                                       for t, e in events if t < said[0][0])
+    print(counts)
+    assert counts['flights'] == 800 and counts['short'] >= 100 and counts['home'] >= 400, counts
+    assert counts['from work'] >= 100 and counts['on the way'] >= 4, counts
+    assert counts['passed none'] >= 3 and counts['no drop yet'] >= 100, counts
+    for seed in range(120):                       # no place given: home, as before
+        m, v, events, acc = _fly_drop(seed, spots_of=0.0)
+        assert m.phase == Phase.DONE and v.s.landed and math.hypot(v.s.x, v.s.y) < 0.6, seed
+        assert not any('down short' in e for _, e in events), seed

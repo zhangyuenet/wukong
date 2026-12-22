@@ -213,6 +213,12 @@ class MissionConfig:
     # rises on the way, the stops at each point taking longer).
     battery_reserve: float = 0.15          # of a full charge
     battery_margin: float = 0.03
+    # A charge that no longer covers the way home at all (a pack's fault: a sudden
+    # drop). Where the drone would reach the ground at the takeoff point with less
+    # than battery_floor and battery_margin, it comes down sooner: at the first point
+    # of its way home that it was told it may come straight down at
+    # (Mission.land_spots, _land_short). PX4 calls a battery critical at 7%.
+    battery_floor: float = 0.07
     # The charge a second of flight takes, until it has been measured over
     # battery_measure seconds of this flight: a full charge in 15 min. Then the
     # higher of the rate since takeoff and the rate over the last battery_window.
@@ -310,6 +316,12 @@ class Mission:
         # A decision's plan is checked with them (check_plan, flown). 飞过的点（计划坐标）：
         # 每次到达的起飞高度和目标点。检查飞行中决定的计划时用到（check_plan 的 flown）。
         self.flown: List[Tuple[float, float, float]] = []
+        # Where the drone may come straight down, in plan coordinates: (north, east,
+        # the altitude from which the column below was found open). Given by whoever
+        # holds the map (MissionNode.on_land_spots), as a whole each time; the
+        # takeoff point needs no entry. Asked only by _land_short.
+        self.land_spots: Sequence[Tuple[float, float, float]] = ()
+        self._short = False                 # _land_short has turned the drone down
         self._phase_start: Optional[float] = None
         self._skill_start = 0.0
         self._leg_limit = math.inf
@@ -683,6 +695,123 @@ class Mission:
             self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
             self._back_out(s, out, why)
 
+    def _way_down(self, s: VehicleState) -> Tuple[List[GoTo], float]:
+        """
+        Return the legs to above the takeoff point from here, and the seconds to the ground.
+
+        The legs as the drone would now fly them. Going back the way it came, on the
+        plan's own way home, or at the plan's return or landing: the legs left in the
+        plan. Else, at work: to the last point reached and back from there (_way_back), as
+        _back_out would lay it. No wait for a pilot is counted: this asks whether home can
+        be reached at all.
+        """
+        cfg = self.config
+        here = self.plan_position(s)
+        skill = self.plan[self.index]
+        legs: List[GoTo] = []
+        if self._backing_out or self._homebound or isinstance(skill, (ReturnHome, Land)):
+            for k in self.plan[self.index:]:
+                if isinstance(k, GoTo):
+                    legs.append(k)
+                elif isinstance(k, ReturnHome):
+                    alt = legs[-1].altitude if legs else here[2]
+                    legs.append(GoTo(self.start[0], self.start[1], alt))
+                    break
+                elif isinstance(k, Land):
+                    break
+        else:
+            prev = here
+            for p in [self.flown[-1]] + self._way_back():
+                legs.append(GoTo(*p, look_at=(2 * p[0] - prev[0], 2 * p[1] - prev[1])))
+                prev = p
+        seconds, prev = 0.0, here
+        for k in legs:
+            p = (k.north, k.east, k.altitude)
+            seconds += math.dist(prev, p) / cfg.max_speed + cfg.battery_stop
+            prev = p
+        return legs, seconds + prev[2] / cfg.battery_descent
+
+    def _may_land(self, p: Tuple[float, float, float]) -> bool:
+        """Whether the drone was told it may come straight down from p (land_spots)."""
+        tol = self.config.tolerance
+        return any(math.hypot(p[0] - q[0], p[1] - q[1]) < tol and p[2] <= q[2] + tol
+                   for q in self.land_spots)
+
+    def _land_short(self, s: VehicleState, out: Output) -> bool:
+        """
+        Come down short of home where the charge no longer covers the way there; say if so.
+
+        A sudden drop (OBSTACLE_AVOIDANCE.md L5): by the charge and the rate as the
+        budget has them, the drone would reach the ground at the takeoff point with
+        less than battery_floor and battery_margin. It then flies its way home only
+        as far as the first point it may come straight down at (land_spots) and lands
+        there: every leg flown before or checked with the plan, no new space but the
+        column below, which whoever gave the spot found open. At work on a leg whose
+        end is such a point, and sooner reached than the first one behind, it flies
+        the leg out and lands there. With no such point before the takeoff point
+        nothing changes: home is the nearest place known. Asked on every step in
+        flight, on the way home too; done once.
+        """
+        if (self._short or not self.flown or not self.land_spots
+                or self.phase not in (Phase.RUNNING, Phase.HOLD)):
+            return False
+        charge = self.charge(s)
+        if math.isnan(charge):
+            return False
+        cfg = self.config
+        legs, seconds = self._way_down(s)
+        left = charge - self.drain(s) * seconds
+        if left >= cfg.battery_floor + cfg.battery_margin:
+            return False
+        tol = cfg.tolerance
+        at = next((k for k, g in enumerate(legs)
+                   if self._may_land((g.north, g.east, g.altitude))), None)
+        if at is None or math.hypot(legs[at].north - self.start[0],
+                                    legs[at].east - self.start[1]) < tol:
+            return False
+        legs = legs[:at + 1]
+        skill = self.plan[self.index]
+        on_way = (self._backing_out or self._homebound
+                  or isinstance(skill, (ReturnHome, Land)))
+        if (not on_way and self.phase == Phase.RUNNING and isinstance(skill, GoTo)
+                and self._may_land((skill.north, skill.east, skill.altitude))):
+            pos, back, prev = self.plan_position(s), cfg.battery_stop, self.plan_position(s)
+            for g in legs:
+                back += math.dist(prev, (g.north, g.east, g.altitude)) / cfg.max_speed
+                prev = (g.north, g.east, g.altitude)
+            if math.dist(pos, (skill.north, skill.east, skill.altitude)) / cfg.max_speed < back:
+                legs, on_way = [skill], True        # the end of this leg is sooner
+        here, length = self.plan_position(s), 0.0
+        for g in legs:
+            length += math.dist(here, (g.north, g.east, g.altitude))
+            here = (g.north, g.east, g.altitude)
+        why = (f'battery at {100 * charge:.0f}%: the way home takes {seconds:.0f} s and '
+               f'{100 * self.drain(s) * seconds:.0f}% at {6000 * self.drain(s):.1f}% a '
+               f'minute, to land with under '
+               f'{100 * (cfg.battery_floor + cfg.battery_margin):.0f}%: down short of it, '
+               f'{len(legs)} leg(s) and {length:.0f} m on its way, at N {here[0]:.1f} '
+               f'E {here[1]:.1f}, a place it may come straight down at')
+        self._short = True
+        self.failure = why if self.failure is None else f'{self.failure}; then {why}'
+        if on_way:
+            # On its way already: the same legs, cut where it comes down.
+            self.plan = self.plan[:self.index] + legs + [Land()]
+            self._flying_out = None
+            self._backing_out = True
+            if self.phase == Phase.RUNNING:
+                out.events.append(why)
+            else:
+                self._enter(Phase.RUNNING, s, out, why)
+            self._start_skill(s, out)
+            return True
+        assert self._target is not None
+        self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        self.plan = self.plan[:self.index + 1] + legs + [Land()]
+        self._backing_out = True
+        self._enter(Phase.RUNNING, s, out, why)
+        self._next_skill(s, out)
+        return True
+
     def _test_due(self, s: VehicleState) -> bool:
         """Whether a leg timed out for a test (time_out_at_leg) is halfway along now."""
         t = self._target
@@ -968,6 +1097,8 @@ class Mission:
                                     'be followed: the plan and the map no longer line up')
             elif self._land_requested:
                 self._brake(s, out, 'land requested')
+            elif self._land_short(s, out):
+                pass
             elif self._battery_short(s):
                 self._low_battery(s, out)
             elif self._battery_lost(s):

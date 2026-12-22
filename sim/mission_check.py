@@ -259,6 +259,10 @@ class Flight:
     # Legs climbing or descending more steeply than the vehicle's class allows
     # (HouseTask._steep_ok): (from, to). 比这一类飞机允许的更陡的升降段。
     steep: List[tuple] = field(default_factory=list)
+    # Places the task said the drone may come straight down at (HouseTask.land_spots),
+    # each checked on the truth, and the points it chose them among.
+    spots: int = 0
+    asked: int = 0
 
 
 def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: Limits,
@@ -277,6 +281,7 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
     heading = task.facing
     out = Flight()
     photos, problems = out.photos, out.problems
+    checked: set = set()            # places to come down at, each checked once
     i = 0
     while i < len(plan):
         s = plan[i]
@@ -344,6 +349,25 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
             skills, new_limits, note = task.on_decide(s.label, (*pos, heading))
             dt = time.time() - t0
             print(f'   decide "{s.label}" ({dt:.1f}s): {note}')
+            # Where it says the drone may come straight down: on the truth, the way
+            # down from there keeps as clear of the house and of every tree as a leg.
+            spots = task.land_spots(skills, new_limits)
+            out.asked = len(task.trail) + sum(isinstance(k, GoTo) for k in skills or ())
+            out.spots = len(spots)
+            for q in spots:
+                if q in checked:
+                    continue
+                checked.add(q)
+                hit = _too_close(q, (q[0], q[1], 0.0), tris)
+                near = _near_tree(q, (q[0], q[1], 0.0), trees_,
+                                  (limits.column_radius, evaluate.COLUMN_BODY)
+                                  if limits.column_radius > 0.0 else None)
+                off = leaves_lot(q, (q[0], q[1], 0.0), lot, 0.25)
+                if hit or near or off is not None:
+                    what = (f'{hit[1]:.1f} m from the house' if hit else
+                            f'{near[2]} of {near[0]}' if near else 'off the lot')
+                    problems.append(f'decide {s.label}: a place to come down at, N {q[0]:.1f} '
+                                    f'E {q[1]:.1f} from alt {q[2]:.1f}, is {what} on the way down')
             if skills:
                 lim = new_limits or limits
                 # Same rule as Mission: skills that end the mission replace the rest.
@@ -478,6 +502,7 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
           f'planned ({flight.above} from above), {len(task.skipped) - pieces} skipped, '
           + (f'{pieces} stretch(es) of edge not measured, ' if pieces else '')
           + f'{flight.flown:.0f} m flown, '
+          f'{flight.spots} place(s) to come straight down at among {flight.asked} point(s), '
           f'{len(flight.steep)} leg(s) steeper than {task.explore.max_slope_deg:.1f} deg '
           f'where not allowed, '
           f'{time.time() - t0:.0f}s')

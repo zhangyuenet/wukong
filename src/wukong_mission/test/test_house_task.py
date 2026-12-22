@@ -2380,3 +2380,57 @@ def test_a_hole_in_the_roof_seen_is_told_of_from_half_a_square_metre_with_what_l
     assert cells[:, 1].min() == pytest.approx(3.25, abs=0.26)
     assert cells[:, 1].max() == pytest.approx(7.35, abs=0.26)
     assert sk.start[1] < 4.2 and sk.end[1] > 6.4 and sk.start[0] == sk.end[0]   # the way it runs
+
+
+# -- where the drone may come straight down (a charge that will not cover the way home) ---
+
+def test_the_drone_may_come_down_only_where_all_below_was_seen_free_and_no_margin_reaches():
+    """
+    A column 3 m round seen free from 10 m to the ground, about N 5 E 5; a box beside it.
+
+    The truth of whole scenes is asked in sim/mission_check.py: every place given on
+    every scene keeps the house's and the trees' margins on the way down.
+    """
+    from wukong_perception.voxels import Column, VoxelMap
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', facing=0.0)
+    open_air = Planner(t.world.limits, home=t.start)
+    assert not t.may_land(open_air, (5.0, 5.0, 6.0))             # nothing seen yet
+    assert t.land_spots([GoTo(5.0, 5.0, 6.0)], t.world.limits) == []
+    t.voxels = VoxelMap(t.start)
+    t.voxels.assume_free(Column((5.0, 5.0), 3.0, 0.0, 10.0))
+    t._ground = 0.0
+    assert t.may_land(open_air, (5.0, 5.0, 6.0))
+    assert t.may_land(open_air, (5.0, 6.5, 6.0))                 # a metre round it still seen
+    assert not t.may_land(open_air, (5.0, 7.5, 6.0))             # the rim: not all of it
+    assert not t.may_land(open_air, (5.0, 5.0, 12.0))            # from above what was seen
+    assert not t.may_land(open_air, (15.0, 5.0, 6.0))            # never looked at
+    # A wall 3.5 m off: its margin (2 m) does not reach the place; one 1.5 m off does.
+    far = Planner(dataclasses.replace(t.world.limits, no_fly=(Box(8.5, 12.0, 0.0, 10.0, 4.0),)),
+                  home=t.start)
+    near = Planner(dataclasses.replace(t.world.limits, no_fly=(Box(6.5, 12.0, 0.0, 10.0, 4.0),)),
+                   home=t.start)
+    assert far.free((5.0, 5.0, 6.0)) and near.free((5.0, 5.0, 6.5))   # above the margin: free
+    assert t.may_land(far, (5.0, 5.0, 6.0)) and not t.may_land(near, (5.0, 5.0, 6.5))
+    # Something that hangs: a zone that begins above the lowest altitude flown at.
+
+    class Hanging(Box):
+        def inflated(self, margin):
+            return self
+
+        def contains(self, north, east, altitude):
+            return 3.0 <= altitude <= 4.5 and Box.contains(self, north, east, altitude)
+    bough = Planner(dataclasses.replace(
+        t.world.limits, no_fly=(Hanging(4.0, 6.0, 4.0, 6.0, 10.0),)), home=t.start)
+    assert bough.free((5.0, 5.0, 6.0)) and bough.free((5.0, 5.0, 1.5))
+    assert not t.may_land(bough, (5.0, 5.0, 6.0)) and t.may_land(bough, (5.0, 8.0 - 1.5, 6.0))
+    # Of the trail and of what a decision plans, each once; by the limits last given.
+    t.trail = [(0.0, 0.0, 6.0), (5.0, 5.0, 6.0), (5.0, 7.5, 6.0), (5.0, 5.0, 6.0)]
+    plan = [GoTo(5.0, 6.5, 6.0), Scan('x'), GoTo(15.0, 5.0, 6.0)]
+    assert t.land_spots(plan, far.limits) == [(5.0, 5.0, 6.0), (5.0, 6.5, 6.0)]
+    assert t.land_spots(None, None) == [(5.0, 5.0, 6.0)]
+    assert t.land_spots(None, near.limits) == []
+    # Something seen in the column, half a metre off the place, 2 m up: not there.
+    t.voxels.add_rays((5.5, 5.0, 9.0), np.array([[5.5, 5.0, 2.0]]), np.array([True]))
+    assert not t.may_land(open_air, (5.0, 5.0, 6.0))
+    assert t.may_land(open_air, (5.0, 3.5, 6.0))                 # 1.6 m from it: clear

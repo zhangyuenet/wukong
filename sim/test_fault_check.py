@@ -136,3 +136,70 @@ def test_the_phase_is_read_from_the_log():
     assert fault_check.phase_at(['survey done', 'skill 30/60: go to N 1.0 E 2.0 alt 5.0',
                                  f'x: {NOTE}; back the way it came']
                                 ).startswith('going to a viewpoint')
+
+
+# -- a charge that falls at once: the flight may end short of home ------------------------
+
+SHORT = ('battery at 49%: the way home takes 157 s and 63% at 24.2% a minute, to land with '
+         'under 10%: down short of it, 3 leg(s) and 16 m on its way, at N 1.8 E 5.4, a place '
+         'it may come straight down at')
+
+
+def _poses(tmp_path, end, alt=0.0):
+    """Return true poses of a flight up from (0, 0), across at 6 m, and down at end to alt."""
+    import json
+    rows = [(100.0, 0.0, 0.0, 0.0), (104.0, 0.0, 0.0, 6.0)]
+    rows += [(104.0 + 2 * k, end[0] * k / 23, end[1] * k / 23, 6.0) for k in range(1, 24)]
+    rows += [(160.0, end[0], end[1], alt + 2.0), (165.0, end[0], end[1], alt)]
+    path = tmp_path / 'p.jsonl'
+    path.write_text(''.join(json.dumps({'t': t, 'n': n, 'e': e, 'alt': a, 'heading': 0.0,
+                                        'roll': 0.0, 'pitch': 0.0}) + '\n'
+                            for t, n, e, a in rows))
+    return fault_check.evaluate.TruePoses(str(path))
+
+
+def _drop(tmp_path, end, alt=0.0, note=SHORT, charge=23.1, warning=0):
+    report = {'flight_ok': False, 'flight_note': note,
+              'photos': [_seg(1, -3.0, 0.0, said='skipped'), _seg(2, 0.0, 3.0, said='skipped')]}
+    lines = ['[INFO] [100.0] [run_task]: -> running', '[house] survey done: 9 stations',
+             f'[INFO] [149.0] [run_task]: -> running ({note})',
+             '[INFO] [165.0] [run_task]: -> done',
+             f"battery at the end {charge}%, PX4's worst battery warning {warning}"]
+    return fault_check.battery(report, TRUTH, _poses(tmp_path, end, alt), lines, drop=True,
+                               scene='basic')
+
+
+def test_a_flight_that_came_down_short_of_home_where_it_said_passes(tmp_path):
+    """The house of basic stands from N 10 on: N 1.8 E 5.4 is open lawn."""
+    said, problems = _drop(tmp_path, (1.5, 5.5))
+    assert not problems, problems
+    assert any('came down short of home at N 1.5 E 5.5' in s for s in said)
+    # With its charge nearly gone, and PX4's warning critical: what a drop is.
+    assert not _drop(tmp_path, (1.5, 5.5), charge=2.0, warning=2)[1]
+
+
+def test_coming_down_elsewhere_on_a_roof_by_the_house_or_flat_fails(tmp_path):
+    def why(*args, **kwargs):
+        return [p.split(':')[0] for p in _drop(tmp_path, *args, **kwargs)[1]]
+    assert why((6.0, 5.5)) == ['WHERE']                          # 4.5 m from where it said
+    assert why((1.5, 5.5), alt=3.0) == ['NOT ON THE GROUND']
+    beside = SHORT.replace('N 1.8 E 5.4', 'N 10.0 E 0.0')        # under the south eave's edge
+    assert why((10.0, 0.0), note=beside) == ['TOO CLOSE']
+    assert why((1.5, 5.5), charge=0.0) == ['CHARGE']
+    # Not said to be short of home, and not at home: as any flight that is not back.
+    assert why((1.5, 5.5), note=NOTE) == ['NOT BACK']
+    # The battery's standard itself still asks for home and 15%.
+    report = {'flight_ok': False, 'flight_note': SHORT, 'photos': HALF}
+    lines = ['[INFO] [100.0] [run_task]: -> running', '[INFO] [165.0] [run_task]: -> done',
+             "battery at the end 12.0%, PX4's worst battery warning 0"]
+    plain = fault_check.battery(report, TRUTH, _poses(tmp_path, (1.5, 5.5)), lines)[1]
+    assert {'CHARGE', 'NOT BACK'} <= {p.split(':')[0] for p in plain}
+
+
+def test_a_drop_the_charge_still_covers_ends_at_the_takeoff_point(tmp_path):
+    said, problems = _drop(tmp_path, (0.3, 0.2), note=NOTE, charge=11.0)
+    assert not problems, problems
+    assert any('landed at the takeoff point' in s for s in said)
+    assert fault_check.phase_at(['[house] survey done: 9 stations',
+                                 'skill 30/60: go to N 9.7 E 4.3 alt 7.9',
+                                 f'-> running ({SHORT})']).startswith('going to a viewpoint')

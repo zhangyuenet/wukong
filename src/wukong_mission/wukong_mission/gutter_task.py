@@ -376,6 +376,7 @@ class GutterTask:
         self._node = node
         node.on_scan = self._scan
         node.on_decide = self.on_decide
+        node.on_land_spots = getattr(self, 'land_spots', None)
         node.on_photo = self.on_photo
 
     def _scan(self, label: str, pose: Sequence[float], done: Callable[[bool], None]) -> None:

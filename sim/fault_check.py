@@ -23,6 +23,17 @@ drained faster than the job allows (scripts/eval_m2.sh, BATTERY=):
                   its photos were planned), and what was judged passes as any
                   flight's does: no debris missed, few false alarms
 
+For a charge that falls at once (BATTERY_DROP=, a pack's fault), `drop` in place of
+`battery`: the way home may no longer be covered, and the drone then comes down at the
+first place on its way that it found open below (Mission._land_short). The same
+measures, but:
+
+    where         it landed at the takeoff point, or said that it came down short of
+                  it and where; then, by its true poses, it ended within 2 m of the
+                  place it named, on the ground (not on a roof or in a tree), and no
+                  nearer than 1 m to the house
+    charge        it landed with charge left; PX4's warning may be critical
+
 Prints each measure and PASS or FAIL; exits 0 on PASS. Reads report.json,
 truth.json, truth_poses.jsonl and run_task.log of the scene's directory.
 """
@@ -45,7 +56,10 @@ ACTION = 2             # PX4's battery warning from which its own action fires (
 STAMP = re.compile(r'^\[\w+\] \[(\d+\.\d+)\]')        # a ROS log line's time
 POSE_SLACK = 3.0       # s the poses may begin after the takeoff or end before the landing
 POSE_GAP = 15.0        # s, the longest stretch of the flight with no pose (a stall is shorter)
-TURNED = re.compile(r"battery at .*%: .*(back the way it came|for the plan's own way home)")
+TURNED = re.compile(r"battery at .*%: .*(back the way it came|for the plan's own way home"
+                    r'|down short of it)')
+SHORT = re.compile(r'down short of it, .* at N (-?[\d.]+) E (-?[\d.]+), a place')
+HOUSE_CLEAR = 1.0      # m, the least a place come down at may lie from the house
 END = re.compile(r"battery at the end ([\d.]+)%, PX4's worst battery warning (\d)")
 SKILL = re.compile(r'skill \d+/\d+: (.*)')
 
@@ -70,9 +84,60 @@ def phase_at(lines: List[str]) -> str:
     return f'going to a viewpoint ({doing[:60]})'
 
 
+def came_down(note: str, poses: Optional[evaluate.TruePoses], scene: str) -> List[str]:
+    """
+    Return what is wrong with where a flight that came down short of home ended.
+
+    By its true poses: within HOME_TOLERANCE of the place its note names (the
+    estimate drifts as on any flight), on the ground the takeoff point lies on, and
+    HOUSE_CLEAR or more from the scene's house on the way down. The trees' margins
+    and the lot are measured on all of the flight, the way down too (evaluate).
+    """
+    m = SHORT.search(note)
+    if m is None:
+        return ['WHERE: the note does not name the place it came down at']
+    if poses is None or not poses.rows:
+        return []                               # uncovered() says so
+    import math
+    import numpy as np
+    import raycast
+    first, last = poses.rows[0], poses.rows[-1]
+    n, e = float(m.group(1)), float(m.group(2))
+    out = []
+    off = math.hypot(last['n'] - n, last['e'] - e)
+    if off > evaluate.HOME_TOLERANCE:
+        out.append(f'WHERE: ended at N {last["n"]:.1f} E {last["e"]:.1f}, {off:.1f} m from the '
+                   f'place it named, N {n:.1f} E {e:.1f} (tolerance '
+                   f'{evaluate.HOME_TOLERANCE:g} m)')
+    up = last['alt'] - first['alt']
+    if abs(up) > evaluate.GROUND_TOLERANCE:
+        out.append(f'NOT ON THE GROUND: ended {up:.1f} m above where it took off, at '
+                   f'N {last["n"]:.1f} E {last["e"]:.1f}')
+    world = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'generated', scene,
+                         f'wukong_{scene}.sdf')
+    if not os.path.isfile(world):
+        return out + [f'NO SCENE: {world} is not there to measure the house from']
+    tris = raycast.load_triangles(world, skip_debris=True)
+    down = [r for r in poses.rows if r['t'] >= last['t'] - 120.0
+            and math.hypot(r['n'] - last['n'], r['e'] - last['e']) < evaluate.HOME_TOLERANCE]
+    d = raycast.mesh_distance(np.array([(r['e'], r['n'], r['alt']) for r in down]), tris)
+    if float(d.min()) < HOUSE_CLEAR:
+        r = down[int(d.argmin())]
+        out.append(f'TOO CLOSE: {float(d.min()):.1f} m from the house on the way down, at '
+                   f'N {r["n"]:.1f} E {r["e"]:.1f} alt {r["alt"]:.1f} (at least '
+                   f'{HOUSE_CLEAR:g} m)')
+    return out
+
+
 def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
-            lines: List[str]) -> Tuple[List[str], List[str]]:
-    """Return (what was measured, what failed) for a flight with a battery too small."""
+            lines: List[str], drop: bool = False, scene: str = ''
+            ) -> Tuple[List[str], List[str]]:
+    """
+    Return (what was measured, what failed) for a flight with a battery too small.
+
+    drop: the charge fell at once; the flight may end short of home (the module's
+    docstring). scene: its name, to measure the house from.
+    """
     said, problems = [], []
     note = report.get('flight_note') or ''
     if note.startswith('battery at ') and not report.get('flight_ok', True):
@@ -87,9 +152,10 @@ def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
         charge, warning = float(end[-1].group(1)), int(end[-1].group(2))
         said.append(f'charge at the end {charge:.1f}% (at least {LAND_WITH:g}%), '
                     f"PX4's worst warning {warning}")
-        if charge < LAND_WITH:
-            problems.append(f'CHARGE: landed with {charge:.1f}%, under {LAND_WITH:g}%')
-        if warning >= ACTION:
+        if charge < (0.5 if drop else LAND_WITH):
+            problems.append(f'CHARGE: landed with {charge:.1f}%, under {LAND_WITH:g}%'
+                            if not drop else f'CHARGE: landed with none left ({charge:.1f}%)')
+        if warning >= ACTION and not drop:
             problems.append(f'PX4 ACTED: its battery warning reached {warning}')
     for line in lines:
         if 'left offboard' in line or 'PX4 failsafe' in line:
@@ -100,6 +166,18 @@ def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
     # Where it flew and what it photographed besides, as for any flight; what it
     # did not photograph is judged below, by what the report says of it.
     problems += [p for p in found if not p.startswith(('FLIGHT:', 'MISSED:'))]
+    if drop and 'down short of it' in note:
+        # Meant to end away from home: where it ended is measured on its own.
+        problems = [p for p in problems if not p.startswith('NOT BACK:')]
+        where = came_down(note, poses, scene)
+        problems += where
+        if not where and poses is not None and poses.rows:
+            last = poses.rows[-1]
+            said.append(f'came down short of home at N {last["n"]:.1f} E {last["e"]:.1f}, by '
+                        f'its true poses: on the ground, at the place it named, clear of '
+                        f'the house')
+    elif drop:
+        said.append('the charge covered the way home: landed at the takeoff point')
     # Flown with no model (OFFLINE=1), a photo is reported as not judged: it claims
     # nothing, so there is nothing to score in it.
     offline = [r for r in rows if r[3] == 'unclear' and r[5].endswith(OFFLINE)]
@@ -181,7 +259,7 @@ def unreported(report: dict, truth: dict, poses: Optional[evaluate.TruePoses]) -
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('fault', choices=['battery'])
+    ap.add_argument('fault', choices=['battery', 'drop'])
     ap.add_argument('run', help="a scene's directory of an eval run")
     args = ap.parse_args(argv)
     with open(os.path.join(args.run, 'mission', 'report.json'), encoding='utf-8') as f:
@@ -192,7 +270,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     poses = evaluate.TruePoses(path) if os.path.isfile(path) else None
     with open(os.path.join(args.run, 'run_task.log'), encoding='utf-8', errors='replace') as f:
         lines = f.read().splitlines()
-    said, problems = battery(report, truth, poses, lines)
+    said, problems = battery(report, truth, poses, lines, drop=args.fault == 'drop',
+                             scene=os.path.basename(os.path.normpath(args.run)))
     for line in said + problems:
         print(line)
     print(f'{args.fault}: ' + ('PASS' if not problems else f'FAIL ({len(problems)} problem(s))'))

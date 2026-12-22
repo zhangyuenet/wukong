@@ -37,6 +37,11 @@ ScanCallback = Callable[[str, Pose, Callable[[bool], None]], None]
 # (label, pose) -> (skills or None, new limits or None, note). Runs in a worker
 # thread, so it may take seconds (perception); the vehicle holds position meanwhile.
 DecideCallback = Callable[[str, Pose], Tuple[Optional[list], Optional[Limits], str]]
+# (the skills and the limits a decision just gave, either None) -> where the drone may
+# come straight down, as Mission.land_spots takes them: (north, east, altitude from
+# which the column below is open). Asked after each decision, in its thread.
+LandSpotsCallback = Callable[[Optional[list], Optional[Limits]],
+                             Sequence[Tuple[float, float, float]]]
 # (label, path, pose when the photo was requested). A gimbal photo's pose has the
 # gimbal's measured pitch and roll appended (radians; geometry.gimbal_view).
 # 云台照片的位姿后面追加云台实测的俯仰和横滚。
@@ -74,6 +79,7 @@ class MissionNode(Node):
         self.on_photo = on_photo
         self.on_scan = on_scan
         self.on_decide = on_decide
+        self.on_land_spots: Optional[LandSpotsCallback] = None
         self._decide_thread: Optional[threading.Thread] = None
         self.camera = None
         self.gimbal_camera = None      # made when the gimbal is first turned
@@ -222,6 +228,12 @@ class MissionNode(Node):
                 f'decide "{label}" took {time.monotonic() - t:.1f} s: {mine:.1f} s of the '
                 f"processor here, {time.process_time() - all_ - mine:.1f} s in the node's "
                 f'other threads; load {os.getloadavg()[0]:.1f} on {os.cpu_count()} cores')
+            if self.on_land_spots is not None:
+                # Before the answer is taken: what the answer plans is in them.
+                try:
+                    self.mission.land_spots = tuple(self.on_land_spots(skills, limits))
+                except Exception as e:   # noqa: B902 - the spots there were stay
+                    self.get_logger().error(f'land spots after "{label}" failed: {e!r}')
             self.mission.decide_done(skills, limits, note)
 
         self.get_logger().info(f'deciding "{label}" (holding position)...')

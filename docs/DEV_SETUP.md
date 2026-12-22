@@ -685,6 +685,11 @@ with and PX4's worst battery warning.
   moment: once the log has shown the patterns in order, the charge falls fast (a full
   charge in `BATTERY_FAST` s, default 40) until the drone turns for home, then at the
   flight's rate again. The times are in `battery.txt`.
+- `BATTERY=1500 BATTERY_DROP=0.45 BATTERY_STEP='survey done>>skill [0-9]+/[0-9]+: go to'`
+  makes the charge fall at once at that moment, by 0.45 of a full one (PX4's simulator
+  drains a full charge in 5 s for as long as that takes): a pack's fault. The drone
+  comes down at the first place on its way home that it found open below, or at home
+  where there is none; scored by `sim/fault_check.py drop <run>/<scene>`.
 - `./scripts/eval_battery_routes.sh` flies the ways home an inspection is rarely at when
   the charge runs short (a leg closing a loop, a hover before the plan's return, the
   plan's last leg home, a last leg leading away, a hold for the pilot, the reading

@@ -1171,8 +1171,35 @@ was not inspected.
 
 Not in the budget yet: the cold, the wind (a headwind home takes longer), and a choice
 by the model of what to give up when the charge will not cover the whole job (it goes
-home when the line is reached, and what is left is what was planned last). A sudden
-drop, which leaves no time for the way home, is the next case below.
+home when the line is reached, and what is left is what was planned last).
+
+**A sudden drop** (a pack's fault; `Mission._land_short`, from 2026-12-22). The budget
+above keeps a wait for the pilot and 15% over the way home; a charge that falls at once
+can leave less than the way home itself takes. Asked on every step in flight, on the way
+home too: by the charge and the rate as the budget has them (the rate is the higher of
+the flight's and the last minute's, so a fall of 40% in two seconds counts as a pack
+still falling), would the drone reach the ground at the takeoff point with less than
+10% (`battery_floor` 7%, PX4's own "critical", and `battery_margin`)? Then it flies its
+way home only as far as the first point it may come straight down at, and lands there.
+
+- **Where it may come down** is settled by the task, which holds the map
+  (`HouseTask.may_land`), after every decision, for the points flown through and the
+  points just planned: the column below keeps outside every no-fly zone and its margin,
+  and all of it within 1 m was seen free by the depth cameras, unbroken, to 0.5 m above
+  the ground. The mission is given the list (`Mission.land_spots`) and only looks a
+  point up in it.
+- **The way there** is the way home: back the way it came, or the legs left of a way
+  home it is on already. At work on a leg whose end is such a point and sooner reached
+  than the first one behind, it flies the leg out. No leg is new, and no space but the
+  column below.
+- **With no such point before the takeoff point** nothing changes: home is the nearest
+  place known, and the drone goes there as the budget says.
+- It is a fixed rule, with no question to the model: there are seconds. The report
+  gives the reason and the place, and lists what was not photographed as not inspected.
+
+Measured in `sim/mission_check.py` on the truth of each scene: every place the task
+gives keeps the house's clearance and every tree's margin all the way down. On eight
+scenes, 11 to 65 of the 71 to 142 points flown or planned are such places.
 
 **Where to land** (2026-12-04): an abort lands at the nearest spot known to be safe, not
 straight down wherever the drone is, which may be above a roof or beside a crown. Safe
@@ -1354,7 +1381,10 @@ careful of those options: back the way it came.
   now. Passed when the drone lands at the takeoff point with 15% or more and PX4's own
   low-battery action never fired.
 - A sudden drop (a pack's fault): level away from walls and crowns first, then down at
-  the nearest safe spot.
+  the nearest safe spot. Passed when the drone lands at the takeoff point, or says that
+  it comes down short of it and where, and by its true poses ends on the ground within
+  2 m of that place, 1 m or more from the house, with charge left
+  (`sim/fault_check.py drop`).
 
 **Lost link**, two kinds:
 - The model cannot be reached: what needs no model goes on; a decision that needs it
