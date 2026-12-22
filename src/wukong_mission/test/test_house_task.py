@@ -1562,7 +1562,7 @@ def test_roof_inside_the_outline_that_no_scan_saw_is_looked_at_from_above():
     _marked(t, WHOLE)
     t._update_building(hm, t._target(hm))
     over = t._top_stations(open_air)                             # 7 m by 14 m not seen
-    assert 2 <= len(over) <= 8
+    assert 2 <= len(over) <= 12                                   # one flown, then chosen again
     for (n, e), face in over:
         assert 14.0 < n < 21.0 and abs(e) < 7.0
         assert math.dist((n, e), face) == pytest.approx(10.0, abs=0.1)
@@ -2147,29 +2147,26 @@ def test_a_band_of_roof_not_seen_is_seen_from_its_rim_inwards_whatever_its_width
     two_storey, 20261221-193848: a band 6 m wide and 14 m long, closed with 2 m round it.
 
     The stations are chosen as _top_stations chooses them, with a camera that sees what
-    lies within top_near of where it stands: no piece of top_area must be left of it.
+    lies within top_near of where it stands: nothing the report would tell of is left.
     """
-    from wukong_mission.house_task import stand_by, SurveyConfig
+    from wukong_mission.house_task import roof_to_see, stand_by, SurveyConfig
     s = SurveyConfig()
     at = _grid(0.0, width + 8.0, 0.0, 22.0)
     left = at[(at[:, 0] > 4.0) & (at[:, 0] < 4.0 + width) & (at[:, 1] > 4.0) & (at[:, 1] < 18.0)]
     stood = []
-    largest = math.inf
     for _ in range(60):
-        near = np.linalg.norm(left[:, None] - left[None], axis=2) <= s.top_reach
-        piece = left[near[int(near.sum(axis=1).argmax())]] if len(left) else left
-        largest = len(piece) * 0.25
-        if largest < s.top_area:
+        to_see = roof_to_see(left, 0.5, s.roof_told, s.top_reach)
+        if not to_see:
             break
-        p = stand_by(piece, at, s.top_near, lambda q: (
+        p = stand_by(to_see[0], at, s.top_near, lambda q: (
             np.linalg.norm(left - q, axis=1).min() > margin
             and all(math.dist(q, o) >= s.top_apart for o in stood)))
         assert p is not None, (len(left) * 0.25, stood)
         stood.append(tuple(p))
         left = left[np.linalg.norm(left - p, axis=1) > s.top_near]
-    # What is left lies in pieces too small to go and see: the report names them.
-    assert largest < s.top_area and 2 <= len(stood) < 60, (largest, len(stood))
-    assert len(left) * 0.25 < 0.1 * width * 14.0
+    # Nothing is left for the report to name.
+    assert not to_see and 2 <= len(stood) < 60, len(stood)
+    assert len(left) <= 4                              # single places, each a piece of its own
 
 
 def test_every_place_of_the_roof_inside_the_outline_was_seen_or_is_told_of():
@@ -2244,6 +2241,111 @@ def test_every_place_of_the_roof_inside_the_outline_was_seen_or_is_told_of():
     assert counts['told'] > 10000 and counts['seen'] > 15000, counts
     assert counts['blind'] > 15 and counts['small'] > 2 and counts['by'] > 2000, (
         {k: int(v) for k, v in counts.items()})
+
+
+def test_what_the_survey_goes_to_see_of_the_roof_is_what_the_report_would_tell_of():
+    """
+    At random, with a search of its own: one measure for going to see and for telling.
+
+    The places gone to are those of the pieces of roof_told or more, each once and no
+    other; a look takes what lies within reach of one place, the most there is first;
+    and the report names a piece exactly when there is something to go and see.
+    """
+    from wukong_mission.house_task import roof_not_seen, roof_seen, roof_to_see, SurveyConfig
+    s = SurveyConfig()
+    rng = np.random.default_rng(23)
+    counts = {'worlds': 0, 'nothing': 0, 'small only': 0, 'gone': 0, 'left': 0, 'looks': 0,
+              'pieces': 0, 'between': 0, 'several': 0}
+    for _ in range(60):
+        n1, e1 = rng.uniform(7.0, 12.0), rng.uniform(7.0, 13.0)
+        box = [(0.0, 0.0), (n1, 0.0), (n1, e1), (0.0, e1)]
+        n, e = (v.ravel() for v in np.meshgrid(np.arange(-3.0, n1 + 3.0, 0.1),
+                                               np.arange(-3.0, e1 + 3.0, 0.1), indexing='ij'))
+        hide = np.zeros(len(n), bool)
+        for _ in range(int(rng.integers(0, 6))):       # most of them near the two measures
+            c = rng.uniform((0.0, 0.0), (n1, e1))
+            r = rng.uniform(0.7, 1.3, 2) if rng.random() < 0.7 else rng.uniform(0.3, 4.0, 2)
+            hide |= (abs(n - c[0]) < r[0]) & (abs(e - c[1]) < r[1])
+        on = (n > 0.0) & (n < n1) & (e > 0.0) & (e < e1)
+        hm = HeightMap.from_points(np.column_stack([n, e, np.where(on, 5.0, 0.0)])[~hide],
+                                   res=0.2, ground_level=0.0)
+        at, known = roof_seen(box, hm, s.seen_fill)
+        looks = roof_to_see(at[~known], 0.5, s.roof_told, s.top_reach)
+        told = roof_not_seen(box, hm, s.seen_fill, s.roof_told, s.roof_rim)
+        # Its own search: places not seen that touch, joined two at a time.
+        blind = [tuple(int(v) for v in np.floor(p / 0.5)) for p in at[~known]]
+        head = {c: c for c in blind}
+
+        def top(c):
+            while head[c] != c:
+                c = head[c]
+            return c
+        for a, b in blind:
+            for c in ((a + 1, b - 1), (a + 1, b), (a + 1, b + 1), (a, b + 1)):
+                if c in head:
+                    head[top(c)] = top((a, b))
+        size = {}
+        for c in blind:
+            size[top(c)] = size.get(top(c), 0) + 1
+        want = {c for c in blind if size[top(c)] * 0.25 >= 0.5}
+        pieces = sum(v * 0.25 >= 0.5 for v in size.values())
+        got = [tuple(int(v) for v in np.floor(p / 0.5)) for look in looks for p in look]
+        assert len(got) == len(set(got)) and set(got) == want, (n1, e1)
+        assert len(told) == pieces and bool(told) == bool(looks)
+        rest = np.array(sorted(want), float)
+        for look in looks:
+            assert len(look)
+            most = max(int((np.linalg.norm(rest - q, axis=1) <= s.top_reach / 0.5 + 1e-9).sum())
+                       for q in rest)
+            assert len(look) == most                       # where most of it lies first
+            mine = {tuple(int(v) for v in np.floor(p / 0.5)) for p in look}
+            span = np.array(sorted(mine), float)
+            assert max(np.linalg.norm(span - q, axis=1).max() for q in span) <= (
+                2 * s.top_reach / 0.5 + 1e-9)
+            rest = np.array([q for q in rest if tuple(int(v) for v in q) not in mine],
+                            float).reshape(-1, 2)
+        counts['worlds'] += 1
+        counts['nothing'] += not blind
+        counts['small only'] += bool(blind) and not want
+        counts['gone'] += len(want)
+        counts['left'] += len(blind) - len(want)
+        counts['looks'] += len(looks)
+        counts['pieces'] += pieces
+        counts['between'] += sum(0.5 <= v * 0.25 < 2.0 for v in size.values())
+        counts['several'] += len(looks) > pieces > 0
+    assert counts['worlds'] == 60 and counts['nothing'] >= 3 and counts['small only'] >= 3, counts
+    assert counts['gone'] > 1500 and counts['left'] >= 10 and counts['looks'] > 80, counts
+    # Pieces between the old measure for going (2 m^2) and the report's: gone to now.
+    assert counts['pieces'] > 60 and counts['between'] > 20 and counts['several'] >= 8, counts
+
+
+def test_a_hole_the_report_would_name_is_gone_to_and_a_smaller_one_is_not():
+    """
+    Half a square metre after the fill: a station over it. Under that: neither.
+
+    Before, the survey went only to 2 m^2 and more; three reports of five named pieces
+    of 3 to 4 m^2 (0.5 to 1.75 m^2 after the fill) that it had not gone to see
+    (20261221-214536, -215905, -221139).
+    """
+    t, hm = _front_seen()
+    _marked(t, WHOLE)
+    t._update_building(hm, t._target(hm))
+    open_air = Planner(t.world.limits, home=t.start)
+    roof = _block((17.5, 0.0), (7.0, 14.0), 6.0)
+
+    def seen_but(n0, n1, e0, e1):
+        hole = (roof[:, 0] > n0) & (roof[:, 0] < n1) & (roof[:, 1] > e0) & (roof[:, 1] < e1)
+        t.depth.clouds = t.depth.clouds[:2] + [roof[~hole]]
+        t.depth.labels = ['high ring station 1'] * len(t.depth.clouds)
+        return t._top_stations(open_air), t._roof_not_seen(t._heightmap(survey_only=True))
+    stations, told = seen_but(17.0, 18.0, 2.0, 3.0)              # a gap between two scans
+    assert stations == [] and told == []
+    stations, told = seen_but(16.0, 18.2, 1.0, 3.6)              # 5.7 m^2; 1 by 1.5 m filled
+    (at, face), = stations
+    sk, = told
+    assert 0.5 <= len(sk.points) * 0.25 and '5.' in sk.reason or '6.' in sk.reason
+    assert math.dist(at, (17.1, 2.3)) < 0.6                      # over its middle
+    assert math.dist(at, face) == pytest.approx(10.0, abs=0.1)
 
 
 def test_places_that_touch_make_one_piece_corners_too():
