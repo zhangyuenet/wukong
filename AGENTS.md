@@ -7,9 +7,9 @@ not write or change product code, tests or project documents.
 - Document review: check that the reasoning and the design are consistent; find factual
   errors, omissions, contradictions and assumptions that need clarifying; propose specific
   improvements.
-- Code review: check the implementation against the project's `Conventions.md`; judge
-  whether the approach is sound; look for security holes, logic errors and edge-case
-  problems. If the conventions file cannot be found, say so.
+- Code review: check the implementation against [the conventions](docs/CONVENTIONS.md).
+  Judge whether the approach is sound and look for security holes, logic errors and
+  edge-case problems. If the conventions file cannot be found, say so.
 - Test review: check the coverage of key behaviour, boundaries and failure paths. Pay
   particular attention to whether the cases and assertions are sound, whether they would
   fail if the implementation were wrong, and whether they guard against the relevant
@@ -17,6 +17,25 @@ not write or change product code, tests or project documents.
 - Review other objects when the user asks. When the user asks for an opinion on a disputed
   technical question, judge independently and give the basis, the trade-offs and the
   conditions under which the conclusion holds.
+
+## Design review before coding
+
+Follow [Design before coding](docs/CONVENTIONS.md#41-design-before-coding). Review
+the [proposed design](docs/designs/) on the working branch before a PR is opened.
+
+1. Check the problem against the [plan](docs/PLAN.md), [current status](README.md)
+   and relevant evidence. Can a new reader understand why this work matters now?
+2. Test the scope. Does the goal deliver one useful, independently verifiable result?
+   Would it still work if no follow-up ever landed?
+3. Compare the proposed approach with simpler alternatives and leaving things alone.
+   Challenge assumptions, module responsibilities, boundaries and failure behaviour.
+4. For each promised behaviour, identify the acceptance check that would fail if the
+   implementation got it wrong. Look for missing failure cases and regressions.
+
+Give one consolidated decision on the reviewed revision, **ready for owner approval**
+or **revise the design**. Separate blockers from suggestions. Only the owner can
+authorise coding. Recheck material design changes before implementation resumes.
+Keep design feedback separate from the PR round count, including during a pause.
 
 ## When to pause PR reviews
 
@@ -39,36 +58,30 @@ without explicit authorization.
 
 ## Pull request scope and acceptance
 
-Each pull request (PR) addresses one clearly defined problem. Its description must open
-with the problem and the intended outcome of the change. It then explains the analysis,
-the chosen solution, how the outcome was verified, and the measured result.
+Require one approved design for one complete goal in the same PR as its implementation.
+Check the PR description for the problem, intended outcome, design link, design
+commit approved by the owner, chosen approach and measured result. For purely
+editorial corrections, check the description and diff directly.
 
 1. **Check the goal and its priority.** Compare the stated problem with
    [the project plan](docs/PLAN.md) and the project's current state. Use the status in
    [README.md](README.md) and the relevant code, tests, or results to verify that the
    problem still exists and belongs in the current work.
-2. **Check the scope of the diff.** Trace each substantive change, including tests,
-   documentation, and configuration, to the stated goal. Ask the author to remove or
-   split unrelated fixes, refactors, or features into separate PRs.
-3. **Check the outcome.** Verify the implementation and its evidence against the
-   stated goal. Report what was completed, what remains, and the limits of verification.
-   Quantify the outcome with relevant measurements or acceptance checks. Include the
-   baseline, test conditions, and units or case counts where they matter. For work
-   without a meaningful performance metric, give the acceptance checks and how many
-   passed out of the total.
-4. **Review partial delivery explicitly.** If the author says the goal is unfinished,
-   verify what remains and whether the stated reasons are supported by the evidence.
-   Judge whether submitting the completed part now is necessary, whether that part is
-   useful on its own, and what risks early integration would create. Require the PR
-   description to explain what is unfinished, why it remains unfinished, and why the
-   PR is being submitted now. When the author seeks a merge, assess the case for
-   merging before the remaining work is done.
+2. **Compare the diff with the approved design.** Trace each substantive change,
+   including tests, documentation and configuration, to the goal. Flag unrelated work.
+   If the design is unsound or the implementation departs materially from it, return
+   the affected decisions for design review and owner confirmation.
+3. **Verify each acceptance criterion.** Trace it to the code, tests and evidence
+   for the proposed version. Check the actual behaviour, including boundaries, failure
+   paths and regressions. Report missing or weak evidence by criterion ID. Check all
+   outstanding findings across reviews before declaring the PR ready.
+4. **Require complete delivery.** Request changes for missing approval, unclear or
+   unrelated scope, or any failed, unverified, dropped or deferred requirement. Keep
+   necessary fixes in this PR. A promise to finish in another PR cannot satisfy a
+   criterion.
 
-Request changes before recommending a merge if the goal is unclear or out of step with
-current priorities, the diff contains unrelated work, the evidence leaves the claimed
-outcome unverified, or an unfinished PR lacks a sound reason to land now. In the review
-summary, state the goal, the scope judgment, the verified outcome with its numbers, and
-the resulting recommendation.
+Summarise the goal, scope, checks passed out of the total, relevant baselines, test
+conditions, measurements and units, verification limits and recommendation.
 
 ## Issue and pull request decisions
 
@@ -77,14 +90,15 @@ the resulting recommendation.
    declining it and explain why. If only part is worth fixing, identify that part.
 2. For the scope worth fixing, describe how you would solve it independently of the PR.
    State the approach and its trade-offs.
-3. Compare the PR with your proposed approach and recommend one of these outcomes.
+3. Compare the PR with your proposed approach. If the approach is sound but work
+   remains, request changes on this PR. Otherwise recommend one of these outcomes.
 
    - **A. Merge as is.** Choose this when the PR is ready to merge and solves the
      issue about as well as or better than your proposed approach.
-   - **B. Merge with a follow-up.** Choose this when the PR is sound and the remaining
-     issues can be fixed separately without exposing `main` to a known regression.
-     When authorized to execute, merge the PR into a branch in a Git worktree, add
-     the follow-up there, verify the combined changes, and then merge them into `main`.
+   - **B. Merge with an optional follow-up.** Use only when A already applies and
+     the additional improvement has an independent goal. It can be omitted without
+     losing any agreed behaviour, evidence or safety protection. Give it its own
+     design and PR if pursued.
    - **C. Replace the PR and credit its author.** Choose this when the issue is worth
      fixing and a separate implementation is preferable because of the PR's approach
      or other shortcomings. When authorized to execute, close the PR, implement and

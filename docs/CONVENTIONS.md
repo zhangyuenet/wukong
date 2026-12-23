@@ -8,6 +8,7 @@ This document is the "repository layout and coding conventions" item of M0 in
 ```
 wukong/                   the repository is itself the colcon workspace
 ├── docs/                 documents
+│   ├── designs/          one reviewed design per change (docs/designs/README.md)
 │   └── references/       reports of technical research (docs/references/README.md)
 ├── knowledge/            reusable skills and the episodes behind them (docs/KNOWLEDGE.md)
 ├── src/                  ROS 2 packages, one directory each, names start with wukong_
@@ -83,15 +84,44 @@ Logic does not depend on ROS, so it can be unit-tested without starting a simula
   of changes. A pull request states its goal first and ends with whether it was met, and
   what a change taught goes into a knowledge episode. docs/PLAN_LOG.md is the log the
   plan kept until 2026-12-12, archived; nothing is added to it.
-- A design document, such as docs/OBSTACLE_AVOIDANCE.md, says how the design works and
-  where each of its steps stands, not how each change went. Its early entry-by-entry
-  record is archived in docs/OBSTACLE_AVOIDANCE_LOG.md; nothing is added to it.
+- A system design document such as [OBSTACLE_AVOIDANCE.md](OBSTACLE_AVOIDANCE.md)
+  describes how the system works and where each step stands. The early history of
+  obstacle avoidance is archived in docs/OBSTACLE_AVOIDANCE_LOG.md. Leave it unchanged.
 - A report of technical research (how other projects, papers and products handle a
   problem) is kept in docs/references/, dated and listed in its README.md. A search of
   that kind comes before a rule is designed for a new class of failure. A report is a
   snapshot of its date and is not rewritten later.
 - Comments say "why", especially traps already fallen into and safety trade-offs; for
   example, why `mission.py` brakes before landing.
+
+### 4.1 Design before coding
+
+**One goal, one design, one pull request (PR).** Choose a result that stands on its
+own and can be verified independently. If the work is too large, agree on smaller
+independent goals during design. Keep the parts needed for any one goal together,
+including its tests, tools and documentation. These can span several commits.
+
+1. **Write the design.** On the working branch, copy the [template](designs/TEMPLATE.md)
+   to `docs/designs/<topic>.md` and commit it before coding. Explain the problem and
+   its priority, the goal and its limits, alternatives, the chosen design, risks and
+   acceptance checks. A reader should understand the decision without reading earlier
+   PRs. See the [guide](designs/README.md) for how much detail to include. Only
+   spelling, formatting and other purely editorial corrections may use the PR
+   description alone.
+2. **Review the design on the branch before opening a PR.** Ask the reviewer to
+   check the trade-offs, failure cases and whether the proposed checks prove the goal.
+   Resolve blockers and agree on the acceptance criteria and methods. Start coding
+   only after the reviewer accepts the design and the owner explicitly agrees to proceed.
+3. **Implement and verify.** If the goal, approach, safety assumptions or acceptance
+   criteria need to change, pause and update the same design. Get the revision
+   reviewed and confirmed by the owner before continuing. Keep any existing PR open.
+   Never drop a failing check or defer part of the agreed goal to get a PR merged.
+4. **Open the PR when all checks pass.** Fill in the results and evidence in the
+   design and include it with the implementation. Begin the PR description with
+   the problem and intended outcome. Link the design, name the design commit the
+   owner approved, summarise the solution and end with the measured outcome. After a
+   fix, rerun affected checks and refresh the evidence before requesting review.
+   Every agreed criterion must pass on the version proposed for merge.
 
 ## 5. Units and frames
 
@@ -192,6 +222,9 @@ with environment variables):
 
 ## 9. Review rounds
 
+- Record design feedback and approval separately from PR reviews. A design discussion
+  neither adds to nor resets the count below. After a pause, discussing a revised
+  design alone does not authorise more code or another PR review.
 - A review round is one completed review of a pull request. It does not pass when it
   reports at least one P1 or P2 finding. A round counts once, however many findings,
   replies or commits it holds.
