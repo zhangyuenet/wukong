@@ -1191,7 +1191,11 @@ way home only as far as the first point it may come straight down at, and lands 
 - **The way there** is the way home: back the way it came, or the legs left of a way
   home it is on already. At work on a leg whose end is such a point, that is a place
   too: of the two the sooner on the ground is taken, and the leg's end where no other
-  lies behind. No leg is new, and no space but the column below.
+  lies behind. So too for the leg the budget turned it back from a moment before,
+  while it has reached no point since: a fall takes a second or two, the budget speaks
+  a step before the charge is too low for the way home, and the drone is still on that
+  leg. Past a point of the way back it is on another leg, and the line from there to
+  that end was never planned. No leg is new, and no space but the column below.
 - **A leg of that way that cannot be flown** does what it did before the rule spoke.
   One flown before lands the drone where it is, the last resort of any way back. One
   not flown before (the leg flown out to its end, a leg of the plan's own way home)

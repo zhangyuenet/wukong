@@ -1970,15 +1970,19 @@ def _fly_drop(seed, spots_of=0.5, drop=True, config=None):
     seconds = float(rng.choice([300, 450, 600, 900]))
     at = rng.uniform(8.0, 120.0) if drop else math.inf
     fall = rng.uniform(0.15, 0.7)
-    used = [0.0, False]
+    # At once, or over a second or two as PX4's simulator and a real pack do it: the
+    # budget then speaks a step before the charge is too low for the way home.
+    over_s = rng.choice([0.0, 0.0, 1.0, 2.5])
+    used = [0.0, 0.0]
     acc = {'after': [], 'spots': spots, 'at': at, 'true': 1.0, 'fall': fall, 'ahead': []}
 
     def tick(i, mission, vehicle):
         s = vehicle.s
         if s.armed:
             used[0] += DT / seconds
-            if s.t >= at and not used[1]:
-                used[0], used[1] = used[0] + fall, True
+            if s.t >= at and used[1] < fall:
+                step = fall if not over_s else min(fall - used[1], fall * DT / over_s)
+                used[0], used[1] = used[0] + step, used[1] + step
             acc['true'] = 1.0 - used[0]
             if used[1] and mission._home is not None:
                 here = mission.plan_position(s)
@@ -1988,6 +1992,8 @@ def _fly_drop(seed, spots_of=0.5, drop=True, config=None):
                         and isinstance(k, GoTo)):
                     p = (k.north, k.east, k.altitude)
                     acc['ahead'].append((s.t, p if p in spots else None, math.dist(here, p)))
+                elif acc['ahead'] and acc['ahead'][-1][1] and 'left' not in acc:
+                    acc['left'] = s.t           # it gave that leg up now
         vehicle.s = replace(s, battery=max(0.0, 1.0 - used[0]), battery_t=s.t)
     m = Mission(plan, config or MissionConfig(max_speed=rng.choice([1.0, 2.0, 3.0])))
     m.land_spots = tuple(spots)
@@ -2012,12 +2018,15 @@ def test_a_charge_that_will_not_cover_the_way_home_brings_the_drone_down_at_the_
       the end of the leg it was on, where that was a place given, by the times the
       budget counts with (a leg at max_speed and 2 s, the way down at 0.4 m/s): a
       place ahead is taken when it is the sooner (asked one after the other, it was
-      lost where none lay behind; Codex, PR 81).
+      lost where none lay behind; Codex, PR 81). So too where the budget had turned
+      it back from that leg a step before (some falls take a second or two), while it
+      had reached no point since.
     - With no place given nothing changes: every flight ends at the takeoff point.
     The counts say that each of these happened.
     """
     counts = {'flights': 0, 'short': 0, 'home': 0, 'home low': 0, 'no drop yet': 0,
-              'from work': 0, 'on the way': 0, 'passed none': 0, 'ahead': 0, 'behind': 0}
+              'from work': 0, 'on the way': 0, 'passed none': 0, 'ahead': 0, 'behind': 0,
+              'given up first': 0}
     for seed in range(800):
         m, v, events, acc = _fly_drop(seed % 400, spots_of=0.5 if seed < 400 else 0.15)
         assert m.phase == Phase.DONE and v.s.landed, seed
@@ -2052,8 +2061,14 @@ def test_a_charge_that_will_not_cover_the_way_home_brings_the_drone_down_at_the_
         flew = sum(math.dist(a, b) for a, b in zip(between, between[1:])
                    if abs(a[2] - b[2]) < 0.5 or math.hypot(a[0] - b[0], a[1] - b[1]) > 0.01)
         down = max((a[2] for a in between), default=0.0)
-        if acc['ahead'] and acc['ahead'][-1][1]:
+        # The leg it was on when it first said it would not finish, where that leg's
+        # end is a place given: still as near while it has reached no point since.
+        reached = [e for t, e in events if acc.get('left', math.inf) <= t < said[0][0]
+                   and re.match(r'skill \d+/\d+: ', e)]
+        if acc['ahead'] and acc['ahead'][-1][1] and len(reached) <= 1:
+            counts['given up first'] += 'left' in acc and acc['left'] < said[0][0] - 0.01
             off, speed = acc['ahead'][-1][2], m.config.max_speed
+            off += speed * max(0.0, said[0][0] - acc['ahead'][-1][0])    # back along it since
             legs = int(re.search(r'(\d+) leg\(s\)', said[0][1].split('down short')[1]).group(1))
             mine = (flew - down) / speed + 2.0 * legs + over[0][2] / 0.4
             assert mine <= off / speed + 2.0 + acc['ahead'][-1][1][2] / 0.4 + 3.0, (
@@ -2066,10 +2081,12 @@ def test_a_charge_that_will_not_cover_the_way_home_brings_the_drone_down_at_the_
         counts['from work'] += not any('back the way it came' in e or 'way home' in e
                                        for t, e in events if t < said[0][0])
     print(counts)
-    assert counts['flights'] == 800 and counts['short'] >= 130 and counts['home'] >= 400, counts
-    assert counts['from work'] >= 130 and counts['on the way'] >= 3, counts
-    assert counts['passed none'] >= 3 and counts['no drop yet'] >= 100, counts
-    assert counts['ahead'] >= 20 and counts['behind'] >= 5, counts
+    assert counts['flights'] == 800 and counts['short'] >= 110 and counts['home'] >= 400, counts
+    assert counts['from work'] >= 70 and counts['on the way'] >= 30, counts
+    assert counts['passed none'] >= 5 and counts['no drop yet'] >= 100, counts
+    assert counts['ahead'] >= 30 and counts['behind'] >= 5, counts
+    # The budget spoke first and the leg was given up, a step before the rule spoke.
+    assert counts['given up first'] >= 15, counts
     for seed in range(120):                       # no place given: home, as before
         m, v, events, acc = _fly_drop(seed, spots_of=0.0)
         assert m.phase == Phase.DONE and v.s.landed and math.hypot(v.s.x, v.s.y) < 0.6, seed
@@ -2108,6 +2125,44 @@ def test_a_place_ahead_is_taken_where_none_lies_behind():
     run(m, v, on_tick=_fall(0.12, lambda m, v: m.index == 2 and v.s.x > 3.0), events=events)
     assert not any('down short of it' in e for _, e in events)
     assert m.phase == Phase.DONE and v.s.landed and math.hypot(v.s.x, v.s.y) < 0.6
+
+
+def test_a_leg_given_up_is_a_place_ahead_only_while_the_drone_is_still_on_it():
+    """
+    The budget turns the drone back a step before the rule speaks; the leg's end is near.
+
+    Still on that leg, it flies it out and comes down there. With a point reached on the
+    way back, it is on another leg: the line from there to that end was never asked of
+    the planner, and it is no place of this way home.
+    """
+    def fly(second):
+        plan = [Takeoff(5), GoTo(40, 0, 5), GoTo(40, 10, 5), GoTo(20, 10, 5), Hover(5),
+                ReturnHome()]
+        m, v, events = Mission(plan, MissionConfig(max_speed=2.0)), FakeVehicle(), []
+        m.land_spots = ((20.0, 10.0, 5.0),)
+        charge = [0.9]
+
+        def tick(i, mission, vehicle):
+            s = vehicle.s
+            if mission._home is not None:
+                if charge[0] == 0.9 and mission.index == 3 and s.x < 39.0:
+                    charge[0] = 0.6             # the budget speaks, the rule not yet
+                elif charge[0] == 0.6 and mission._backing_out and second(s):
+                    charge[0] = 0.12
+            vehicle.s = replace(s, battery=charge[0], battery_t=s.t)
+        run(m, v, on_tick=tick, events=events)
+        assert charge[0] == 0.12 and m.phase == Phase.DONE and v.s.landed
+        turned = [t for t, e in events if 'back the way it came' in e]
+        said = [(t, e) for t, e in events if 'down short of it' in e]
+        assert len(turned) == 1
+        return v, turned[0], said
+
+    v, turned, said = fly(lambda s: True)                   # the next step, still on the leg
+    assert len(said) == 1 and 0 < said[0][0] - turned < 0.5
+    assert '1 leg(s)' in said[0][1] and 'at N 20.0 E 10.0' in said[0][1]
+    assert math.dist((v.s.x, v.s.y), (20, 10)) < 0.6
+    v, turned, said = fly(lambda s: s.y < 5.0)              # past (40, 10), on the next leg
+    assert not said and math.hypot(v.s.x, v.s.y) < 0.6
 
 
 @pytest.mark.parametrize('behind', [True, False])

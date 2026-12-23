@@ -322,6 +322,10 @@ class Mission:
         # takeoff point needs no entry. Asked only by _land_short.
         self.land_spots: Sequence[Tuple[float, float, float]] = ()
         self._short = False                 # _land_short has turned the drone down
+        # The leg given up when the drone last turned back the way it came, and how
+        # many points it had flown through then: its end is still a place ahead while
+        # no point has been reached since (_land_short).
+        self._left: Optional[Tuple[GoTo, int]] = None
         self._phase_start: Optional[float] = None
         self._skill_start = 0.0
         self._leg_limit = math.inf
@@ -692,8 +696,11 @@ class Mission:
         elif way == 'on':
             self._back_out(s, out, why, after=(skill.north, skill.east, skill.altitude))
         else:
+            flying = self.phase == Phase.RUNNING      # not held on a leg that timed out
             self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
             self._back_out(s, out, why)
+            if isinstance(skill, GoTo) and flying:
+                self._left = (skill, len(self.flown))
 
     def _way_down(self, s: VehicleState, on_way: bool) -> Tuple[List[GoTo], float]:
         """
@@ -747,8 +754,10 @@ class Mission:
         there: every leg flown before or checked with the plan, no new space but the
         column below, which whoever gave the spot found open. At work on a leg whose
         end is such a point, it flies the leg out and lands there where that is the
-        sooner, or where there is no other. With no such point sooner reached than
-        the takeoff point nothing changes: home is the nearest place known. Asked on
+        sooner, or where there is no other; so too for the leg it gave up a moment ago,
+        turning back for the budget, while it has reached no point since (a fall takes
+        a second or two, and the budget speaks first). With no such point sooner
+        reached than the takeoff point nothing changes: home is the nearest place known. Asked on
         every step in flight, on the way home too; done once for each way home laid.
         """
         if (self._short or not self.flown or not self.land_spots
@@ -784,12 +793,19 @@ class Mission:
         if at is not None and math.hypot(legs[at].north - self.start[0],
                                          legs[at].east - self.start[1]) >= cfg.tolerance:
             choices.append((to_ground(legs[:at + 1]), legs[:at + 1], False))
-        if (not on_way and self.phase == Phase.RUNNING and isinstance(skill, GoTo)
-                and self._may_land((skill.north, skill.east, skill.altitude))):
-            choices.append((to_ground([skill]), [skill], True))
+        ahead = None
+        if not on_way and self.phase == Phase.RUNNING and isinstance(skill, GoTo):
+            ahead = skill
+        elif (on_way and self._backing_out and self._left is not None
+              and self._left[1] == len(self.flown) and self._flying_out is None):
+            # Turned back a moment ago, by the budget, with no point reached since: the
+            # leg given up then is still the one it is on, and its end as near as it was.
+            ahead = self._left[0]
+        if ahead is not None and self._may_land((ahead.north, ahead.east, ahead.altitude)):
+            choices.append((to_ground([ahead]), [ahead], True))
         if not choices:
             return False
-        took, legs, ahead = min(choices, key=lambda c: c[0])
+        took, legs, out_leg = min(choices, key=lambda c: c[0])
         if took >= seconds:
             return False                    # home itself is sooner
         length, prev = 0.0, here
@@ -804,14 +820,21 @@ class Mission:
                f'E {prev[1]:.1f}, a place it may come straight down at')
         self._short = True
         self.failure = why if self.failure is None else f'{self.failure}; then {why}'
-        if on_way or ahead:
+        if out_leg and legs[0] is not skill:
+            # Back onto the leg given up a moment ago, to fly it out.
+            self.plan = self.plan[:self.index] + legs + [Land()]
+            self._flying_out, self._backing_out = self.index, True
+            out.events.append(why)
+            self._start_skill(s, out)
+            return True
+        if on_way or out_leg:
             # The leg it is on goes on as it is, and the plan ends where it comes down.
             # What a leg that cannot be flown does stays as it was: one flown before
             # lands the drone where it is (_time_out); one not flown before, the plan's
             # own or the one flown out here, sends it back the way it came, and this
             # is asked again from there (_back_out).
             self.plan = self.plan[:self.index] + legs + [Land()]
-            if ahead:
+            if out_leg:
                 self._flying_out, self._backing_out = self.index, True
             out.events.append(why)
             return True
