@@ -11,6 +11,7 @@ report's conclusions is in [the plan](../PLAN.md) and the design documents, not 
 | Date | Report | Question |
 |---|---|---|
 | 2026-12-17 | [Bound the house before flying close](2026-12-17-target-building-outline-and-inspection-planning.md) | How do autonomous drone systems fix which building is the target and plan its inspection with short-range depth sensing, and which of the project's problems are already documented? |
+| 2026-12-22 | [Keep a checked way down ready, and let the control loop only choose](2026-12-22-emergency-landing-after-a-sudden-battery-drop.md) | When a multirotor's battery fails suddenly near a house and trees, how do others choose where to come down and how to get there, keep the choice fast, and handle a way that cannot be flown? |
 
 ## Adding a report
 
