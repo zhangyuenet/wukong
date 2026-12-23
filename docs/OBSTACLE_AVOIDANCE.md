@@ -1182,7 +1182,9 @@ who places it confirms that before takeoff (L0), and a site prior that shows a c
 the spot asks for another spot. Planned routes stay over the owner's lot; the owner agrees
 with the neighbours before the real flights that in an emergency the drone may cross their
 lots and land on open ground in their yards, so those count as safe spots only in the
-"Seconds" row below, or when home cannot be reached in time. The site map keeps the safe
+"Seconds" row below, or when home cannot be reached in time. (Owner, 2026-12-22: a
+sudden drop is such an emergency; wherever it is safe, the drone may come down on a
+neighbour's ground.) The site map keeps the safe
 spots, with the time to reach each. How soon to land decides how far to go:
 
 | Situation | Time | What to do |
@@ -1192,210 +1194,295 @@ spots, with the time to reach each. How soon to land decides how far to go:
 | A sudden battery fault or a strong gust | Seconds | First move level away from walls and crowns into open space (a few seconds), then land at the nearest safe spot; no climb, no gap |
 | A motor or power failure | None | PX4 comes straight down; a hardware failure, counted apart |
 
-#### A sudden drop: the design (2026-12-22; agreed before any code, not built yet)
+#### A sudden drop: the design (2026-12-22; not built, and no code before it is agreed)
 
 A first attempt (pull request 81, closed) gave the flight layer a list of places and let it
 work out, from flags of its own, which line led to one. Three review rounds and an
 independent read each found a line that nobody had checked, or a place chosen again and
-again. A place being safe says nothing of the way to it from where the drone is. What was
-read of others' work is in
+again; and it flew to the first place on the way home, where the standard above asks for
+the nearest safe spot. A place being safe says nothing of the way to it from where the
+drone is. What was read of others' work is in
 [the reference report](references/2026-12-22-emergency-landing-after-a-sudden-battery-drop.md).
-The design below changes the unit of choice and who makes what.
+The design below changes the unit of choice and who makes what. It has three parts, as the
+owner asked: who does what, what is decided when, and the states a way down goes through.
 
-**The unit is a way down**: the legs from where the drone is to a place, every one checked,
-and the column it descends in. It is made by the layer that holds the map and carried out
-by the layer that flies. It carries what it was made for, so that it can be refused:
+Owner, 2026-12-22: a sudden drop is an emergency, and wherever it is safe the drone may
+come down on a neighbour's ground.
+
+**The unit is a way down**: the stretch from where the drone is to a place, every part
+checked, and the column it descends in. It is made by the layer that holds the map and
+carried out by the layer that flies. It carries what it was made for, so that the flight
+layer can refuse it by arithmetic alone:
 
 | Field | Meaning |
 |---|---|
-| `leg` | The leg the drone was on when the way was made: the point last reached and the point flown to, and the leg's number in the flight. Hovering, both are the same point |
-| `joins_at` | Which end of that leg the way starts from. The drone reaches it along the leg it is on, which was planned or flown: no other line leads onto a way down |
-| `legs` | From that end to over the place. Each one checked like a leg of any plan (limits, zones with their margins, the lot), and through space seen free. A way made for a sudden drop is level or goes down: no point of it, the join included, lies more than the arrival tolerance above where the drone is when it joins |
-| `climbs` | Whether any leg rises (the way home along the legs flown may). Such a way is for the budget's return only, never chosen in a sudden drop |
-| `place` | Where it comes straight down, and from what height: `HouseTask.may_land`, kept from the first attempt (the column outside every zone and margin, all of it within 1 m seen free to 0.5 m above the ground) |
-| `seconds` | From the join to the ground, as the budget counts (a leg at `max_speed` and 2 s, down at 0.4 m/s); the flight layer adds the time to the join from where it is |
-| `map`, `made` | The version of the map the whole way was checked for, and the time. The version is one counter over everything a check reads: the voxels, the no-fly zones and the limits a decision gives. It is raised with every change of any of them |
+| `along` | The stretch the drone was on when the way was made: two points, the one it came from and the one it was flying to (a leg of the plan, a leg flown before, or the part of a failed leg it has flown). Hovering, both are the same point |
+| `join` | Which end of that stretch the way starts from. The drone reaches it along the stretch it is on. No other line leads onto a way down |
+| `legs` | From the join to over the place, all at the join's height: round an obstacle or not at all, never over it. Each leg is checked as a leg of any plan is (limits, every zone with its margin, the swept space seen free), except that a way made for a sudden drop may leave the owner's lot |
+| `place` | Where it comes straight down, and from what height (`HouseTask.may_land`, kept from the first attempt: the column outside every zone and margin, and all of it within 1 m seen free by the depth cameras, unbroken, to 0.5 m above the ground) |
+| `top` | The highest point of the way from the join on. A sudden drop takes no way whose `top` is more than the arrival tolerance above where the drone is: level or down, no climb |
+| `off_lot` | Whether any point of it lies off the owner's lot. Such a way is for a sudden drop only |
+| `seconds` | From the join to the ground, as the budget counts (a leg at `max_speed` and 2 s, down at 0.4 m/s). The flight layer adds the time to the join from where it is |
+| `checked` | When the keeper last checked the whole of it: the frames up to that time were in the map |
 
-The takeoff point is a way down like any other: back along the legs flown, and the plan's
-own way home where the drone is on it. Ordinary return and an emergency read the same list.
+The way home is one more way down, made by the mission itself from the legs it has flown
+(and the plan's own way home where the drone is on it). It needs no map and no check.
+It is worked out in one place and is the same for the budget's ordinary return, for a
+sudden drop's choice (where it competes by its `seconds` like any other) and for the
+fallback. How the ordinary return is flown does not change in this work.
 
-**Who does what**
+##### 1. Who does what
 
 ```mermaid
-flowchart LR
-    subgraph P[wukong_perception: the map]
-        V[VoxelMap: seen free, occupied<br/>version counter]
+flowchart TB
+    subgraph P["The map: wukong_perception"]
+        V["VoxelMap: what was seen free, what is occupied.<br/>Depth frames kept in flight wait here to be taken in"]
     end
-    subgraph T[wukong_mission: HouseTask, the keeper's own thread]
-        K[Keeper: every 1 s, and after every decision<br/>and map change, makes the ways down<br/>for the leg the drone is on]
-        C[Checks: Planner.path, segment_free,<br/>may_land, zones a failed leg left]
+    subgraph T["The keeper: wukong_mission, HouseTask, a thread of its own"]
+        K["Each round: takes in the frames, checks the way in use,<br/>then makes the ways down for the stretch the drone is on"]
+        C["Its checks: a search at one height, segment_free,<br/>swept space seen free, may_land, stretches closed"]
     end
-    subgraph F[wukong_flight: Mission, in the 20 Hz tick]
-        S[Holds the last list. Never waits, never plans]
-        E[Executive: tells a sudden drop from drain,<br/>chooses by the table, checks validity<br/>each tick, may refuse]
+    subgraph F["The mission: wukong_flight, the 20 Hz tick"]
+        S["Holds the newest list and its own way home.<br/>Never waits, never plans, never reads the map"]
+        E["Tells a sudden drop from drain, chooses by the table,<br/>checks by arithmetic, flies, counts time and failures"]
     end
-    X[PX4: below its critical level takes over<br/>COM_LOW_BAT_ACT, set for the real drone in M6]
+    X["PX4: below its critical level, or when a pilot takes over,<br/>the vehicle is no longer the mission's"]
     V --> K
     K --> C --> K
-    K -- list of ways down, immutable --> S
+    K -- "the list, replaced whole" --> S
     S --> E
-    E -- leg it is on; a leg that failed, and where --> K
-    E -- setpoints, land --> X
+    E -- "the stretch it is on, a leg that failed and where it stopped" --> K
+    E -- "setpoints and the land command" --> X
 ```
 
-- The map says what is free and counts its changes. It knows nothing of batteries.
-- The keeper turns the map into ways down for the leg the drone is on now, the nearest
-  place first. It does not use `Planner.path` as it is, which tries heights above both
-  ends and may go over the top of what is in the way: for a sudden drop it searches at
-  the height of the join only (`Planner._astar` at one height, each leg checked again),
-  round an obstacle or not at all. It first checks again, for the map as it now is, the
-  way the drone is flying, if it flies one. It stops when its time is used (0.5 s a round; measured offline on `basic`
-  and `tree_corner`, a path to the nearest place took 2 ms at most and to six places 13 ms,
-  `may_land` for 169 columns 20 to 63 ms; under Gazebo's load to be measured again). It
-  looks at the points flown through, the points planned, and a 2 m grid of columns within
-  12 m, at the height of the leg. It runs beside the decisions, not inside the tick.
-- The mission chooses and flies. Its tick sends the setpoint whatever the keeper does: PX4
-  leaves Offboard when the controller's proof of life stops, and the answer to a slow
-  keeper is an old list, never a late setpoint.
-- PX4 keeps the last word below its critical level, and the mission does not contest it.
+| Layer | Answers for | Does not |
+|---|---|---|
+| The map (`VoxelMap`, the zones and limits) | What space was seen free and what is occupied | Know of batteries, of ways, or of the drone's plans |
+| The keeper (`HouseTask`, its own thread) | Turning the map into ways down for the stretch the drone is on, nearest place first; checking the way in use again each round, whole; remembering the stretches that could not be flown and dropping every way through them | Send a command, or decide when a way is used or which |
+| The mission (`Mission`, in the tick) | Telling a sudden drop; choosing; refusing a way that does not fit where the drone is or whose check is old; flying it; stopping; the time limits; the fallback | Read the map, search a path, or wait for anybody |
+| PX4 | What happens below its critical level and when a pilot takes over | Get contested by the mission |
 
-**Validity: one rule, for every state.** A way down is valid for a map version when the
-keeper has checked, for that version, *everything of it not yet flown*: the rest of the
-leg the drone joins along, every leg still to fly, and the whole column from the height
-it descends from to the ground (`may_land`). It is confirmed whole or not at all; no part
-is confirmed by itself. From the moment a way is chosen until the drone is on the ground
-(chosen, joining, flying, descending, and the place the fallback is heading for), the
-mission moves only on a way confirmed for the version the map has now. The version
-changes: it stops where it is (in a descent it holds its height), the keeper checks that
-way first and has 1 s, and without the confirmation the way has failed, as in the table.
-The first two rounds of review each found one part of a way that an older wording left
-out (a leg of an older map; the column); the rule names no parts for that reason.
+- **A round of the keeper**: take in the depth frames kept since the last round; check the
+  way in use, if there is one, whole; then make ways from both ends of the stretch the
+  drone is on, to the points flown through, the points planned and a 2 m grid of columns
+  within 12 m, nearest first, until six are found or its time is used. A round a second in
+  normal flight, every 0.5 s from the moment a way is chosen, and at once when the mission
+  reports a new stretch or asks; 0.4 s of work at most.
+- **Threads.** The tick reads the newest list, which the keeper replaces whole, and takes
+  no lock a keeper or a decision can hold: PX4 leaves Offboard when the controller's proof
+  of life stops, and the answer to a slow keeper is an old list, never a late setpoint.
+  Frames are taken into the map by one thread at a time, under one lock: by a decision
+  while one runs, by the keeper between decisions; the keeper reads the map under that
+  lock. A frame is kept in flight every 1 m or 15° a camera; holding still, none is, and
+  the map does not change.
+- **Measured, offline** (`basic`, `tree_corner`, ray-cast depth, the development machine
+  without Gazebo): a path to the nearest place 2 ms at most and to six places 13 ms;
+  `may_land` for 169 columns 20 to 63 ms; a frame taken in 6 to 7 ms (40 ms at most), so a
+  second's flight at 3 m/s with two cameras about 40 ms. Under Gazebo's load none of it is
+  measured yet. It is measured first, before anything else is built, and the round's
+  period is set from that.
 
-Two things are outside it, both said where they are used: legs flown before, which the
-fallback goes back along whatever the map says of them (the risk accepted for every way
-back, below), and the column over the takeoff point, for which the person who placed the
-drone answers (L0). Standing still is always allowed.
+**Validity: one rule, for every state.** A way is *checked* when the keeper, in one
+round and with every frame up to then in the map, has found good everything of it not yet
+flown: the stretch joined along, every leg to fly, and the whole column. Whole or not at
+all. The mission starts a way, and moves on along one (joining, flying, descending), only
+while its last check is no older than 2 s. It does not stop when the map changes: the map
+changes with every frame, mostly far from the way, and a drone that stopped each time
+would hold until the pack was empty (review, round 3). It stops when a round finds a part
+of the way closed, and when no check has come for 2 s.
 
-**What is chosen, and when**
+Outside the rule, both named: legs flown before, which the fallback goes back along
+whatever the map says of them (the risk accepted for every way back, below), and the
+column over the takeoff point, for which the person who placed the drone answers (L0).
+Standing still is always allowed.
 
-A *sudden drop* is told from drain by the charge alone: it has fallen by 10% of a full
-charge or more within 10 s beyond what the rate measured before explains. From then to the
-landing the pack is not trusted: the rule does not ask whether the charge left would cover
-the way home. (Owner's standard of 2026-12-20: "level away from walls and crowns first,
-then down at the nearest safe spot". A pack that lost a tenth of its charge in seconds has
-shown that its reading predicts nothing.)
+##### 2. What is decided, and when
+
+A *sudden drop* is told from drain by the charge alone: against the reading 10 s before
+(or the last one, up to 30 s before), it has fallen by 10% of a full charge or more
+beyond what the rate measured till then explains, and the readings of the next second do
+not take it back. From then to the ground the pack is not trusted: the rule does not ask
+whether the charge left would cover the way home, however much is left. (The standard of
+2026-12-20: "level away from walls and crowns first, then down at the nearest safe spot".
+A pack that lost a tenth of its charge in seconds has shown that its reading predicts
+nothing.)
 
 | Case | Seen by | What the mission does |
 |---|---|---|
-| Drained as planned | The budget, as before | Home with the reserve, by the way down that ends at the takeoff point. Nothing changes in what is flown |
-| Sudden drop, a valid way down in the list | The charge, as above | The valid way soonest on the ground, the takeoff point's among them, home only where it is the soonest. Its legs keep outside every margin, which is the "level away" |
-| The chosen way no longer valid before it starts: the drone off the leg it was made for, the leg's number changed | The mission, by geometry alone | That way is refused. The next valid one in the list |
-| The list old (over 3 s) or made for an older map | The mission | No way of it is started, by the rule above: the map may have closed a leg or a column since, and nothing else would stop the drone (real-time braking, L3, is not built; `PLAN.md` section 10). Stop and hold; the keeper is asked at once and has 1 s. An answer for the map as it is: choose from it. None: the fallback below |
-| The map changes after a way is chosen, in any state before the ground | The mission, by the map's version | Stop and hold (descending: hold the height). The keeper checks that way first, whole: the rest of the leg joined along, the legs to fly, the column. Confirmed within 1 s: on. Not confirmed, or any part closed: the way has failed, as in the next row, without the wait for a timeout. A column closed below the drone while it descends: back up the stretch it came down, which it has flown, and from the top as any failed way |
-| A leg of the way cannot be flown (timeout) | The mission | Brake. The stretch is reported to the keeper with where the drone stopped; the keeper closes a ball of the margin's radius there and drops every way that passes through it, whatever place it leads to. The drone returns along the leg just flown to its start and chooses again from there. Three such failures at most |
-| The keeper does not answer in time, or its thread has died | The mission, by the list's age | The fallback: back the way it came, legs flown, which need no planner and no map. It comes down at the first place on that way that the keeper has confirmed for the map as it is; with the keeper silent there is none, and it goes on to the takeoff point. The ordinary return of a drained battery with a silent keeper is the same way |
-| No way down at all, the fallback's first leg cannot be flown either | The mission | Down where it is, said in the report as the last resort. On a roof or in a tree that flight fails acceptance, however correctly it was reported |
-| PX4 takes over | Vehicle state | The mission stops commanding and reports what PX4 did |
+| **Ordinary return.** Drained as planned | The budget, as before | Home with the reserve, flown as today: back the way it came, or the plan's own way home. It takes no way of the keeper's and never leaves the lot. The keeper goes on renewing its list meanwhile |
+| **Sudden drop**, ways in the list that fit | The charge, as above | The way soonest on the ground among those that fit: checked within 2 s, the drone within the arrival tolerance of its `along` stretch, its `top` not above the drone. The way home is one of them where it does not climb, and is taken only where it is the soonest. Where one on the lot is within 3 s of the soonest, that one. The legs keep outside every margin, at one height: that is the "level away" |
+| Sudden drop during the ordinary return | The charge | The same: the soonest that fits, from the leg it is on |
+| **A way no longer fits** before it starts: the drone off its `along` stretch, or its check older than 2 s | The mission, by arithmetic | That way is passed over; the next that fits |
+| No way in the list fits, or the list is older than 2 s | The mission | Stop and hold. The keeper is asked at once and has 1 s. A list: choose from it. None, or none in it that fits: the fallback |
+| A round finds a part of the way in use closed (a leg, the stretch joined along, the column) | The keeper says so in the list | The way has failed, as in the next row, without waiting for the drone to be stopped by it |
+| A leg cannot be flown: the drone has not come 0.5 m nearer its end in 5 s of flying it. The descent is a leg too | The mission | Stop where it is. The rest of that leg, from where it stopped to its end, is closed with the margin round it, for every way and whatever place it leads to. The keeper makes ways for the stretch just flown (from that leg's start to where the drone stands), and the mission chooses again. Three failures at most |
+| **The keeper is late or silent**: no check of the way in use for 2 s, no answer in 1 s, its thread dead | The mission, by the times in the list | Stop and hold, and ask: 1 s. An answer: choose from it. No answer, or the keeper late a second time in this emergency: the fallback, back the way it came along the legs flown, which need no keeper and no map. It comes down at a point of that way whose column the keeper has checked within 2 s; with the keeper silent there is none, and it goes on to the takeoff point |
+| Time is up: in a sudden drop the drone is not yet descending after twice the seconds the first way promised and 20 s | The mission, by its clock from the moment it told the drop | No more choosing: the fallback |
+| **No way at all**: the fallback's own leg cannot be flown | The mission | Down where it is, said in the report as the last resort. On a roof or in a tree that flight fails acceptance, however truly it was reported |
+| The vehicle is no longer in Offboard: PX4's battery action below its critical level, another failsafe, a pilot | Vehicle state | The mission stops commanding at once and only reports what it sees: the mode, where the drone came down |
 
-**The life of a way down**
+**The descent is flown, not handed over.** From over the place the drone goes down the
+column as a leg of its own, to the lowest height it may fly at (1.5 m). Only there is
+PX4's landing asked for. Until then the down camera looks into the column, its frames go
+to the map, and a round that finds the column closed stops the descent like any leg; the
+drone then stands in a column it has flown, and ways are made from there, level at the
+height it stands at. Back up the stretch it came down it goes only as the fallback does,
+along what it has flown. From 1.5 m there is no way back. Over the takeoff point nothing changes: PX4 lands from the height of the return.
+
+##### 3. The states of a way down
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Kept: flying; the keeper renews the list
-    Kept --> Kept: new list (leg changed, map changed, 1 s)
-    Chosen --> Confirming: the map changed
-    Joining --> Confirming: the map changed, stop
-    Flying --> Confirming: the map changed, stop
-    Descending --> Confirming: the map changed, hold the height
-    Confirming --> Joining: this way confirmed whole for the new map
-    Confirming --> Flying: confirmed whole, on from where it stopped
-    Confirming --> Descending: confirmed whole, on down
-    Confirming --> Failed: not confirmed within 1 s, or a part of it closed
-    Confirming --> PX4
-    Kept --> Chosen: budget says home, or a sudden drop
-    Chosen --> Refused: not valid for where the drone is
-    Refused --> Chosen: next valid way in the list
-    Refused --> Asking: none valid, or the list too old
-    Asking --> Chosen: keeper answers within 1 s
-    Asking --> Fallback: no answer
-    Chosen --> Joining: along the leg it is on, to the way's start
-    Joining --> Flying: at the start
+    [*] --> Kept: in flight
+    Kept --> Kept: a round, a new list
+    Kept --> Joining: a sudden drop and a way fits, the soonest
+    Kept --> Asking: a sudden drop and no way fits, stop
+    Asking --> Joining: a list within 1 s with a way that fits
+    Asking --> Fallback: no list, or none that fits, or time is up
+    Joining --> Flying: at the join
     Flying --> Flying: next leg
-    Flying --> Failed: a leg cannot be flown
-    Joining --> Failed: the leg it is on cannot be flown
-    Failed --> Asking: stretch closed, back to the leg's start (3 times at most)
-    Failed --> Fallback: the fourth
-    Fallback --> Descending: over a place of the last list, or over home
-    Fallback --> LastResort: a leg flown before cannot be flown
     Flying --> Descending: over the place
-    Descending --> [*]: on the ground
-    LastResort --> [*]: on the ground where it was, reported
-    Kept --> PX4: below PX4's critical level
-    Chosen --> PX4
-    Joining --> PX4
-    Flying --> PX4
-    Asking --> PX4
-    Fallback --> PX4
-    Descending --> PX4
-    PX4 --> [*]: the mission only reports
+    Descending --> Landing: at 1.5 m, PX4's landing asked
+    Landing --> [*]: on the ground
+    Joining --> Failed: cannot be flown, or a round finds a part closed
+    Flying --> Failed: cannot be flown, or a round finds a part closed
+    Descending --> Failed: cannot be flown, or a round finds the column closed
+    Joining --> Asking: no check for 2 s, the first time, stop
+    Flying --> Asking: no check for 2 s, the first time, stop
+    Descending --> Asking: no check for 2 s, the first time, stop
+    Joining --> Fallback: no check for 2 s a second time, or time is up
+    Flying --> Fallback: no check for 2 s a second time, or time is up
+    Descending --> Fallback: no check for 2 s a second time
+    Failed --> Asking: the rest of that leg closed, three times at most
+    Failed --> Fallback: the fourth failure
+    Fallback --> Descending: over a point of the way back whose column was checked within 2 s
+    Fallback --> Landing: over the takeoff point
+    Fallback --> LastResort: a leg flown before cannot be flown
+    LastResort --> [*]: PX4's landing where it is, reported
+    Kept --> TakenOver: not in Offboard any more
+    Asking --> TakenOver
+    Joining --> TakenOver
+    Flying --> TakenOver
+    Descending --> TakenOver
+    Failed --> TakenOver
+    Fallback --> TakenOver
+    Landing --> TakenOver: any mode but PX4's landing
+    TakenOver --> [*]: the mission commands nothing and reports
 ```
 
-One object holds this state (the way chosen, the leg it is on, the stretches closed, the
-count of failures). The flags the first attempt spread over the mission (`_short`, `_left`,
-`_struck`, and its use of `_flying_out`) do not come back. It ends: every step either moves
-along a finite way, or closes a stretch (three at most), or enters the fallback, whose legs
-were flown and whose only exits are the ground.
+| State | What the drone does | Leaves it when | To |
+|---|---|---|---|
+| Kept | Flies its plan, or its ordinary return. The keeper renews the list | A sudden drop, and a way fits | Joining, on the soonest |
+| | | A sudden drop, and none fits | Asking |
+| Asking | Stands still; the keeper has 1 s | A list with a way that fits | Joining |
+| | | No list, none that fits, or time is up | Fallback |
+| Joining | Along the stretch it is on, to the way's start | At the join | Flying |
+| Flying | A leg of the way, at one height | At the leg's end | Flying, the next leg |
+| | | Over the place | Descending |
+| Descending | Down the column, as a leg, to 1.5 m | At 1.5 m | Landing |
+| Joining, Flying, Descending | | The leg cannot be flown, or a round finds a part of the way closed | Failed |
+| | | No check for 2 s, the first time | Asking |
+| | | No check for 2 s, a second time | Fallback |
+| Joining, Flying | | Time is up | Fallback |
+| Failed | Stands where it stopped. Where no round had found it, the rest of that leg is closed for every way | Fewer than four failures | Asking |
+| | | The fourth | Fallback |
+| Fallback | Back along the legs flown. Chooses no more | Over a point of that way whose column was checked within 2 s | Descending |
+| | | Over the takeoff point | Landing |
+| | | A leg flown before cannot be flown | Last resort |
+| Landing | PX4's landing: the last 1.5 m, or over the takeoff point from the return's height | On the ground | End |
+| Last resort | PX4's landing where it is, said in the report | On the ground | End |
+| Any but the end | | The vehicle is not in Offboard (in Landing and Last resort: any mode but PX4's landing) | Taken over |
+| Taken over | Nothing of the mission's: no setpoint, no command | The flight ends | End: the report says what PX4 or the pilot did |
+
+A descent the fallback begins is a way in use like any other: checked each round, stopped
+by a round that finds the column closed, and then the drone goes on along the way back.
+
+One object holds this (the way in use, the stretches closed, the failures counted, the
+clock). The flags the first attempt spread over the mission do not come back.
+
+**It ends.** Standing still is bounded: an Asking lasts 1 s, and there are five at most
+(one at the start, three after failures, one for a keeper that is late; late a second
+time, the fallback). Choosing is bounded: five ways at most (the first, three after
+failures, one after a late keeper), and none after the clock runs out. Flying is bounded: a way is finite, a leg that makes no progress fails in 5 s, and a
+stretch once closed is flown towards by no later way. The fallback is bounded by the legs
+flown, and its only exits are the ground. A map that keeps changing stops nothing.
 
 **What must hold, and how it is shown**
 
-1. *No line unchecked.* Every stretch the drone flies after the rule speaks lies on the leg
-   it was on, on a leg of the way chosen, or on a leg flown before.
-2. *No place twice through the same stretch*, and four choices at most.
-3. *The tick never waits*: no gap between setpoints over 0.2 s caused by the keeper.
-4. *The soonest valid way is the one taken*, by the times in the list.
-5. *The drone moves only on a way confirmed whole for the map as it is* (the rule of
-   validity above), in every state from chosen to the ground; and in a sudden drop no
-   point of the way lies above where the drone joined it.
+1. *No line unchecked.* Every stretch the drone flies after the rule speaks lies within
+   the arrival tolerance of the stretch it was on, of a leg of a way checked whole no more
+   than 2 s before, or of a leg flown before.
+2. *It ends*, within the bounds above; no stretch closed is flown towards again.
+3. *The tick never waits*: no gap between setpoints over 0.3 s (the node's `SLOW_TICK`)
+   that the keeper causes.
+4. *The soonest way that fits is the one taken*, by the times in the list, the lot
+   preferred within 3 s.
+5. *In a sudden drop no point of the way lies above where the drone joined it*, and only
+   in a sudden drop does a way leave the lot.
 6. *Nothing here rests on what is not built.* The design uses the map, the planner's
-   checks, the legs flown and timeouts. When L3 exists it is one more way for a leg to
-   fail, not a reason to fly a way the map no longer vouches for.
+   checks, the legs flown and its own clock. Real-time braking (L3; `PLAN.md` section 10)
+   is not built; when it is, it is one more way for a leg to fail.
 
-- Random flights with a world of the test's own (boxes with margins, a fall at once or
-  over seconds, a box that appears after the fall on a leg, on the leg joined along or in
-  a column, a keeper that answers late or not at
-  all). The oracle is the test's own geometry on the positions actually flown: inside no
-  box's margin, on the lot, and for point 1 the distance to the stretches allowed. It
-  shares no code with the planner or the mission. Counts of each case are asserted.
-- Seven fixed cases beside them: the keeper late or silent; the drone off the way's start
-  when the answer comes; several ways sharing one closed stretch; no place reachable; the
-  map closing a way after its list was given, before it starts and while it is flown; the
-  map closing only the column, before the descent and during it; a
-  place the ordinary planner reaches only by climbing over an obstacle (it is reached
-  round it at one height, or not offered).
-- The scorer (`sim/fault_check.py drop`) first proves the fault: the charge recorded shows
-  the fall injected, or the flight is "not injected" and does not pass (the first
+- **Random flights in a world of the test's own**: boxes with margins, a lot with ground
+  beyond it, a fall at once or over seconds, boxes that appear after the fall (on a leg,
+  on the stretch joined along, in a column, and far from the way), a keeper that answers
+  late or not at all. The oracle is the test's own geometry on the positions actually
+  flown, and shares no code with the planner, the keeper or the mission: inside no box's
+  margin; off the lot only after a sudden drop; for point 1 the distance to the stretches
+  allowed; for point 2 the time. The count of each case is asserted.
+- **Ten fixed cases**: the keeper late, and silent; the drone off the way's stretch when
+  the answer comes; several ways sharing one closed leg; no place reachable; the map
+  closing a leg of the way before it starts and while it is flown; the map closing only
+  the column, before the descent and during it; a place the ordinary planner reaches only
+  by climbing over an obstacle (reached round it at one height, or not offered); the map
+  changing every round far from the way (no stop, on the ground within the seconds
+  promised); a place on a neighbour's ground the soonest (taken in a sudden drop, never by
+  the ordinary return); the clock running out.
+- **The scorer** (`sim/fault_check.py drop`) first proves the fault: the charge recorded
+  shows the fall injected, or the flight is "not injected" and does not pass (the first
   attempt's scorer passed two ordinary low-battery flights). Then, on the truth: the whole
-  flight clear of the house and the trees by the margins, on the ground at the place it
-  named, 1 m or more from the house, under no crown, and on the ground within the seconds
-  the way promised and half as much again. A last resort that ends on a roof or in a tree
-  fails.
-- Finish line as agreed on 2026-12-20: the fall in each of four phases on `basic` and on
-  `tree_corner`, each case twice in a row, 16 valid flights, all on the last commit.
+  flight clear of every house and tree by the margins, the neighbours' too; off the lot
+  only after the rule spoke; on the ground at the place it named, 1 m or more from any
+  house, under no crown; and on the ground within the seconds the way promised and half as
+  much again. A last resort that ends on a roof or in a tree fails.
+- **Finish line**, as agreed on 2026-12-20: the fall in each of four phases on `basic` and
+  on `tree_corner`, each case twice in a row: 16 valid flights, all on the last commit.
+
+**What this design does not give**
+
+- *Braking on what the cameras see between two rounds.* A round every 0.5 s and up to
+  0.4 s of work: for nearly a second the drone may fly on towards something the frames
+  already show, up to about 3 m at 3 m/s. Every planned leg has this exposure today, from its
+  decision to its end; here it is shorter. L3 is what closes it, for all legs.
+- *What the ground is.* The map tells free space from occupied. Water, a glass roof low
+  down, a flower bed are ground to it. On a neighbour's lot the drone knows less still.
+  A site map that marks ground not to be landed on is the remedy; the keeper would leave
+  such columns out. Not in this work.
+- *The last 1.5 m*, which are PX4's.
+- *A better end for the ordinary return.* A leg flown before that cannot be flown still
+  lands the drone where it is, though the keeper's ways would serve it. A later work.
+- *A cheap way out of a descent with a silent keeper.* The keeper late a second time
+  while the drone descends sends it back up and home along the legs flown, which costs a
+  failing pack more than going on down a column checked seconds before would risk. The
+  rule is kept whole here; the owner may prefer the exception.
+- *Below PX4's critical level* the drone is PX4's (its straight return, or a landing where
+  it is). What it should do there on the real drone is set with its parameters in M6.
+- *The figures on a real pack.* 10% in 10 s is chosen for the simulator's injected fall;
+  a real pack's sag under load may need others (M6).
 
 **Kept from the first attempt**: `HouseTask.may_land` and its test; the check of every
 place on the truth in `sim/mission_check.py`; `BATTERY_DROP` in `scripts/eval_m2.sh`; the
 scorer's frame; the random flights with a fall and something in the way.
 
-**Order of work**, a pull request each: the scorer with its proof of injection and the
-test world, shown on kept flights; then the keeper and the executive, flown.
+**Order of work**, a pull request each: the timings under Gazebo's load, with the scorer's
+proof of injection and the test world, shown on kept flights; then the keeper and the
+mission's part, flown.
 
-**Open, for the owner**: the two figures that tell a sudden drop (10% in 10 s); what "no
-gap" in the "Seconds" row above asks beyond the margins (read here as: no leg that is not
-level or down, and none through space not seen free; a narrower reading would need a
-figure); whether a
-sudden drop may use the neighbours' open ground, as "Where to land" allows for the
-"Seconds" row (this design keeps to the lot until that is agreed and such ground is in the
-site map).
+**Open, for the owner**: the figures that tell a sudden drop (10% in 10 s, held for 1 s);
+that a sudden drop comes down at the soonest place however much charge is left, on a
+neighbour's ground too; the preference for the lot within 3 s, which is this design's
+addition; and what "no gap" in the "Seconds" row above asks beyond the margins (read here
+as: no leg that climbs, and none through space not seen free).
 
 A hold that nobody takes over goes back the way it came after 60 s
 (`MissionConfig.handover_wait`, `Mission._back_out`) and lands at the takeoff point. Every
