@@ -1214,7 +1214,7 @@ by the layer that flies. It carries what it was made for, so that it can be refu
 | `climbs` | Whether any leg rises (the way home along the legs flown may). Such a way is for the budget's return only, never chosen in a sudden drop |
 | `place` | Where it comes straight down, and from what height: `HouseTask.may_land`, kept from the first attempt (the column outside every zone and margin, all of it within 1 m seen free to 0.5 m above the ground) |
 | `seconds` | From the join to the ground, as the budget counts (a leg at `max_speed` and 2 s, down at 0.4 m/s); the flight layer adds the time to the join from where it is |
-| `map`, `made` | The map's version (a counter the map raises with every change that can close a way) and the time |
+| `map`, `made` | The version of the map the whole way was checked for, and the time. The version is one counter over everything a check reads: the voxels, the no-fly zones and the limits a decision gives. It is raised with every change of any of them |
 
 The takeoff point is a way down like any other: back along the legs flown, and the plan's
 own way home where the drone is on it. Ordinary return and an emergency read the same list.
@@ -1259,6 +1259,23 @@ flowchart LR
   keeper is an old list, never a late setpoint.
 - PX4 keeps the last word below its critical level, and the mission does not contest it.
 
+**Validity: one rule, for every state.** A way down is valid for a map version when the
+keeper has checked, for that version, *everything of it not yet flown*: the rest of the
+leg the drone joins along, every leg still to fly, and the whole column from the height
+it descends from to the ground (`may_land`). It is confirmed whole or not at all; no part
+is confirmed by itself. From the moment a way is chosen until the drone is on the ground
+(chosen, joining, flying, descending, and the place the fallback is heading for), the
+mission moves only on a way confirmed for the version the map has now. The version
+changes: it stops where it is (in a descent it holds its height), the keeper checks that
+way first and has 1 s, and without the confirmation the way has failed, as in the table.
+The first two rounds of review each found one part of a way that an older wording left
+out (a leg of an older map; the column); the rule names no parts for that reason.
+
+Two things are outside it, both said where they are used: legs flown before, which the
+fallback goes back along whatever the map says of them (the risk accepted for every way
+back, below), and the column over the takeoff point, for which the person who placed the
+drone answers (L0). Standing still is always allowed.
+
 **What is chosen, and when**
 
 A *sudden drop* is told from drain by the charge alone: it has fallen by 10% of a full
@@ -1273,10 +1290,10 @@ shown that its reading predicts nothing.)
 | Drained as planned | The budget, as before | Home with the reserve, by the way down that ends at the takeoff point. Nothing changes in what is flown |
 | Sudden drop, a valid way down in the list | The charge, as above | The valid way soonest on the ground, the takeoff point's among them, home only where it is the soonest. Its legs keep outside every margin, which is the "level away" |
 | The chosen way no longer valid before it starts: the drone off the leg it was made for, the leg's number changed | The mission, by geometry alone | That way is refused. The next valid one in the list |
-| The list old (over 3 s) or made for an older map | The mission | No way of it is started: the map may have closed one since, and nothing else would stop the drone on it (real-time braking, L3, is not built; `PLAN.md` section 10). Brake and hold; the keeper is asked at once and has 1 s. An answer for the map as it is: choose from it. None: the fallback below |
-| The map changes while a way is being flown | The mission, by the map's version | Brake and hold. The keeper checks that way's legs still to fly first, and has 1 s. Confirmed for the new version: on. Not confirmed, or closed: it counts as a leg that cannot be flown, below, without the wait for a timeout |
+| The list old (over 3 s) or made for an older map | The mission | No way of it is started, by the rule above: the map may have closed a leg or a column since, and nothing else would stop the drone (real-time braking, L3, is not built; `PLAN.md` section 10). Stop and hold; the keeper is asked at once and has 1 s. An answer for the map as it is: choose from it. None: the fallback below |
+| The map changes after a way is chosen, in any state before the ground | The mission, by the map's version | Stop and hold (descending: hold the height). The keeper checks that way first, whole: the rest of the leg joined along, the legs to fly, the column. Confirmed within 1 s: on. Not confirmed, or any part closed: the way has failed, as in the next row, without the wait for a timeout. A column closed below the drone while it descends: back up the stretch it came down, which it has flown, and from the top as any failed way |
 | A leg of the way cannot be flown (timeout) | The mission | Brake. The stretch is reported to the keeper with where the drone stopped; the keeper closes a ball of the margin's radius there and drops every way that passes through it, whatever place it leads to. The drone returns along the leg just flown to its start and chooses again from there. Three such failures at most |
-| The keeper does not answer in time, or its thread has died | The mission, by the list's age | The fallback: back the way it came, down at the first place of the last list that lies on that way, else home. Its legs were flown, so it needs no planner and no map: the risk that something has moved into a leg flown minutes before is the one accepted for every way back (below, "A hold that nobody takes over"), and it rests on no braking. The column of a place of an older list was seen free when that list was made; the map only adds to what stands in a column from what the cameras see on the way, so a place of a list made for an older map is used only where the keeper confirmed it for the map as it is, else the fallback goes on to home |
+| The keeper does not answer in time, or its thread has died | The mission, by the list's age | The fallback: back the way it came, legs flown, which need no planner and no map. It comes down at the first place on that way that the keeper has confirmed for the map as it is; with the keeper silent there is none, and it goes on to the takeoff point. The ordinary return of a drained battery with a silent keeper is the same way |
 | No way down at all, the fallback's first leg cannot be flown either | The mission | Down where it is, said in the report as the last resort. On a roof or in a tree that flight fails acceptance, however correctly it was reported |
 | PX4 takes over | Vehicle state | The mission stops commanding and reports what PX4 did |
 
@@ -1286,8 +1303,15 @@ shown that its reading predicts nothing.)
 stateDiagram-v2
     [*] --> Kept: flying; the keeper renews the list
     Kept --> Kept: new list (leg changed, map changed, 1 s)
-    Flying --> Asking: the map changed; brake, the way's own legs checked first
-    Joining --> Asking: the map changed
+    Chosen --> Confirming: the map changed
+    Joining --> Confirming: the map changed, stop
+    Flying --> Confirming: the map changed, stop
+    Descending --> Confirming: the map changed, hold the height
+    Confirming --> Joining: this way confirmed whole for the new map
+    Confirming --> Flying: confirmed whole, on from where it stopped
+    Confirming --> Descending: confirmed whole, on down
+    Confirming --> Failed: not confirmed within 1 s, or a part of it closed
+    Confirming --> PX4
     Kept --> Chosen: budget says home, or a sudden drop
     Chosen --> Refused: not valid for where the drone is
     Refused --> Chosen: next valid way in the list
@@ -1329,20 +1353,23 @@ were flown and whose only exits are the ground.
 2. *No place twice through the same stretch*, and four choices at most.
 3. *The tick never waits*: no gap between setpoints over 0.2 s caused by the keeper.
 4. *The soonest valid way is the one taken*, by the times in the list.
-5. *No way of an older map is started or flown on*, and in a sudden drop no point of the
-   way lies above where the drone joined it.
+5. *The drone moves only on a way confirmed whole for the map as it is* (the rule of
+   validity above), in every state from chosen to the ground; and in a sudden drop no
+   point of the way lies above where the drone joined it.
 6. *Nothing here rests on what is not built.* The design uses the map, the planner's
    checks, the legs flown and timeouts. When L3 exists it is one more way for a leg to
    fail, not a reason to fly a way the map no longer vouches for.
 
 - Random flights with a world of the test's own (boxes with margins, a fall at once or
-  over seconds, a stretch that closes after the fall, a keeper that answers late or not at
+  over seconds, a box that appears after the fall on a leg, on the leg joined along or in
+  a column, a keeper that answers late or not at
   all). The oracle is the test's own geometry on the positions actually flown: inside no
   box's margin, on the lot, and for point 1 the distance to the stretches allowed. It
   shares no code with the planner or the mission. Counts of each case are asserted.
-- Six fixed cases beside them: the keeper late or silent; the drone off the way's start
+- Seven fixed cases beside them: the keeper late or silent; the drone off the way's start
   when the answer comes; several ways sharing one closed stretch; no place reachable; the
-  map closing a way after its list was given, before it starts and while it is flown; a
+  map closing a way after its list was given, before it starts and while it is flown; the
+  map closing only the column, before the descent and during it; a
   place the ordinary planner reaches only by climbing over an obstacle (it is reached
   round it at one height, or not offered).
 - The scorer (`sim/fault_check.py drop`) first proves the fault: the charge recorded shows
