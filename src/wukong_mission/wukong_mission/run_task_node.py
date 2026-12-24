@@ -49,6 +49,10 @@ from .report import skipped_extra, summary_line, write_report
 from .world import load_world
 
 
+# The flight's record for its scorer (wukong_flight.flight_trace), beside the report.
+FLIGHT_TRACE = 'flight_trace.jsonl'
+
+
 def _default_world() -> str:
     from ament_index_python.packages import get_package_share_directory
     return os.path.join(get_package_share_directory('wukong_mission'), 'config',
@@ -229,7 +233,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
         node = MissionNode(skills, MissionConfig(hold_at_decision=args.hold_at_decision,
                                                  time_out_at_leg=args.time_out_at_leg),
                            task.world.limits, out_dir,
-                           name='run_task', frame='local', start=start)
+                           name='run_task', frame='local', start=start,
+                           trace=os.path.join(out_dir, FLIGHT_TRACE))
     except PlanRejected as e:
         say(f'[run_task] no takeoff: {e}')
         return 2

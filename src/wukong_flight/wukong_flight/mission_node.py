@@ -25,7 +25,8 @@ from typing import Callable, Optional, Sequence, Tuple, Union
 import rclpy
 from rclpy.node import Node
 
-from .mission import Mission, MissionConfig, Phase, VehicleState
+from .flight_trace import FlightTrace, TickClock
+from .mission import FLYING_PHASES, Mission, MissionConfig, Phase, VehicleState
 from .px4_link import Px4Link
 from .skills import Decide, Limits, Skill, TakePhoto
 
@@ -65,7 +66,14 @@ class MissionNode(Node):
                  rate_hz: float = 20.0, frame: str = 'takeoff',
                  start: Optional[Tuple[float, float]] = None,
                  on_scan: Optional[ScanCallback] = None,
-                 on_decide: Optional[DecideCallback] = None) -> None:
+                 on_decide: Optional[DecideCallback] = None,
+                 trace: Optional[str] = None) -> None:
+        """
+        Make the node that flies plan; PlanRejected if it may not fly.
+
+        trace: the file the flight is recorded in for its scorer (flight_trace.py), from
+        the start of the flight to its end; None: not recorded.
+        """
         super().__init__(name)
         # Raises PlanRejected before anything is sent to PX4.
         self.mission = Mission(plan, config, limits, frame, start)
@@ -85,6 +93,10 @@ class MissionNode(Node):
         self._last_report = 0.0
         self._had_contact = False
         self._tick_end: Optional[float] = None
+        self._trace_path = trace
+        self.trace: Optional[FlightTrace] = None     # made as the flight starts
+        self._ticks = TickClock()
+        self._battery_at = -math.inf                 # the last charge recorded in it
         self._gc_slow: list = []           # (generation, seconds), logged at the next tick
         self._gc_start = 0.0
         gc.callbacks.append(self._on_gc)
@@ -125,9 +137,12 @@ class MissionNode(Node):
         self._had_contact = state.connected and state.position_valid
         t1 = time.monotonic()
         out = self.mission.step(state)
+        self._ticks.stepped(t1)
         t2 = time.monotonic()
         if out.setpoint is not None:
             self.link.send_setpoint(out.setpoint)
+        self._ticks.tick(out.setpoint is not None)
+        self._record(state, out)
         for event in out.events:
             # rclpy pins each logging call site to one severity, so use two call sites.
             if self.mission.phase == Phase.ABORTED:
@@ -161,6 +176,28 @@ class MissionNode(Node):
                 f'pos N={state.x:.1f} E={state.y:.1f} alt={-state.z:.1f} '
                 f'speed={state.speed:.1f} armed={state.armed} offboard={state.offboard}'
                 + ('' if math.isnan(state.battery) else f' battery={100 * state.battery:.0f}%'))
+
+    def _record(self, state, out) -> None:
+        """Add the tick to the flight's trace: from the first tick flying to the last."""
+        m = self.mission
+        if self.trace is None:
+            if self._trace_path is None or m.phase not in FLYING_PHASES:
+                return
+            self.trace = FlightTrace(self._trace_path)
+            self.trace.add('start', t=state.t)
+        add = self.trace.add
+        if not math.isnan(state.battery) and state.battery_t > self._battery_at:
+            self._battery_at = state.battery_t
+            add('battery', t=state.t, at=state.battery_t, charge=state.battery,
+                phase=m.phase.value, armed=state.armed)
+        add('tick', t=state.t, gap=self._ticks.gap, step=self._ticks.step, phase=m.phase.value,
+            sent=out.setpoint is not None)
+        for command in out.commands:
+            add('command', t=state.t, what=command.value)
+        for event in out.events:
+            add('event', t=state.t, what=event)
+        if m.finished:
+            add('end', t=state.t, phase=m.phase.value, failure=m.failure)
 
     def _pose(self, state) -> Pose:
         return (*self.mission.plan_position(state), state.heading, state.roll, state.pitch)
@@ -360,6 +397,8 @@ def spin_mission(node: MissionNode) -> bool:
                 f'the charge at the end is not known: the last reading, '
                 f'{100 * m.battery:.1f}%, came {m.battery_age:.0f} s before the landing '
                 f"(PX4's worst battery warning {node.link.battery_warning})")
+        if node.trace is not None:
+            node.trace.close()
         if node.mission.failure:
             node.get_logger().error(f'mission failed: {node.mission.failure}')
         elif node.mission.phase == Phase.DONE:
