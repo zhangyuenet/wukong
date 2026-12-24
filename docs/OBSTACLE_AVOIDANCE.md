@@ -1171,8 +1171,31 @@ was not inspected.
 
 Not in the budget yet: the cold, the wind (a headwind home takes longer), and a choice
 by the model of what to give up when the charge will not cover the whole job (it goes
-home when the line is reached, and what is left is what was planned last). A sudden
-drop, which leaves no time for the way home, is the next case below.
+home when the line is reached, and what is left is what was planned last).
+
+**A sudden drop of the charge** (2026-12-23; the whole of it, with its state table, in
+[designs/sudden-battery-drop.md](designs/sudden-battery-drop.md)). A pack's fault can
+take the charge for the way home in seconds. A reading ten points of the full charge
+below what the charge of 10 s before leads to expect, and the next one too (or none
+within 2 s), is a drop, whatever the drone is doing, an ordinary return included. The
+drone then stops where it is and comes down by the soonest way known to be good.
+
+- **The keeper** (`wukong_mission/keeper.py`), a thread beside the mission, searches the
+  voxel map for these ways once a second all through the flight, twice a second after a
+  drop. A way is legs at one height, the first away from what the drone hangs beside,
+  then a column straight down. It keeps the margins and 1 m more from every zone, 3 m
+  from everything seen occupied, and goes only through space seen free. It never climbs
+  and passes no gap under 6 m. A neighbour's ground will do; a roof or a crown never.
+- **The mission** (`wukong_flight/emergency.py`) takes the way that is soonest on the
+  ground and goes on only while the keeper finds it good. What is found on a leg or in a
+  column, or a leg that cannot be flown, is closed for the rest of the flight, also when
+  the map forgets it. From 1.5 m PX4 lands.
+- **With no way** it goes back the way it came, to the takeoff point or a good column on
+  the way there. Where that is blocked too it holds, takes a last way if the keeper
+  finds one, and otherwise says that the autonomous flight has failed and holds until it
+  is taken over. It does not come down where something was seen.
+- **Between houses standing close** there is often no column with 3 m free all round.
+  Then the way back is all there is, and it costs what it costs.
 
 **Where to land** (2026-12-04): an abort lands at the nearest spot known to be safe, not
 straight down wherever the drone is, which may be above a roof or beside a crown. Safe

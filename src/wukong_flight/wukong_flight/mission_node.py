@@ -199,6 +199,8 @@ class MissionNode(Node):
             sent=out.setpoint is not None)
         for command in out.commands:
             add('command', t=state.t, what=command.value)
+        for kind, fields in out.records:
+            add(kind, t=state.t, **fields)
         for event in out.events:
             add('event', t=state.t, what=event)
         if m.finished:

@@ -142,6 +142,9 @@ def _parse_args(argv):
     p.add_argument('--time-out-at-leg', type=int, default=0, metavar='N',
                    help='sim: time the N-th go-to leg of 2 m or more out once halfway '
                         'along, to fly what follows a leg that times out (default: never)')
+    p.add_argument('--keeper-stop', default=None, choices=['descent'],
+                   help='simulation only: the thread that checks the ways down falls silent '
+                        'as a descent begins, to test that the drone goes on down')
     p.add_argument('--depth-clock', default=PX4_CLOCK, choices=CLOCKS,
                    help=f'clock the depth images are stamped with: {PX4_CLOCK} for Gazebo '
                         f'(the simulation clock PX4 runs on), {COMPANION_CLOCK} for a real '
@@ -246,6 +249,7 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     # The ways down, kept ready for a sudden battery drop (keeper.py).
     keeper = Keeper(task, node.mission.board, log=node.get_logger().warn,
                     on_round=lambda r: node.note('keeper', **dataclasses.asdict(r)))
+    keeper.silent_at_descent = args.keeper_stop == 'descent'
     keeper.start()
     flight_ok = spin_mission(node)
     keeper.close()
@@ -259,6 +263,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     except OSError as e:
         say(f'[run_task] could not save the decisions for replay: {e}')
     note = mission.failure or ''
+    if mission.emergency is not None:
+        note += '; ' + mission.emergency.outcome()
     for label, accepted, errors in mission.decisions:
         if not accepted:
             note = (note + '; ' if note else '') + f'{label}: ' + '; '.join(errors[:3])

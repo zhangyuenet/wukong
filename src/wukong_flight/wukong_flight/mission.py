@@ -19,8 +19,10 @@ import enum
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from .battery import ChargeReading
-from .skills import (check_plan, Decide, describe, GoTo, Hover, Land, Limits, ReturnHome,
+from .battery import ChargeReading, SuddenDrop
+from .emergency import Emergency, Move, State
+from .skills import (check_plan, Decide, describe, FLOWN_TOLERANCE, GoTo, Hover, Land, Limits,
+                     ReturnHome,
                      Scan, Skill, Takeoff, TakePhoto, TERMINAL)
 from .way_down import Ask, Board
 
@@ -32,6 +34,7 @@ class Phase(enum.Enum):
     RUNNING = 'running'         # executing plan[index]
     BRAKE = 'brake'             # stopping where we are before landing
     HOLD = 'hold'               # hovering for the safety pilot (_hold, _time_out)
+    EMERGENCY = 'emergency'     # a sudden battery drop: down by a checked way (emergency.py)
     LAND = 'land'               # ask PX4 to land until it does, then only watch
     DONE = 'done'               # landed and disarmed
     ABORTED = 'aborted'         # stopped commanding; PX4 or a pilot is in charge
@@ -112,6 +115,8 @@ class Output:
     gimbal: Optional[float] = None        # turn the gimbal camera to this pitch, degrees
     scan: Optional[str] = None            # capture a depth frame now, with this label
     decide: Optional[str] = None          # ask the mission layer for the next skills
+    # What a scorer needs of a sudden battery drop and what followed: (kind, fields).
+    records: List[Tuple[str, dict]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -270,7 +275,7 @@ def _wrap(angle: float) -> float:
     return (angle + math.pi) % (2 * math.pi) - math.pi
 
 
-FLYING_PHASES = (Phase.RUNNING, Phase.BRAKE, Phase.HOLD)
+FLYING_PHASES = (Phase.RUNNING, Phase.BRAKE, Phase.HOLD, Phase.EMERGENCY)
 
 
 class Mission:
@@ -351,6 +356,13 @@ class Mission:
         self._flying_out: Optional[int] = None    # the leg flown out before the way back
         # What this mission and the keeper of the ways down tell each other (way_down.py).
         self.board = Board()
+        # A charge that falls at once (docs/designs/sudden-battery-drop.md): told apart by
+        # samples of its own, and from then on flown by the emergency, not by the plan.
+        self.drop = SuddenDrop(config.battery_rate)
+        self.emergency: Optional[Emergency] = None
+        self._speed = config.max_speed   # how fast the emergency's setpoint moves
+        self._ends_by_check = False      # braking for a check of its own, which stands
+        self._at: Tuple[float, float, float] = (0.0, 0.0, 0.0)    # last heard, plan coordinates
 
     # -- public -------------------------------------------------------------
 
@@ -669,6 +681,10 @@ class Mission:
         # the others the plan's own, where they are the same (a leg to the takeoff point).
         first = {'back': 1.0, 'plan': 0.5, 'on': 0.0}
         way = min(ways, key=lambda k: ways[k] - first[k])
+        # Before anything changes: what a scorer matches with where the drone truly was.
+        out.records.append(('budget', {
+            'way': way, 'skill': self.index, 'phase': self.phase.value, 'doing': describe(skill),
+            'position': self.plan_position(s), 'charge': self.charge(s), 'why': why}))
         if way == 'plan' and isinstance(skill, GoTo):
             self._homebound = True
             out.events.append(f"{why}: on the plan's own way home already, "
@@ -889,12 +905,12 @@ class Mission:
         return None
 
     def _move_carrot(self, s: VehicleState) -> None:
-        """Move the published setpoint towards the target at max_speed."""
+        """Move the published setpoint towards the target at max_speed (or the emergency's)."""
         t, c = self._target, self._carrot
         assert t is not None and c is not None
         dt = 0.0 if self._last_t is None else min(max(s.t - self._last_t, 0.0), 0.2)
         d = math.dist((c.x, c.y, c.z), (t.x, t.y, t.z))
-        step = self.config.max_speed * dt
+        step = (self._speed if self.phase == Phase.EMERGENCY else self.config.max_speed) * dt
         if d <= step or d < 1e-6:
             self._carrot = t
         else:
@@ -907,11 +923,138 @@ class Mission:
     def step(self, s: VehicleState) -> Output:
         """Take the vehicle's state; return what to send, and what else to do, this tick."""
         out = self._step(s)
-        if self.phase in FLYING_PHASES and s.connected and s.position_valid:
-            self.board.ask = Ask(self._clock, self.plan_position(s))
+        if self.emergency is not None:
+            self._after_emergency(out)
+            self.board.ask = self.emergency.ask(self._clock)
         elif self.phase not in FLYING_PHASES:
             self.board.ask = None
+        elif s.connected and s.position_valid:
+            self.board.ask = Ask(self._clock, self.plan_position(s))
         return out
+
+    # -- a sudden battery drop --------------------------------------------------------------
+
+    def _watch_charge(self, at: float, charge: float, new: bool, out: Output) -> bool:
+        """Hold a new sample of the flight, and the time without one, to SuddenDrop."""
+        drop = self.drop
+        if drop.confirmed is not None:
+            return True              # told before, and not acted on yet (state lost, a brake)
+        before = drop.suspect
+        if new:
+            drop.take(at, charge)
+        drop.tick(self._clock)
+        if drop.confirmed is not None:
+            out.records.append(('drop', {'what': 'confirmed', 'at': drop.confirmed}))
+        elif drop.suspect != before:
+            what = 'cleared' if drop.suspect is None else 'suspect'
+            out.records.append(('drop', {'what': what, 'at': at, 'line':
+                                         drop.suspect[1] if drop.suspect else before[1]}))
+            out.events.append(f'battery: {drop.why}; the next reading settles it'
+                              if drop.suspect else
+                              f'battery: {100 * charge:.1f}%, no sudden drop after all')
+        return drop.confirmed is not None
+
+    def _sudden_drop(self, s: VehicleState, out: Output) -> None:
+        """
+        Leave the plan, whatever it was at, for the emergency (4.5, row 2): hold here.
+
+        What was flown of the leg it was on is on the way back; what was not is not.
+        """
+        assert self._target is not None
+        here = self.plan_position(s)
+        skill = self.plan[self.index]
+        reached = self.phase == Phase.RUNNING and self._arrived(s)
+        if reached and isinstance(skill, GoTo):
+            self.flown.append((skill.north, skill.east, skill.altitude))
+        elif reached and isinstance(skill, Takeoff):
+            self.flown.append((self.start[0], self.start[1], skill.altitude))
+        trail = self._trail_home(here, skill, reached)
+        why = f'a sudden battery drop: {self.drop.why}'
+        self.failure = why if self.failure is None else f'{why}; before that: {self.failure}'
+        self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        self._enter(Phase.EMERGENCY, s, out, f'{why}; stopping here, "{describe(skill)}" and all '
+                                             'that was planned is given up')
+        self.emergency = Emergency(self.board, tuple(trail), here, s.t)
+        out.records.append(('drop', {'what': 'stopping', 'position': here, 'trail': trail,
+                                     'skill': self.index + 1, 'homebound': self._homebound,
+                                     'backing_out': self._backing_out}))
+
+    def _trail_home(self, here: Tuple[float, float, float], skill: Skill, reached: bool
+                    ) -> List[Tuple[float, float, float]]:
+        """
+        Return the points to go back through from here, to above the takeoff point (4.4).
+
+        The last point reached and the way back from it (_way_back). Where the leg the
+        drone is on goes back along that way, the points of it already passed again are
+        left out: told by the leg it is, from that point on along the trail in order,
+        never by what lies near, or crosses it, or would be shorter.
+        """
+        if not self.flown:
+            return []                # still over the takeoff point, going up
+        tol = self.config.tolerance
+        last = self.flown[-1]
+        if math.dist(here, last) < tol and math.hypot(last[0] - self.start[0],
+                                                      last[1] - self.start[1]) < tol:
+            return []                # standing over it: it lands from there, as the plan would
+        way = self._way_back()
+        goal = None
+        if self.phase == Phase.RUNNING and not reached:
+            if isinstance(skill, GoTo):
+                goal = (skill.north, skill.east, skill.altitude)
+            elif isinstance(skill, ReturnHome):
+                goal = (self.start[0], self.start[1], last[2])
+        if goal is None or math.dist(goal, last) < 1e-6:
+            return [last] + way
+        length = math.dist(last, goal)
+        u = [(goal[k] - last[k]) / length for k in range(3)]
+        done = sum((here[k] - last[k]) * u[k] for k in range(3))
+        behind = 0.0
+        for i, p in enumerate(way):
+            along = sum((p[k] - last[k]) * u[k] for k in range(3))
+            off = math.dist(p, [last[k] + along * u[k] for k in range(3)])
+            if along <= behind or off > (tol if math.dist(p, goal) < tol else FLOWN_TOLERANCE):
+                break                # the way back turns off here: the leg is new ground
+            if along >= done:
+                return way[i:]
+            behind = along
+        return [last] + way
+
+    def _fly_emergency(self, s: VehicleState, out: Output) -> None:
+        """Do what the emergency says this tick: its setpoint, and PX4's landing or not."""
+        e = self.emergency
+        assert e is not None and self._target is not None and self._home is not None
+        if s.connected and s.position_valid:
+            self._at = self.plan_position(s)
+        move: Move = e.step(s.t, self._clock, self._at, s.speed)
+        if move.land and self.phase == Phase.EMERGENCY:
+            self._enter(Phase.LAND, s, out, 'the emergency asks PX4 to land')
+        elif not move.land and self.phase == Phase.LAND:
+            self._enter(Phase.EMERGENCY, s, out, 'PX4 is no longer asked to land')
+        x, y, z = self.to_ned(*move.to)
+        yaw = self._target.yaw
+        if move.face is not None:
+            yaw = math.atan2(move.face[1], move.face[0])
+        self._target = Setpoint(x, y, z, yaw)
+        self._speed = move.speed
+        if move.hold:
+            self._carrot = self._target
+
+    def _after_emergency(self, out: Output) -> None:
+        """Tell the emergency how the flight went on without it, and pass on what it said."""
+        e = self.emergency
+        assert e is not None
+        if self.phase == Phase.ABORTED and e.state != State.LANDING:
+            e.end(State.TAKEN_OVER, self.failure or '')
+        elif self.phase == Phase.ABORTED:
+            e.end(State.TAKEN_OVER, f'while PX4 was landing it: {self.failure}')
+        elif self.phase == Phase.BRAKE or (self.phase == Phase.LAND and not e.asking
+                                           and e.state != State.LANDING):
+            e.end(State.TAKEN_OVER, "by the mission's own check in flight")
+        elif self._landing_since is not None and not e.over:
+            e.end(State.LANDING, 'PX4 is landing')
+        out.events += e.events
+        out.records += [('emergency', n) for n in e.notes]
+        e.events, e.notes = [], []
 
     def _step(self, s: VehicleState) -> Output:
         out = Output()
@@ -949,9 +1092,15 @@ class Mission:
         if s.armed:
             self._armed_t = self._clock
         at = self._clock if math.isnan(s.battery_t) else s.battery_t
+        flying = self.phase in FLYING_PHASES and s.armed
+        new = False
         if not math.isnan(s.battery) and (s.armed or self._armed_t == -math.inf):
             # The rate: between the samples received flying.
-            self._reading.take(at, s.battery, self.phase in FLYING_PHASES and s.armed)
+            new = self._reading.take(at, s.battery, flying)
+        # While PX4 is not heard it is told on time as well, and acted on once it is heard.
+        unheard = self.phase in FLYING_PHASES and not s.connected
+        dropped = ((flying or unheard) and self.emergency is None
+                   and self._watch_charge(at, s.battery, new, out))
 
         # Safety checks while we are the one flying. 飞行中的安全检查。
         if self.phase in FLYING_PHASES:
@@ -973,13 +1122,19 @@ class Mission:
                 # A pilot or a PX4 failsafe switched modes: never fight it.
                 # 遥控接管或 PX4 失效保护切换了模式：不要抢回控制权。
                 self._abort(s, out, 'left offboard mode, PX4 or pilot in control')
-            elif self.phase == Phase.BRAKE:
+            elif self.phase == Phase.BRAKE and (self._ends_by_check or not dropped):
                 pass
             elif s.resets_missed > self._missed_at_home:
+                self._ends_by_check = True
                 self._brake(s, out, 'PX4 reset its position estimate in a way that could not '
                                     'be followed: the plan and the map no longer line up')
             elif self._land_requested:
+                self._ends_by_check = True
                 self._brake(s, out, 'land requested')
+            elif self.phase == Phase.EMERGENCY:
+                pass            # none of the plan's own reasons counts any more
+            elif dropped:
+                self._sudden_drop(s, out)      # before the budget, though it be due too
             elif self._battery_short(s):
                 self._low_battery(s, out)
             elif self._battery_lost(s):
@@ -1049,6 +1204,13 @@ class Mission:
             elif self._elapsed(s) > cfg.brake_timeout:
                 self._enter(Phase.LAND, s, out, f'brake timed out at {s.speed:.1f} m/s')
 
+        elif self.phase == Phase.EMERGENCY:
+            self._fly_emergency(s, out)
+
+        if self.phase == Phase.LAND:
+            e = self.emergency
+            if e is not None and e.asking and self._landing_since is None and not s.landing:
+                self._fly_emergency(s, out)     # what was found since may take the asking back
         if self.phase == Phase.LAND:
             self._land(s, out, lost_for)
 
