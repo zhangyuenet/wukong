@@ -36,6 +36,48 @@ neighbour's ground is allowed. Ordinary low-battery returns stay as they are.
 
 Section 6 gives the 21 acceptance checks, including 16 simulated flights.
 
+## Proposed revision of 2026-12-24 (awaiting the owner)
+
+Not part of the accepted design until the owner confirms it. Two points came up in the
+first flights under Gazebo. Work on the flight code has stopped for the first.
+
+**1. Limit how fast the drone turns, in every phase.** The heading sent to PX4 would turn
+at 45° per second at most, on ordinary flights too.
+
+*Why.* A turn takes its torque from the lift, and the simulated drone hovers at 83% of
+its thrust. Told to turn about at once, it spins at about 115° per second with its motors
+at their limit, and sinks. Where an ordinary return had begun a second before the drop
+was confirmed, three flights sank 0.9 to 1.5 m at the stop, to 1.3 to 1.6 m from the
+roof. AC14 asks for the margin, 2 m. Turning slowly after the drop alone (a2dee08) was
+not enough: the spin is there already, and stopping it costs as much lift (the third
+flight).
+
+| | Sank at the stop | Nearest to the roof then | A motor at its limit | Survey |
+|---|---|---|---|---|
+| As it is: `20261224-031402`, `-032228`, `-040312` | 1.54, 1.43, 0.92 m | 1.30, 1.61, 1.54 m | 116 s of 469 s (`-040312`) | 447 to 457 s |
+| Limited: `20261224-041422`, `-042322`, `-044358`, `-045259` | 0.14, 0.06, 0.07, 0.21 m | 2.53 to 2.64 m | 0.1 and 0.2 s of about 495 s (first two) | 475 and 479 s (first two) |
+
+Only the last of the four stopped amid a large turn (about 150°, 0.6 s after it began).
+
+*What it costs.* The survey takes about 5% longer. The routes, the budget rule and the
+points flown to stay as they are. The summary's "Ordinary low-battery returns stay as
+they are" would then hold for their routes and choices, not for how fast they turn.
+
+*Not chosen.* Turning on to the end at the stop (the first two flights), and stopping the
+turn there (the third): both sink. Changing PX4's own limit (`MC_YAWRATE_MAX`): the same
+effect on every flight, but set on the vehicle, where the mission's tests do not see it.
+
+*What would change.* Section 4.4, "The heading": in every phase, not only from the drop
+on. AC13: the survey takes at most 10% longer than on the kept flights. A unit test holds
+the heading sent to the limit on an ordinary leg, a way back, a brake and an emergency.
+
+**2. What AC13 calls a pass.** It asks for PASS from an `OFFLINE=1` flight, which cannot
+give one: no photo is judged without the model. Proposed: the inspection is complete and
+lands at home, every stretch of gutter is photographed or reported as not inspected, no
+drop is told, the margins are kept, and the decision times stay within AC13's bounds.
+Nothing in this work touches how a photo is judged. The other choice is one flight a
+scene with the model, which costs API calls.
+
 ## 1. Problem
 
 Wukong normally goes home when the remaining charge can just cover the trip, a
