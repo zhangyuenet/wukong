@@ -33,7 +33,7 @@
 #                                           # one, 20% a second (a pack's fault): the drone
 #                                           # must come down where it safely can; scored by
 #                                           # sim/fault_check.py drop
-#   BATTERY_DROP=0.4 BATTERY_STEP=turnabout ./scripts/eval_m2.sh basic
+#   BATTERY=1500 BATTERY_DROP=0.4 BATTERY_STEP=turnabout ./scripts/eval_m2.sh basic
 #                                           # and there as the drone flies away on a long
 #                                           # leg among the photos: it turns about for home
 #                                           # as the drop is confirmed (sim/turnabout.py)

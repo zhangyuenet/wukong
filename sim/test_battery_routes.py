@@ -105,13 +105,18 @@ def test_early_stays_over_the_takeoff_point():
     """Its reading is lost while the drone waits there; poses 1.5 m off, or none, fail it."""
     case = battery_routes.cases()['early']
     m, v, lost = Mission(case['plan'], case['config']), SlowVehicle(), None
+    due, rows = math.inf, []
     poses = evaluate.TruePoses.__new__(evaluate.TruePoses)
     poses.rows = []
     for i in range(int(200 / DT)):
-        if lost is None and case['when'](m):
+        if due == math.inf and case['when'](m):
+            due = v.s.t + case['after']
+        if lost is None and v.s.t >= due:
             lost = v.s.t
         if i % int(1.0 / DT) == 0 and lost is None:
             sample = v.s.t, 1.0 - v.s.t / battery_routes.BASE
+            rows.append({'at': v.s.t, 'charge': sample[1], 'armed': v.s.armed,
+                         'phase': m.phase.value})
         v.s = dataclasses.replace(v.s, battery=sample[1], battery_t=sample[0])
         poses.rows.append({'n': v.s.x, 'e': v.s.y})
         v.apply(m.step(v.s))
@@ -119,6 +124,10 @@ def test_early_stays_over_the_takeoff_point():
             break
     assert m.finished and v.s.landed and lost is not None
     assert m.failure.startswith('no battery reading for 5 s and no rate measured')
+    # Enough was heard to be held to a drop's line.
+    said, problems = drop_check.no_drop(drop_check.Trace(
+        {'battery': rows, 'end': [{'t': v.s.t}]}, []))
+    assert said and problems == []
     assert battery_routes.strayed(case, poses) == []
     poses.rows.append({'n': 0.0, 'e': -1.5})
     for wrong in (poses, None):

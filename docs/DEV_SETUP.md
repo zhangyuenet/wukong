@@ -691,9 +691,10 @@ with and PX4's worst battery warning.
   drone must stop and come down by the soonest way that is good
   (docs/OBSTACLE_AVOIDANCE.md, L5). The flight is scored on the simulation's truth by
   `sim/fault_check.py drop <run>/<scene>` (written to `fault.txt`).
-- `BATTERY_DROP=0.4 BATTERY_STEP=turnabout` on `basic`: the drop comes as the drone flies
-  away on a long leg among the photos, so that it is turning about for home when the drop
-  is confirmed (`sim/turnabout.py`). A flight that missed the turn is flown again.
+- `BATTERY=1500 BATTERY_DROP=0.4 BATTERY_STEP=turnabout` on `basic`: the drop comes as
+  the drone flies away on a long leg among the photos, so that it is turning about for
+  home when the drop is confirmed (`sim/turnabout.py`). The default battery is too full
+  for its first low reading to turn the drone. A flight that missed the turn is flown again.
 - `KEEPER_STOP=descent` with it: the thread that checks the ways falls silent as the
   descent begins. The drone stands a second and goes on down the column it had checked.
 - `python3 sim/plain_check.py <run>/<scene>` judges a flight with no fault and no model
