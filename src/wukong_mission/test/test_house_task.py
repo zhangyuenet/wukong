@@ -921,6 +921,29 @@ def _bare(cells, margin=3.0):
     return HeightField((0.0, 0.0), 0.5, {c: 9.0 for c in cells}, SEEN_BARE, margin=margin)
 
 
+def test_a_way_down_keeps_the_survey_s_margin_from_a_bare_crown(monkeypatch):
+    """
+    The photos are planned with less from a bare crown; the ways down are not.
+
+    Before a decision there are no zones of what was seen, and the keeper gives no way.
+    """
+    t = HouseTask(world(), GutterRequest('x', 'nearest', []), (0.0, 0.0), '/tmp', FakeJudge(),
+                  'x', facing=0.0)
+    assert not t.zones_seen()
+    wall = HeightField((0.0, 0.0), 0.5, {(60, 60): 5.0}, 'buildings', margin=None)
+    planned = t._limits((_bare([(20, 20)]), wall))
+    monkeypatch.setattr(t, '_decided', lambda label, pose: ([], planned, ''))
+    assert t.on_decide('continue', (0.0, 0.0, 6.0, 0.0))[1] is planned
+    assert t.zones_seen()
+    kept = t.way_limits()
+    wide = t.world.limits.tree_margin + t.survey.bare_clear
+    assert [z.margin for z in kept.no_fly if z in planned.no_fly] == [
+        z.margin for z in planned.no_fly if z.name != 'bare crowns (seen)']
+    bare = [z for z in kept.no_fly if z.name == 'bare crowns (seen)']
+    assert [(z.margin, z.cells) for z in bare] == [(wide, {(20, 20): 9.0})]
+    assert len(kept.no_fly) == len(planned.no_fly)
+
+
 def test_a_bare_crown_s_side_seen_only_in_flight_keeps_its_margin():
     """
     A branch of a bare crown seen only in flight keeps its margin, though the 1.5 m swept is free.

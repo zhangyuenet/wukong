@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from .battery import ChargeReading
 from .skills import (check_plan, Decide, describe, GoTo, Hover, Land, Limits, ReturnHome,
                      Scan, Skill, Takeoff, TakePhoto, TERMINAL)
+from .way_down import Ask, Board
 
 
 class Phase(enum.Enum):
@@ -348,6 +349,8 @@ class Mission:
         self._back_time: Tuple[object, float] = (None, 0.0)
         self._homebound = False     # found on the plan's own way home, the shortest: fly on
         self._flying_out: Optional[int] = None    # the leg flown out before the way back
+        # What this mission and the keeper of the ways down tell each other (way_down.py).
+        self.board = Board()
 
     # -- public -------------------------------------------------------------
 
@@ -902,6 +905,15 @@ class Mission:
     # -- main loop ----------------------------------------------------------
 
     def step(self, s: VehicleState) -> Output:
+        """Take the vehicle's state; return what to send, and what else to do, this tick."""
+        out = self._step(s)
+        if self.phase in FLYING_PHASES and s.connected and s.position_valid:
+            self.board.ask = Ask(self._clock, self.plan_position(s))
+        elif self.phase not in FLYING_PHASES:
+            self.board.ask = None
+        return out
+
+    def _step(self, s: VehicleState) -> Output:
         out = Output()
         cfg = self.config
         self._clock = s.t        # the link's clock, waits and all: the battery's (charge)

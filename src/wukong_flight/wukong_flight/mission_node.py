@@ -177,6 +177,11 @@ class MissionNode(Node):
                 f'speed={state.speed:.1f} armed={state.armed} offboard={state.offboard}'
                 + ('' if math.isnan(state.battery) else f' battery={100 * state.battery:.0f}%'))
 
+    def note(self, kind: str, **fields: object) -> None:
+        """Add a record to the flight's trace, if one is kept and has begun; from any thread."""
+        if self.trace is not None:
+            self.trace.add(kind, **fields)
+
     def _record(self, state, out) -> None:
         """Add the tick to the flight's trace: from the first tick flying to the last."""
         m = self.mission

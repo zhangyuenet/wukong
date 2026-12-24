@@ -42,6 +42,7 @@ from .classify import Classification, ModelClassifier, RecordedClassifier, Truth
 from .house_task import HouseTask
 from .inspection import WHOLE_HOME
 from .judge import FakeJudge, ModelJudge, Verdict
+from .keeper import Keeper
 from .planner import (GutterPlanner, ModelPlanner, OfflineGutterPlanner, Plan, PlanningError,
                       ScriptedPlanner)
 from .replay import Recorder
@@ -242,7 +243,12 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     # 记录每次决策的输入，以便离线重做（sim/decision_replay.py）。
     recorder = Recorder(task, args.map_path)
     task.attach(node, record_depth=True)
+    # The ways down, kept ready for a sudden battery drop (keeper.py).
+    keeper = Keeper(task, node.mission.board, log=node.get_logger().warn,
+                    on_round=lambda r: node.note('keeper', **dataclasses.asdict(r)))
+    keeper.start()
     flight_ok = spin_mission(node)
+    keeper.close()
     mission = node.mission
     say(f"[run_task] PX4's messages: {node.link.describe_arrivals()}")
     _save_flight_frames(task.depth, out_dir, say)
