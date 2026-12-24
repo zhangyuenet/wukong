@@ -232,6 +232,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('--turnabout', action='store_true',
                     help='drop: flown with BATTERY_STEP=turnabout, and held to it')
     args = ap.parse_args(argv)
+    if args.fault != 'drop' and (args.keeper_stop or args.turnabout):
+        ap.error('--keeper-stop and --turnabout are for drop')
     with open(os.path.join(args.run, 'mission', 'report.json'), encoding='utf-8') as f:
         report = json.load(f)
     with open(os.path.join(args.run, 'truth.json'), encoding='utf-8') as f:

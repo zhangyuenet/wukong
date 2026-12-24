@@ -697,6 +697,7 @@ with and PX4's worst battery warning.
   for its first low reading to turn the drone. A flight that missed the turn is flown again.
 - `KEEPER_STOP=descent` with it: the thread that checks the ways falls silent as the
   descent begins. The drone stands a second and goes on down the column it had checked.
+  Scored with `sim/fault_check.py drop --keeper-stop`, which the script passes on.
 - `python3 sim/plain_check.py <run>/<scene>` judges a flight with no fault and no model
   (`OFFLINE=1`): every gutter photographed, the margins, no drop told, and the time of the
   survey and the decisions against flights from before.

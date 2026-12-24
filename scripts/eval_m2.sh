@@ -75,6 +75,10 @@ if [ -n "${BATTERY_DROP:-}" ] && [ -z "${BATTERY_STEP:-}" ]; then
     echo "[eval] BATTERY_DROP needs BATTERY_STEP, the moment of the drop" >&2
     exit 2
 fi
+if [ -z "${BATTERY_DROP:-}" ] && { [ -n "${KEEPER_STOP:-}" ] || [ "${BATTERY_STEP:-}" = turnabout ]; }; then
+    echo "[eval] KEEPER_STOP and BATTERY_STEP=turnabout need BATTERY_DROP: only a drop is scored for them" >&2
+    exit 2
+fi
 
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2
@@ -278,7 +282,8 @@ for sc in "${scenarios[@]}"; do
         fault=battery
         [ -n "${BATTERY_DROP:-}" ] && fault=drop
         how=()
-        [ "${BATTERY_STEP:-}" = turnabout ] && how=(--turnabout)
+        [ "${BATTERY_STEP:-}" = turnabout ] && how+=(--turnabout)
+        [ -n "${KEEPER_STOP:-}" ] && how+=(--keeper-stop)
         if python3 "$ROOT/sim/fault_check.py" "$fault" "$log" "${how[@]}" > "$log/fault.txt" 2>&1; then
             result[$sc]="PASS"
         else

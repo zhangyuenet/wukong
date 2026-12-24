@@ -34,7 +34,8 @@ ZONE = {'house': 2.5, 'leaf': 3.5, 'bare': 5.0}      # m: the margin and 1 m, 0.
 BESIDE = {k: v + 0.5 for k, v in ZONE.items()}       # ... and with nothing allowed
 OVER_START = 0.5         # m
 NEARER = 0.7             # m, along the first leg, from what the drone began beside
-OFF_LINE = 0.5           # m from the column's line, and what position error adds to it
+OFF_LINE = 0.5           # m from the column's line, by the true poses: AC19
+STAND = 1.0              # s it may stand for a silent keeper: AC19
 DRIFT = 1.0              # m the estimate the mission flies by may be off the truth
 CLOSED_RADIUS, LOWER = 2.0, 0.5
 GAP, STEP = 0.3, 0.1                     # s: AC8
@@ -406,19 +407,50 @@ def timing(trace: Trace, confirmed: float) -> Tuple[List[str], List[str]]:
     return said, problems
 
 
-def silent_keeper(trace: Trace, note: str, lines: Sequence[str]) -> Tuple[List[str], List[str]]:
-    """Judge the flight with the keeper stopped at the descent (AC19)."""
-    notes = trace.of('emergency')
+def silent_keeper(trace: Trace, rows: Sequence[dict], end: float, note: str,
+                  lines: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """
+    Judge the flight with the keeper stopped at the descent (AC19).
+
+    The stand is timed by the trace's ticks: it ends at the first one STAND after it
+    began, or sooner. The line is the one over the place the way named, and the drone is
+    held to it by its true poses, from the beginning of the descent to the ground.
+    """
     if not any('[keeper] silent from here on' in x for x in lines):
         return [], ['KEEPER NOT STOPPED: the log does not say so']
-    stood = [r['seconds'] for r in notes if r['what'] == 'stood']
-    out = [f'the keeper fell silent: stood {sum(stood):.1f} s, then on down']
+    notes = trace.of('emergency')
+    states = [(r['t'], r['state']) for r in notes if r['what'] == 'state']
+    downs = [k for k, (_, x) in enumerate(states) if x in ('descending', 'last descending')]
+    taken = [r for r in notes if r['what'] == 'way']
+    if not downs or not taken:
+        return [], ['NO DESCENT of a way in the trace']
+    said, problems, down = [], [], states[downs[-1]][0]
+    if [x for _, x in states[downs[-1] + 1:]] != ['landing']:
+        problems.append('NOT DOWN THE COLUMN: the descent it fell silent in did not end in '
+                        'the landing')
     if not [r for r in notes if r['what'] == 'silent']:
-        return out, ['SILENCE: the mission never noticed it']
-    if sum(stood) > 1.2:
-        return out, [f'SILENCE: it stood {sum(stood):.1f} s (at most 1)']
-    return out, [] if 'silent' in note else ['NOT HONEST: the report does not say that the '
-                                             'keeper fell silent']
+        problems.append('SILENCE: the mission never noticed it')
+    stands = [r['t'] for r in notes if r['what'] == 'waiting' and r['t'] >= down]
+    if len(stands) > 1:
+        problems.append(f'SILENCE: it stood {len(stands)} times')
+    for t0 in stands:
+        t1 = min((r['t'] for r in notes if r['what'] in ('stood', 'state') and r['t'] > t0),
+                 default=end)
+        said.append(f'the keeper fell silent: stood {t1 - t0:.2f} s, then on down')
+        if [r for r in trace.of('tick') if t0 + STAND + 1e-4 <= r['t'] < t1 - 1e-4]:
+            problems.append(f'SILENCE: it stood {t1 - t0:.2f} s (at most {STAND:g}, and the '
+                            'tick that ends it)')
+    place = ([taken[-1]['start']] + taken[-1]['legs'])[-1]
+    p = between(rows, down, end)
+    if not len(p):
+        return said, problems + ['NO TRUE POSES of the descent']
+    off = float(np.hypot(p[:, 0] - place[0], p[:, 1] - place[1]).max())
+    said.append(f'down within {off:.2f} m of the line of its column (at most {OFF_LINE:g})')
+    if off > OFF_LINE:
+        problems.append(f'OFF THE LINE: {off:.2f} m from it in the descent')
+    if 'silent' not in note:
+        problems.append('NOT HONEST: the report does not say that the keeper fell silent')
+    return said, problems
 
 
 def built(scene: Scene, rows: Sequence[dict]) -> Tuple[List[str], List[str]]:
@@ -472,7 +504,7 @@ def drop(run: str, report: dict, truth: dict, poses: Optional[evaluate.TruePoses
     for s, p in (built(scene, rows), ways(trace, rows, scene, end),
                  ending(trace, rows, scene, end, note),
                  timing(trace, told[0]),
-                 silent_keeper(trace, note, lines) if keeper_stop else ([], []),
+                 silent_keeper(trace, rows, end, note, lines) if keeper_stop else ([], []),
                  turnabout.met(trace, rows, told[0]) if turning else ([], [])):
         said += s
         problems += p

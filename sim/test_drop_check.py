@@ -340,9 +340,10 @@ def test_the_silence_after_px4_is_seen_landing_fails_nothing(made):
 def _silent(m, stood=1.0, noticed=True, said=True):
     m.stop = True
     m.lines = ['[keeper] silent from here on (a test)']
-    m.notes += [('emergency', 52.0, {'what': 'stood', 'seconds': stood})]
+    m.notes += [('emergency', 51.0, {'what': 'waiting'}),
+                ('emergency', 51.0 + stood, {'what': 'stood', 'seconds': 1.0})]
     if noticed:
-        m.notes += [('emergency', 52.0, {'what': 'silent'})]
+        m.notes += [('emergency', 51.0 + stood, {'what': 'silent'})]
     if said:
         m.report['flight_note'] = NOTE + '; the keeper fell silent on the way down'
 
@@ -350,15 +351,62 @@ def _silent(m, stood=1.0, noticed=True, said=True):
 def test_a_keeper_silent_in_the_descent(made):
     """AC19: stood a second at most, noticed, reported; and stopped at all."""
     _silent(made)
-    assert not made.score()[1]
-    for wrong, why in (({'stood': 1.5}, 'SILENCE: it stood'), ({'noticed': False}, 'SILENCE'),
+    said, problems = made.score()
+    assert not problems
+    assert 'the keeper fell silent: stood 1.00 s, then on down' in said
+    assert 'down within 0.00 m of the line of its column (at most 0.5)' in said
+    # By the ticks, whatever the mission says of its seconds.
+    for wrong, why in (({'stood': 1.1}, 'SILENCE: it stood 1.10 s'),
+                       ({'noticed': False}, 'SILENCE: the mission never'),
                        ({'said': False}, 'NOT HONEST: the report does not say that the')):
         m = Made(made.tmp)
         _silent(m, **wrong)
-        assert any(p.startswith(why) for p in m.score()[1]), wrong
+        problems = m.score()[1]
+        assert len(problems) == 1 and problems[0].startswith(why), (wrong, problems)
     m = Made(made.tmp)
     m.stop = True
     assert m.score()[1] == ['KEEPER NOT STOPPED: the log does not say so']
+
+
+def test_a_stand_ends_at_the_first_tick_after_its_second(made):
+    """AC19: a second is over at a tick, 0.05 s or a slow one later, and not at the next."""
+    _silent(made, stood=1.049)
+    assert not made.score()[1]
+
+
+def test_a_second_stand_is_one_too_many(made):
+    _silent(made, stood=0.6)
+    made.notes += [('emergency', 52.5, {'what': 'waiting'}),
+                   ('emergency', 53.0, {'what': 'stood', 'seconds': 0.5})]
+    assert made.score()[1] == ['SILENCE: it stood 2 times']
+
+
+@pytest.mark.parametrize('off,fails', [(0.45, False), (0.55, True)])
+def test_the_descent_is_held_to_its_line_by_the_true_poses(made, off, fails):
+    """AC19: beside the line half way down and back over the place at the ground."""
+    _silent(made)
+    made.path[7:7] = [(52, 0, 20 + off, 3.0)]
+    problems = made.score()[1]
+    assert len(problems) == fails and all(p.startswith('OFF THE LINE: 0.5') for p in problems)
+    # What an ordinary drop flight is not held to.
+    made.stop = False
+    assert not made.score()[1]
+
+
+def test_a_silent_descent_that_does_not_end_in_the_landing_fails(made):
+    """AC19: gone back up and home, it did not land at the place its way named."""
+    _silent(made)
+    made.notes += [('emergency', 53.0, {'what': 'state', 'state': 'back'}),
+                   ('emergency', 53.5, {'what': 'state', 'state': 'back descending'})]
+    assert [p for p in made.score()[1] if p.startswith('NOT DOWN THE COLUMN')]
+
+
+def test_what_only_a_drop_is_held_to_is_refused_elsewhere():
+    """A flag that would be left unread is an error, not a pass."""
+    for flag in ('--keeper-stop', '--turnabout'):
+        with pytest.raises(SystemExit) as why:
+            fault_check.main(['battery', 'nowhere', flag])
+        assert why.value.code == 2
 
 
 # -- the ordinary return's charge (AC12c) -----------------------------------------------------
