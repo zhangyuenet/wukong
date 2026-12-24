@@ -1,10 +1,10 @@
 # Landing safely after a sudden battery drop
 
-**Design for review · M4 simulation.** Implementation awaits review and the owner's
-approval. Section 5 lists the decisions, including the proposed exception for
-`AwaitTakeover`. Sections 4.4 and 4.5 define when control changes hands. Section 6
-gives the tests, including worked examples for the battery budget and the timing
-of a drop.
+**Design for review · M4 simulation.** The owner approved the `AwaitTakeover`
+timeout exception in section 5, item 6. Implementation still awaits review of
+the full design and the owner's go-ahead. Sections 4.4 and 4.5 define when
+control changes hands. Section 6 gives worked examples for the battery budget
+and the timing of a drop.
 
 ## 1. Problem
 
@@ -492,8 +492,8 @@ found ahead or below is what forbids one. It has two parts, and the first has it
   and starts no move again whatever comes later. It ends when the vehicle is no
   longer the rule's (row 23).
 
-`AwaitTakeover` requires an explicit owner decision (section 5, item 6). We
-propose a simulation-only exception to [the timeout rule](../CONVENTIONS.md#6-safety-coding-rules).
+In simulation, only the hold in `AwaitTakeover` is exempt from
+[the timeout rule](../CONVENTIONS.md#6-safety-coding-rules) under this design.
 A timeout cannot make a blocked column safe. The autonomous search ends after
 the bounded attempts above. The hold can continue until takeover, with the
 existing checks in section 4.5 still active. PX4 may then return or land under
@@ -712,8 +712,7 @@ places `may_land` gives: AC11.
   does not last PX4's action takes it: today's behaviour, and the next design's
   subject (section 2).
 
-**Decisions for review.** These choices apply to the simulator. Implementation
-requires owner approval, including the exception in item 6.
+**Design decisions.** These choices apply to the simulator.
 
 1. Use the provisional threshold of ten percentage points below the predicted
    charge. Confirm on the next sample or after 2 s of silence as in section 4.4.
@@ -724,9 +723,11 @@ requires owner approval, including the exception in item 6.
 4. Add 1 m to each clearance margin for open space.
 5. Leave continuous drain below the drop threshold to the existing budget.
    A separate design will address insufficient range without a sudden drop.
-6. **Proposed timeout exception.** When no safe route is known, wait at most
-   5 s for one last route. On failure enter `AwaitTakeover` as defined in
-   section 4.4. The flight has failed. The existing flight checks still apply.
+6. **Timeout exception approved by the owner on 2026-12-23.** In `NoWay`,
+   wait at most 5 s for one last route. If none is taken or that route fails,
+   enter `AwaitTakeover`. The hold has no timeout. It ends on takeover or
+   when an existing flight check ends emergency control (section 4.5, row 23).
+   The flight counts as a failure. All other time limits remain in force.
 7. Keep drop detection enabled throughout acceptance. Use a 150 s default for
    `BATTERY_FAST` and adapt the inputs of ordinary return tests (section 6.1).
 
