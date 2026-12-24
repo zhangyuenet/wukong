@@ -196,11 +196,11 @@ def cases() -> dict:
         'early': {
             'plan': [Takeoff(5), GoTo(-25, 0, 5), GoTo(-25, -25, 5), Hover(30), ReturnHome()],
             'config': MissionConfig(), 'deaf': math.inf, 'limit': 30.0, 'stay': 1.0,
-            # Well into the wait: a sample must be 10 s old for drop_check to hold the
-            # readings to anything; the climb takes 7 s, and the drain is known at 20 s.
-            'after': 10.0,
-            'when': lambda m: bool(m.flown) and m.phase == Phase.RUNNING,
-            'see': ['the charge is not heard',
+            # 15 s after the takeoff begins, amid the wait: it is up after 7 s, and the
+            # drain is known at 20 s. Any sooner, and drop_check has too few readings
+            # 10 s old to hold the flight to anything.
+            'when': lambda m: m.phase == Phase.RUNNING, 'after': 15.0,
+            'see': ['waiting here until the drain', 'the charge is not heard',
                     'no battery reading for 5 s and no rate measured .*: back the way it came'],
             'never': [TURN, 'no battery reading for 30 s', 'nobody took over']},
         'ground': {

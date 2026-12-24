@@ -1065,7 +1065,8 @@ flown without turning, a wait of 50 s, a hold on another leg, a turn for the bat
 seconds than budgeted, and a budget that is not the sum. The other routes' scorer must fail
 a way home that cuts a corner (`away` and `hold`, the two with corners).
 
-`early` now loses its reading over the takeoff point, 10 s into the wait for the drain.
+`early` now loses its reading over the takeoff point, 15 s after the takeoff began, while the drone
+waits for its drain.
 It must still land 5 s after the last sample, and never be more than 1 m from that point.
 
 **Judging the input.** Write a trace from takeoff through landing with start
