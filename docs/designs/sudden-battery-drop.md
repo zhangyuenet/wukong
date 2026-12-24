@@ -1,10 +1,9 @@
 # Landing safely after a sudden battery drop
 
-**Design for review · M4 simulation.** The owner approved the `AwaitTakeover`
-timeout exception in section 5, item 6. Implementation still awaits review of
-the full design and the owner's go-ahead. Sections 4.4 and 4.5 define when
-control changes hands. Section 6 gives worked examples for the battery budget
-and the timing of a drop.
+**M4 simulation.** The owner accepted this design and gave the go-ahead to
+implement it on 2026-12-23, with the `AwaitTakeover` timeout exception in section 5,
+item 6. Sections 4.4 and 4.5 define when control changes hands. Section 6 gives
+worked examples for the battery budget and the timing of a drop.
 
 ## Summary
 
