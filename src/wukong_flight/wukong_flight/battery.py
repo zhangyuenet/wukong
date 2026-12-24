@@ -79,6 +79,16 @@ class ChargeReading:
                  if t1 - t0 >= self.measure]
         return max(rates, default=0.0)
 
+    def timed(self) -> bool:
+        """
+        Whether samples of the flight lie measure seconds apart: its rate is its own now.
+
+        Not whether a rate came of them: a charge told in whole percent may not have
+        fallen yet, and is then one that is spent slowly.
+        """
+        return (self._first is not None
+                and self._samples[-1][0] - self._first[0] >= self.measure)
+
     def rate(self) -> float:
         """Return the rate a sample is reckoned on with: the highest there is a reason for."""
         return max(self.top, self.default)

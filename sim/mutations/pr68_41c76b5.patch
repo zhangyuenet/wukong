@@ -4,35 +4,36 @@ For sim/mutation_check.py battery (docs/designs/sudden-battery-drop.md, AC7).
 
 --- a/src/wukong_flight/wukong_flight/mission.py
 +++ b/src/wukong_flight/wukong_flight/mission.py
-@@ -352,6 +352,7 @@
-             config.battery_fresh, config.battery_silent)
+@@ -372,6 +372,7 @@
          self._armed_t = -math.inf        # when PX4 was last seen armed
-         self._back_time: Tuple[object, float] = (None, 0.0)
+         self._back: Tuple[int, List[GoTo]] = (-1, [])      # the way back from the last point
+         self._ways: Tuple[object, List[GoTo], Optional[List[GoTo]]] = (None, [], None)
 +        self._by_plan = False
          self._homebound = False     # found on the plan's own way home, the shortest: fly on
          self._flying_out: Optional[int] = None    # the leg flown out before the way back
          # What this mission and the keeper of the ways down tell each other (way_down.py).
-@@ -541,8 +542,17 @@
-                        + math.dist(self.plan_position(s), last) / cfg.max_speed
-                        + cfg.battery_stop + self._way_time([last] + self._way_back()))
+@@ -565,8 +566,18 @@
+             # from home was budgeted 80 s, and the hold and the way back took 196 s).
+             seconds = max(0.0, cfg.handover_wait - self._elapsed(s)) + self._time_back(s)
              return self.drain(s) * seconds, seconds
 -        ways = self._ways_home(s)
 -        seconds = min(t for k, t in ways.items() if k != 'back') + cfg.handover_wait
 +        t = self._target
-+        there = math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) / cfg.max_speed
 +        off = (0.0, 0.0) if self.frame == 'local' else (self._home.x, self._home.y)
 +        goal = (round(t.x - off[0], 2), round(t.y - off[1], 2), round(self._home.z - t.z, 2))
++        there = self._leg_time(self.plan_position(s), goal, self._carrot.yaw, t.yaw)
 +        home = math.hypot(goal[0] - self.start[0], goal[1] - self.start[1]) < cfg.tolerance
-+        way = [goal] if home else [goal] + self._way_back(self.flown + [goal])
-+        back = self._way_time(way)
-+        rest = None if home else self._rest_home(goal)
++        way = [] if home else self._way_back(self.flown + [goal])
++        back = self._way_time(goal, t.yaw, self._legs_through(goal, way))
++        legs = None if home else self._rest_home(goal)
++        rest = None if legs is None else self._way_time(goal, t.yaw, legs)
 +        self._by_plan = home or (rest is not None and rest < back - 1.0)
 +        seconds = (there + (rest if self._by_plan and rest is not None else back)
 +                   + cfg.handover_wait)
          return self.drain(s) * seconds, seconds
  
      def _ways_home(self, s: VehicleState) -> Dict[str, float]:
-@@ -613,7 +623,7 @@
+@@ -667,7 +678,7 @@
      def _battery_short(self, s: VehicleState) -> bool:
          """Whether the charge left no longer covers going on and coming home (battery_needed)."""
          charge = self.charge(s)
@@ -41,7 +42,7 @@ For sim/mutation_check.py battery (docs/designs/sudden-battery-drop.md, AC7).
              return False
          cfg = self.config
          return charge - self.battery_needed(s)[0] < cfg.battery_reserve + cfg.battery_margin
-@@ -650,7 +660,22 @@
+@@ -704,7 +715,22 @@
  
      def _battery_lost(self, s: VehicleState) -> str:
          """Say why a flight with no reading can no longer go on, '' where it can."""
@@ -65,7 +66,7 @@ For sim/mutation_check.py battery (docs/designs/sudden-battery-drop.md, AC7).
  
      def _low_battery(self, s: VehicleState, out: Output, why: str = '') -> None:
          """
-@@ -674,18 +699,18 @@
+@@ -728,18 +754,18 @@
                     f'{6000 * self.drain(s):.1f}% a minute, to land with '
                     f'{100 * self.config.battery_reserve:.0f}%')
          skill = self.plan[self.index]
@@ -92,7 +93,7 @@ For sim/mutation_check.py battery (docs/designs/sudden-battery-drop.md, AC7).
              self._homebound = True
              out.events.append(f"{why}: on the plan's own way home already, "
                                f'{ways["plan"]:.0f} s to the ground; flying on')
-@@ -721,7 +746,7 @@
+@@ -775,7 +801,7 @@
          why = f'skill {self.index + 1} timed out'
          if self._test_left >= 0:
              why += f' (for a test: leg {self._legs}, MissionConfig.time_out_at_leg)'

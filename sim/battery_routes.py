@@ -29,6 +29,9 @@ mission itself reckons (Drain); what it then decides is judged without it:
            the way it came, at once
     hold   holding for the pilot after a leg home timed out: the wait is cut
            short and the way back flown
+    turns  thirteen legs of 1 to 2 m (the last one 4 m) that turn about, the last timed
+           out; a steady drain on which the pilot's wait is flown out whole; then back the
+           way it came, thirteen legs that turn about, in the time budgeted for it
     blind  the reading stops in a long hover, 4% of a charge before the budget's line,
            on a battery of 400 s that drains steadily: the drone turns by the
            charge reckoned from the last reading, before 30 s of silence send it
@@ -65,6 +68,12 @@ FAR = 0.12             # of a charge above the line, until the plan's last hover
 ON_LEG = 1.0           # m the true drone may be off the leg or point it decides on
 ON_WAY = 2.0           # m, off the way flown after it (a flight's estimate drifts 1.5 m)
 TURN = 'battery at .*%: '
+# turns: the drone faces a leg it flies to within FACING (degrees) before it is at its end,
+# NEAR_END (m) or less from it; the wait is WAIT s and no more than a second longer; and
+# the budget is the sum done here, by the speeds of section 6.2, to within a second.
+FACING, NEAR_END = 20.0, 1.0
+WAIT = 60.0
+LEVEL, ABOUT, STOP, LANDING = 3.0, 45.0, 2.0, 0.4
 
 
 class Drain:
@@ -122,7 +131,19 @@ def cases() -> dict:
     from wukong_flight.mission import MissionConfig, Phase
     from wukong_flight.skills import GoTo, Hover, ReturnHome, Takeoff
     square = [Takeoff(5), GoTo(-25, 0, 5), GoTo(-25, -25, 5), GoTo(0, -25, 5)]
+    # From side to side, 1.5 m across and 0.4 m on, facing the way they go; then 4 m.
+    teeth = [(0.0, 0.0)] + [(-0.4 * k, -1.5 * (k % 2)) for k in range(1, 13)]
+    ends = teeth[1:] + [(-5.2, -4.0)]
+    saw = [GoTo(*b, 5, look_at=(2 * b[0] - a[0], 2 * b[1] - a[1]))
+           for a, b in zip(teeth, ends)]
     return {
+        'turns': {
+            'plan': [Takeoff(5), *saw, ReturnHome()],
+            'config': MissionConfig(time_out_at_leg=1), 'base': 300,
+            'held': 13, 'leg': [teeth[-1], ends[-1]], 'then': teeth[::-1], 'up': 5.0,
+            'see': ['-> hold .*timed out',
+                    'nobody took over in 60 s: back the way it came, 13 leg'],
+            'never': [TURN]},
         'loop': {
             'plan': [Takeoff(5), GoTo(-8, 0, 5), GoTo(-8, -6, 5), GoTo(-33, -6, 5),
                      GoTo(-33, 0, 5), Hover(60), Hover(30), GoTo(-8, 0, 5), Hover(30),
@@ -252,8 +273,9 @@ def fly(name: str, trace: Optional[str] = None) -> int:
         node.link.battery_deaf = False       # the charge it lands with is to be heard
         log.info(f'the charge is heard again, after {time.monotonic() - t0:.1f} s')
     drain(case.get('base', BASE))
-    threading.Thread(target=fall if 'deaf' in case or case.get('ground') else spend,
-                     daemon=True).start()
+    if 'when' in case:
+        threading.Thread(target=fall if 'deaf' in case or case.get('ground') else spend,
+                         daemon=True).start()
     try:
         return 0 if spin_mission(node) else 1
     finally:
@@ -316,6 +338,66 @@ def judge_route(case: dict, trace: 'object', poses: 'object') -> Tuple[List[str]
     return said, problems
 
 
+def judge_turns(case: dict, trace: 'object', poses: 'object') -> Tuple[List[str], List[str]]:
+    """
+    Return (what was measured, what failed) of a way home of short legs that turn about.
+
+    Nothing is decided for the battery here: the way home begins when the wait for the pilot
+    is over. A track is no proof on legs this short, all of it lies within 2 m of a straight
+    line home; the heading is. Each leg back faces the other way from the one before, so
+    the true heading must come round to each of them in turn, near that leg's end. The
+    seconds flown and budgeted are both from the end of the wait to disarmed.
+    """
+    if 'held' not in case:
+        return [], []
+    hold, back = trace.of('hold'), trace.of('return')
+    problems = [f'ANOTHER DECISION: turned for the battery, "{r["way"]}", {r["phase"]}: the '
+                'wait was not to be cut short' for r in trace.of('budget')]
+    if len(hold) != 1 or len(back) != 1 or not trace.of('end'):
+        return [], problems + [f'NO SUCH WAY HOME: {len(hold)} hold(s) and {len(back)} way(s) '
+                               'back recorded, one of each expected']
+    began, ended = back[0]['t'], trace.of('end')[-1]['t']
+    if hold[0]['skill'] != case['held'] or 'timed out' not in hold[0]['why']:
+        problems.append(f'ANOTHER HOLD: on skill {hold[0]["skill"] + 1}, "{hold[0]["why"]}", not '
+                        f'skill {case["held"] + 1} timed out')
+    waited = began - hold[0]['t']
+    if not WAIT <= waited + 0.1 <= WAIT + 1.1:
+        problems.append(f'NOT WAITED OUT: {waited:.1f} s, not {WAIT:.0f} s')
+    after = [r for r in poses.rows if began <= r['t'] <= ended] if poses is not None else []
+    if not after or after[0]['t'] - began > 1.0:
+        return [], problems + ['NO TRUE POSE where the way home began']
+    here = after[0]['n'], after[0]['e']
+    d = off_way(case['leg'], *here)
+    if d > ON_LEG:
+        problems.append(f'NOT THERE: {d:.1f} m from the leg it was to hold on')
+    # The legs back in their order, each by the first pose after the one before's.
+    at, facing = here, after[0]['heading']
+    k: Optional[int] = 0
+    budget, legs = case['up'] / LANDING, 0
+    for to in case['then']:
+        way = math.atan2(to[1] - at[1], to[0] - at[0])
+        budget += STOP + max(math.dist(at, to) / LEVEL,
+                             math.degrees(abs(math.remainder(way - facing, math.tau))) / ABOUT)
+        if k is not None:
+            k = next((j for j in range(k, len(after))
+                      if math.dist((after[j]['n'], after[j]['e']), to) <= NEAR_END and abs(
+                          math.remainder(after[j]['heading'] - way, math.tau))
+                      <= math.radians(FACING)), None)
+            legs += k is not None
+        at, facing = to, way
+    if k is None:
+        n, e = case['then'][legs]
+        problems.append(f'ANOTHER WAY: {legs} of {len(case["then"])} legs back were flown facing '
+                        f'them, in their order; not the one to N {n:.1f} E {e:.1f}')
+    flown, said = ended - began, back[0]['seconds']
+    if flown > said:
+        problems.append(f'LONGER THAN BUDGETED: {flown:.1f} s home, {said:.1f} s budgeted')
+    if abs(said - budget) > 1.0:
+        problems.append(f'ANOTHER BUDGET: {said:.1f} s, where the legs come to {budget:.1f} s')
+    return [f'held {waited:.1f} s, {d:.1f} m off its leg; then {legs} legs back, '
+            f'{flown:.1f} s to disarmed, {said:.1f} s budgeted, {budget:.1f} s by hand'], problems
+
+
 def score(name: str, run: str) -> int:
     """Score the case's flight from its log and true poses."""
     import re
@@ -359,7 +441,8 @@ def score(name: str, run: str) -> int:
         problems.append('PX4 ACTED: offboard was left')
     problems += fault_check.uncovered(poses, lines)
     trace = drop_check.read_trace(os.path.join(run, 'flight_trace.jsonl'))
-    for said, bad in (drop_check.no_drop(trace), judge_route(case, trace, poses)):
+    for said, bad in (drop_check.no_drop(trace), judge_route(case, trace, poses),
+                      judge_turns(case, trace, poses)):
         for line in said:
             print(line)
         problems += bad
@@ -380,7 +463,7 @@ def score(name: str, run: str) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('what', choices=['fly', 'score'])
-    ap.add_argument('case', choices=['loop', 'hover', 'home', 'away', 'hold', 'blind',
+    ap.add_argument('case', choices=['loop', 'hover', 'home', 'away', 'hold', 'turns', 'blind',
                                      'early', 'ground'])
     ap.add_argument('run', nargs='?', help='score: the directory of the flight; fly: where '
                                            'its trace is written')

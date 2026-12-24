@@ -253,7 +253,7 @@ def _photo_tick(hover):
     """
     m = Mission([Takeoff(5), GoTo(5, 0, 5, look_at=(15, 0)), TakePhoto('x'), ReturnHome()])
     v = FakeVehicle()
-    for i in range(400):
+    for i in range(800):
         out = m.step(v.s)
         if out.photo:
             return i
@@ -268,16 +268,16 @@ def test_photo_waits_until_close_to_the_viewpoint():
     # Still braking after a descent: within the 0.5 m arrival tolerance, slow,
     # but 0.3 m high. 下降后还在刹车：在到达范围内、速度也低，但还高 0.3 米。
     assert _photo_tick(lambda i: (0.3, 0.05)) is None
-    assert _photo_tick(lambda i: (0.3 if i < 200 else 0.1, 0.05)) is not None
+    assert _photo_tick(lambda i: (0.3 if i < 600 else 0.1, 0.05)) is not None
 
 
 def test_photo_waits_until_still_for_a_moment():
     cfg = MissionConfig()
     assert _photo_tick(lambda i: (0.0, 0.25)) is None            # slow, but not still
-    tick = _photo_tick(lambda i: (0.0, 0.25 if i < 200 else 0.05))
-    assert tick is not None and (tick - 200) * DT >= cfg.photo_settle_time - DT
+    tick = _photo_tick(lambda i: (0.0, 0.25 if i < 600 else 0.05))
+    assert tick is not None and (tick - 600) * DT >= cfg.photo_settle_time - DT
     # A moment of movement starts the wait again. 中途动一下，重新计时。
-    again = _photo_tick(lambda i: (0.0, 0.25 if i < 200 or i == 205 else 0.05))
+    again = _photo_tick(lambda i: (0.0, 0.25 if i < 600 or i == 605 else 0.05))
     assert again is not None and again > tick
 
 
@@ -938,10 +938,10 @@ def test_work_before_a_planned_return_is_left_for_the_battery_and_the_plan_flown
         drain, hover = _draining(3000.0), []
 
         def tick(i, mission, vehicle):
-            # From 48%, 8% less as the hover begins: due at once, and no sudden drop (it was
+            # From 41.5%, 9% less as the hover begins: due at once, and no sudden drop (it was
             # 5% at once before).
             drain(i, mission, vehicle)
-            charge = vehicle.s.battery - 0.52 - (0.08 if mission.index >= 4 else 0.0)
+            charge = vehicle.s.battery - 0.585 - (0.09 if mission.index >= 4 else 0.0)
             vehicle.s = replace(vehicle.s, battery=math.nan if lost and mission.index >= 4
                                 else charge)
             if mission.index == 4:
@@ -1089,6 +1089,9 @@ def _random_plan(rng):
 # Seeds that landed short or away from home on earlier versions of the budget
 # (PR 68: 41c76b5 and 74942ca), found by running 3000 of them.
 _ONCE_WRONG = [504, 578, 646, 683, 696, 974, 1046, 1386, 1867, 1964, 2878]
+# In these a leg times out on the way back. Fewer do since the flight first waits for its
+# drain to be measured: with these there are as many as before.
+_TIMED_OUT_COMING_BACK = [300, 363, 424, 505, 602, 666, 671, 678, 693, 694]
 
 
 def _fly_random(seed, leg=None, vary=False, noise=0.0):
@@ -1170,8 +1173,8 @@ def _fly_random_on(seed, longer, leg=None, vary=False, noise=0.0):
 
 
 @pytest.mark.parametrize(('seeds', 'turned', 'again', 'reckoned', 'no_rate', 'checked'),
-                         [(range(300), 130, 15, 2, 40, (120, 30)),
-                          (_ONCE_WRONG, 11, 4, 0, 0, (2, 0))])
+                         [([*range(300), *_TIMED_OUT_COMING_BACK], 130, 15, 2, 40, (120, 30)),
+                          ([*_ONCE_WRONG, 746, 774, 859], 11, 4, 0, 0, (2, 0))])
 def test_random_plans_come_home_with_the_reserve(seeds, turned, again, reckoned, no_rate,
                                                  checked):
     """
@@ -1302,6 +1305,99 @@ def test_the_budget_covers_the_turns_of_the_way_home(seeds, least):
     left = [x for x in map(_at_the_edge, seeds) if x is not None]
     print(f'{len(left)} plans, at the end {[round(100 * c, 1) for c, _ in left]}%')
     assert len(left) >= least
+
+
+def _there_and_half_back(step=0.6, legs=30, up=5):
+    """
+    Return a plan of legs three steps out and one back, faced one way: no turn on them.
+
+    On the way home every one of them turns about: 1 s a leg out, and 6 s a leg back.
+    """
+    return ([Takeoff(up)] + [GoTo((i + 2 * (i % 2)) * step, 0, up) for i in range(1, legs + 1)]
+            + [Hover(5), ReturnHome()])
+
+
+@pytest.mark.parametrize(('pack', 'up'), [(105, 5), (125, 5), (150, 5), (160, 5), (200, 5),
+                                          (100, 20)])
+def test_a_short_battery_is_not_found_out_too_far_from_home(pack, up):
+    """
+    A steady drain, nothing timed out, no fault: 15% at the end, though the battery is short.
+
+    The way home costs six times what the way out does here. Budgeted on a guess until the
+    drain was measured, 20 s and 25 legs out, the drone came down with 13.7% on 160 s and
+    7.9% on 150 s, where the version that turned at once had 61% and 59% (the owner's
+    reviewer, 2026-12-24).
+    """
+    m, v = Mission(_there_and_half_back(up=up)), SlowVehicle()
+    link = _as_the_link(_draining(pack))
+    run(m, v, on_tick=link, max_ticks=40000)
+    assert m.phase == Phase.DONE and m.emergency is None
+    assert m.failure.startswith('battery at') and math.hypot(v.s.x, v.s.y) < 0.6
+    assert link.true >= 0.15, link.true
+
+
+def test_steady_drains_and_short_legs_come_home_with_the_reserve():
+    """The same for random plans of short legs, on batteries from the shortest there are."""
+    import random
+    least, turned = 1.0, 0
+    for seed in range(60):
+        rng = random.Random(seed)
+        plan = (_short_legs(rng) if seed % 3 else
+                _there_and_half_back(rng.uniform(0.3, 1.0), rng.randint(15, 36)))
+        m, v = Mission(plan), SlowVehicle()
+        link = _as_the_link(_draining(rng.uniform(100.0, 260.0)))
+        run(m, v, on_tick=link, max_ticks=40000)
+        assert m.phase == Phase.DONE and m.emergency is None, seed
+        assert math.hypot(v.s.x, v.s.y) < 0.8 and link.true >= 0.15, (seed, link.true)
+        least, turned = min(least, link.true), turned + (m.failure is not None)
+    print(f'least {100 * least:.1f}%, {turned} turned for the battery')
+    assert turned >= 25
+
+
+def test_nothing_leads_away_from_the_takeoff_point_before_the_drain_is_measured():
+    """
+    Until samples of the flight lie 20 s apart, by this test's account, it stays; then it goes.
+
+    Work at the takeoff point is done meanwhile. A charge told in whole percent, that has not
+    fallen yet, ends the wait as well; a reading that stops ends it with the landing.
+    """
+    here = [GoTo(0, 0, 5, look_at=(0, 9)), Scan('a'), GoTo(0, 0, 5, look_at=(-9, 0))]
+    for name, plan in (('bare', [Takeoff(5), GoTo(20, 0, 5), ReturnHome()]),
+                       ('up', [Takeoff(5), GoTo(0, 0, 15), ReturnHome()]),
+                       ('by steps', [Takeoff(5), *(GoTo(0.4 * k, 0, 5) for k in range(1, 30)),
+                                     ReturnHome()]),
+                       ('work', [Takeoff(5), *here, GoTo(20, 0, 5), ReturnHome()]),
+                       ('long', [Takeoff(5), *here, Hover(40), GoTo(20, 0, 5), ReturnHome()])):
+        for charge in ('steady', 'whole', 'lost'):
+            link = _as_the_link(_draining(3000.0 if charge == 'whole' else 900.0),
+                                lost_from=12.0 if charge == 'lost' else math.inf)
+            gone, first = [], []
+
+            def tick(i, mission, vehicle):
+                link(i, mission, vehicle)
+                s = vehicle.s
+                if charge == 'whole':
+                    vehicle.s = s = replace(s, battery=round(s.battery + 0.004, 2))
+                if mission.phase == Phase.RUNNING and mission.scan_pending('a'):
+                    mission.scan_done(True)
+                if mission.phase == Phase.RUNNING and not first:
+                    first.append(s.t)
+                if mission.flown and not gone and (
+                        math.hypot(s.x, s.y) > 0.6 or abs(s.z + 5.0) > 0.6) \
+                        and mission.phase == Phase.RUNNING:
+                    gone.append(s.t)
+            m, v, events = Mission(plan), SlowVehicle(), []
+            run(m, v, on_tick=tick, events=events)
+            idle = [t for t, e in events if 'until the drain of the battery is measured' in e]
+            assert m.phase == Phase.DONE and v.s.landed, (name, charge)
+            if charge == 'lost':
+                assert not gone and 'no rate measured' in m.failure, (name, m.failure)
+                continue
+            assert m.failure is None and len(idle) == (name != 'long'), (name, charge, idle)
+            took = gone[0] - first[0]
+            assert MEASURED_S <= took, (name, charge, took)
+            if name not in ('long', 'by steps'):
+                assert took <= MEASURED_S + 3.0, (name, charge, took)
 
 
 def test_random_plans_come_home_on_a_drain_that_varies_and_a_reading_that_is_off():
@@ -1839,7 +1935,7 @@ def test_losing_contact_in_flight_is_not_taken_for_a_disarm():
             since.append(vehicle.s.t)
             vehicle.s = VehicleState(t=vehicle.s.t, connected=False, position_valid=False)
     events = []
-    phases = run(m, v, max_ticks=300, on_tick=silence, events=events)
+    phases = run(m, v, max_ticks=700, on_tick=silence, events=events)
     # Handled as lost contact (the landing path), not as a disarm (giving up),
     # and the defaults of a silent link (disarmed, landed) are not taken for a landing.
     assert Phase.ABORTED not in phases and Phase.DONE not in phases
@@ -1877,7 +1973,7 @@ def test_silent_landing_gives_up_after_lost_timeout():
     def silence(i, mission, vehicle):
         if mission.index == 1:
             vehicle.s = VehicleState(t=vehicle.s.t, connected=False, position_valid=False)
-    run(m, v, max_ticks=400, on_tick=silence)
+    run(m, v, max_ticks=800, on_tick=silence)
     assert m.phase == Phase.ABORTED and 'PX4 failsafe' in m.failure
 
 

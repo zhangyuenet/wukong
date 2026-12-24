@@ -864,6 +864,13 @@ class Play:
                 a.made_at.append(here)
             return
         line = [(p, q) for p, q in zip(ahead, ahead[1:])][:1] or [(here, (0.0, 0.0, 0.0))]
+        # The leg itself too, where it stands at that leg's start: it bobs about it, and a
+        # leg that runs along the lower edge of a closed column goes in by less than that
+        # (seed 952: 0.7 cm in, the drone 13 cm above the leg).
+        at = self.legs_back[self.sent_along() + 1] if self.sent_along() + 1 < len(
+            self.legs_back) else here
+        if math.dist(at, here) < 0.55:
+            line.append((at, line[0][1]))
         shut = any(off(b.at, p, q)[0] < 1.9 for b in self.boxes for p, q in line)
         for p, q in line:
             n = max(1, int(math.dist(p, q) / 0.1))
@@ -1247,7 +1254,9 @@ class Case(Play):
         return world
 
     def _script(self) -> None:
-        self.kind, self.much, self.takes, self.drop_in = 'out', 0.3, 0.0, math.inf
+        # So little that the budget does not send it home on the first low reading: the
+        # drain is always measured by the time a flight has left the takeoff point.
+        self.kind, self.much, self.takes, self.drop_in = 'out', 0.12, 0.0, math.inf
         self.phase_, self.late, self.noise, self.arriving = 0.0, 0.0, False, ''
         self.silences, self.events, self.forget, self.route_at = [], [], [], 0.0
         self.quiet_down, self.gone_from_map = False, []

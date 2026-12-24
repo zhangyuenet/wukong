@@ -10,6 +10,7 @@ on its leg, and no sudden drop. In Gazebo the same is scored on the true poses.
 
 import dataclasses
 import json
+import math
 import os
 import sys
 
@@ -20,7 +21,7 @@ import battery_routes  # noqa: E402
 import drop_check  # noqa: E402
 import evaluate  # noqa: E402
 import pytest  # noqa: E402
-from test_mission import DT, FakeVehicle  # noqa: E402
+from test_mission import DT, FakeVehicle, SlowVehicle  # noqa: E402
 from wukong_flight.mission import FLYING_PHASES, Mission  # noqa: E402
 
 ROUTES = ['loop', 'hover', 'home', 'away', 'hold']
@@ -98,3 +99,109 @@ def test_a_decision_elsewhere_fails(tmp_path):
     longer = dict(case, then=[(-15, -15), (-15, 0), (0, 20), (0, 0)])
     assert any('it never came to N 0 E 20' in p for p in
                battery_routes.judge_route(longer, trace, poses)[1])
+
+
+@pytest.fixture(scope='module')
+def sawn(tmp_path_factory):
+    """Fly `turns` as the drone does, on its steady drain; return its case, trace and poses."""
+    tmp, case = tmp_path_factory.mktemp('turns'), battery_routes.cases()['turns']
+    m, v, rows, poses = Mission(case['plan'], case['config']), SlowVehicle(), [], []
+    for i in range(int(400 / DT)):
+        s = v.s
+        if i % int(1.0 / DT) == 0:
+            sample = s.t, 1.0 - s.t / case['base']
+            if m.phase in FLYING_PHASES and s.armed:
+                rows.append({'k': 'battery', 'at': s.t, 'charge': sample[1], 'armed': True,
+                             'phase': m.phase.value})
+        v.s = s = dataclasses.replace(s, battery=sample[1], battery_t=sample[0])
+        if i % 5 == 0:                     # four a second, as sim/truth_pose.py has them
+            poses.append({'t': s.t, 'n': s.x, 'e': s.y, 'alt': -s.z, 'heading': s.heading,
+                          'roll': 0.0, 'pitch': 0.0})
+        out = m.step(s)
+        rows += [{'k': kind, 't': s.t, **fields} for kind, fields in out.records]
+        v.apply(out)
+        if m.finished:
+            break
+    assert m.finished and v.s.landed and m.battery >= 0.15
+    rows = [{'k': 'start', 't': 0.0}, *rows, {'k': 'end', 't': v.s.t}]
+    (tmp / 'trace').write_text(''.join(json.dumps({'n': n, **r}) + '\n'
+                                       for n, r in enumerate(rows)))
+    (tmp / 'poses').write_text(''.join(json.dumps(p) + '\n' for p in poses))
+    return (case, drop_check.read_trace(str(tmp / 'trace')),
+            evaluate.TruePoses(str(tmp / 'poses')))
+
+
+def _track(poses, trace, points, turn=True):
+    """Return the poses with the way home replaced: through points, turning to each or not."""
+    began, ended = trace.of('return')[0]['t'], trace.of('end')[0]['t']
+    rows = [r for r in poses.rows if r['t'] < began]
+    at, heading = (rows[-1]['n'], rows[-1]['e']), rows[-1]['heading']
+    each, t = (ended - began - 1.0) / len(points), began
+    for p in points:
+        way = math.atan2(p[1] - at[1], p[0] - at[0]) if turn else heading
+        for k in range(12):                # turns in the first half, flies in the second
+            a, b = min(1.0, k / 5), max(0.0, (k - 5) / 6)
+            rows.append({**rows[-1], 't': t + each * k / 12,
+                         'n': at[0] + b * (p[0] - at[0]), 'e': at[1] + b * (p[1] - at[1]),
+                         'heading': heading + a * math.remainder(way - heading, math.tau)})
+        at, heading, t = p, way, t + each
+    made = evaluate.TruePoses.__new__(evaluate.TruePoses)
+    made.__dict__.update({**poses.__dict__, 'rows': rows})
+    return made
+
+
+def test_turns_is_judged_by_the_legs_flown_and_the_time_they_take(sawn):
+    """AC12b, c: flown as planned it passes; nothing decided for the battery, no sudden drop."""
+    case, trace, poses = sawn
+    said, problems = battery_routes.judge_turns(case, trace, poses)
+    print(said)
+    assert problems == [] and '13 legs back' in said[0]
+    assert not trace.of('budget') and drop_check.no_drop(trace)[1] == []
+    assert battery_routes.judge_turns(case, trace, _track(poses, trace, case['then']))[1] == []
+
+
+def test_a_way_home_with_legs_left_out_fails(sawn):
+    """AC12c: straight home, any leg or two left out, another order, no turns: each fails."""
+    case, trace, poses = sawn
+    then = case['then']
+    wrong = {'straight home': then[-1:]}
+    wrong.update({f'without {i}': then[:i] + then[i + 1:] for i in range(len(then) - 1)})
+    wrong.update({f'without {i}, {i + 1}': then[:i] + then[i + 2:] for i in range(len(then) - 2)})
+    wrong['two the other way round'] = then[:4] + [then[5], then[4]] + then[6:]
+    for name, points in wrong.items():
+        _, problems = battery_routes.judge_turns(case, trace, _track(poses, trace, points))
+        assert any(p.startswith('ANOTHER WAY') for p in problems), name
+    _, problems = battery_routes.judge_turns(case, trace, _track(poses, trace, then, turn=False))
+    assert any(p.startswith('ANOTHER WAY') for p in problems)
+
+
+def test_turns_that_was_not_what_it_is_for_fails(sawn):
+    """AC12c: the wait cut short, another leg, a turn for the battery, too slow, a false sum."""
+    case, trace, poses = sawn
+    hold, back = trace.of('hold')[0], trace.of('return')[0]
+
+    def wrong(**kinds):
+        return battery_routes.judge_turns(case, trace._replace(
+            kinds={**trace.kinds, **kinds}), poses)[1]
+    for want, kinds in (
+            ('NOT WAITED OUT', {'hold': [{**hold, 't': hold['t'] + 10.0}]}),
+            ('ANOTHER HOLD', {'hold': [{**hold, 'skill': 5}]}),
+            ('ANOTHER HOLD', {'hold': [{**hold, 'why': 'held for a test'}]}),
+            ('NO SUCH WAY HOME', {'hold': []}),
+            ('NO SUCH WAY HOME', {'return': []}),
+            ('ANOTHER DECISION', {'budget': [{'way': 'back', 'phase': 'hold', 't': 1.0}]}),
+            ('LONGER THAN BUDGETED', {'return': [{**back, 'seconds': 50.0}]}),
+            ('ANOTHER BUDGET', {'return': [{**back, 'seconds': 200.0}]})):
+        assert any(p.startswith(want) for p in wrong(**kinds)), want
+
+
+@pytest.mark.parametrize('name', ['away', 'hold'])
+def test_no_turning_point_of_a_route_can_be_left_out_unseen(name, tmp_path):
+    """Whatever the case, a way home that cuts a corner fails: its legs are long enough."""
+    case, _, trace, poses = _flown(name, 0.1, tmp_path)
+    began = trace.of('budget')[0]['t']
+    timed = trace._replace(kinds={**trace.kinds, 'return': [{'t': began}]})
+    assert not battery_routes.judge_route(case, trace, _track(poses, timed, case['then']))[1]
+    for i in range(len(case['then']) - 1):
+        points = case['then'][:i] + case['then'][i + 1:]
+        assert battery_routes.judge_route(case, trace, _track(poses, timed, points))[1], (name, i)

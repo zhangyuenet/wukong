@@ -1218,10 +1218,10 @@ def low_on_the_loop() -> Flight:
             ReturnHome()]
     for k in range(20):
         f = Flight(plan)
-        f.d.charge, f.d.drain = 0.54 + 0.005 * k, 0.0025
+        f.d.charge, f.d.drain = 0.58 + 0.005 * k, 0.0025
         f.k.lists = lambda a: ([], True)
         f.until(lambda f=f: f.m.backing_out or f.m.index == 5, 200.0)
-        f.d.drain = 0.008                  # faster on this leg: a drain, not a drop
+        f.d.drain = 0.01                   # faster on this leg: a drain, not a drop
         f.until(lambda f=f: f.m.backing_out or f.m.index > 5, 200.0)
         f.d.drain = 0.0025
         if f.m.index == f.m._flying_out and 26.0 < f.d.at[0] < 39.0:

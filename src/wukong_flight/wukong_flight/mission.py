@@ -346,6 +346,7 @@ class Mission:
         self._asked_t: Optional[float] = None        # photo/scan/decide request sent
         self._gimbal_t = -math.inf                   # gimbal command last sent
         self._retries = 0                            # photo asked again, this skill
+        self._measuring = False                      # this skill done, the drain not known yet
         self._attitude: Optional[Tuple[float, float]] = None   # the gimbal's at the asking
         self._still_since: Optional[float] = None
         self._over_since: Optional[float] = None     # over the landing point since
@@ -520,6 +521,8 @@ class Mission:
         """
         assert self._target is not None
         self.failure = self.failure or why
+        out.records.append(('hold', {'skill': self.index, 'why': why,
+                                     'position': self.plan_position(s)}))
         self._enter(Phase.HOLD, s, out, why)
 
     @property
@@ -853,6 +856,12 @@ class Mission:
         length = 0.0
         for p in way:
             length, here = length + math.dist(here, p), p
+        # What a scorer holds the way flown against: the points, and the seconds budgeted
+        # from here to disarmed.
+        out.records.append(('return', {
+            'skill': self.index, 'why': why, 'position': self.plan_position(s),
+            'way': ([] if after is None else [after]) + way,
+            'seconds': (self._time_back(s) if after is None else self._ways_home(s)['on'])}))
         if after is not None:
             self._flying_out = self.index
             out.events.append(f'{why}: on to the end of this leg, then back the way it came, '
@@ -908,7 +917,31 @@ class Mission:
         elif isinstance(skill, Decide):
             self._leg_limit += self.config.decide_timeout
 
+    def _unmeasured(self) -> bool:
+        """
+        Whether the next skill would leave the takeoff point on a drain not measured yet.
+
+        Until this flight has measured its own (battery_measure), the budget goes by a
+        guess, and what the way home costs is only known afterwards: turned back then, a
+        drone with 25 short legs behind it, each of which turns about on the way back, came
+        down with 14% (the owner's reviewer, 2026-12-24). So it waits where it took off to,
+        turning, photographing and scanning there as planned. The wait ends with the 20 s
+        of samples, or where they stop, with the way home (ChargeReading.lost).
+        """
+        if (self._backing_out or self._homebound or not self.flown
+                or self.index + 1 >= len(self.plan)):
+            return False
+        leg = self.plan[self.index + 1]
+        return (isinstance(leg, GoTo) and not self._reading.timed()
+                and math.dist((leg.north, leg.east, leg.altitude), self.flown[0])
+                >= self.config.tolerance)
+
     def _next_skill(self, s: VehicleState, out: Output) -> None:
+        if self._unmeasured():
+            self._measuring, self._leg_limit, self._asked_t = True, math.inf, None
+            out.events.append('waiting here until the drain of the battery is measured')
+            return
+        self._measuring = False
         self.index += 1
         if self.index < len(self.plan):
             self._start_skill(s, out)
@@ -1407,7 +1440,10 @@ class Mission:
     def _run_skill(self, s: VehicleState, out: Output) -> None:
         skill = self.plan[self.index]
         cfg = self.config
-        if isinstance(skill, (Takeoff, GoTo)):
+        if self._measuring:
+            if not self._unmeasured():
+                self._next_skill(s, out)
+        elif isinstance(skill, (Takeoff, GoTo)):
             if self._arrived(s):
                 self.flown.append((skill.north, skill.east, skill.altitude)
                                   if isinstance(skill, GoTo)

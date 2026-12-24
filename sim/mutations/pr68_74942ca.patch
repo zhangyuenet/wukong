@@ -4,26 +4,27 @@ For sim/mutation_check.py battery (docs/designs/sudden-battery-drop.md, AC7).
 
 --- a/src/wukong_flight/wukong_flight/mission.py
 +++ b/src/wukong_flight/wukong_flight/mission.py
-@@ -569,8 +569,9 @@
+@@ -591,8 +591,11 @@
              # the takeoff point is the way home only if the plan lands from it (Codex,
              # PR 68: with work and legs after it, it was taken for the plan's way home,
              # the plan was flown on unbudgeted, and the drone landed with 11.9%).
--            on = self._way_time([goal] + self._way_back(self.flown + [goal]))
--            rest = self._rest_home(goal)
-+            home = math.hypot(goal[0] - self.start[0], goal[1] - self.start[1]) < cfg.tolerance
-+            on = self._way_time([goal] if home else [goal] + self._way_back(self.flown + [goal]))
-+            rest = self._way_time([goal]) if home else self._rest_home(goal)
-             self._back_time = (key, (on, rest, self._way_time([last] + self._way_back())))
-         on, rest, back = self._back_time[1]
-         ways = {'back': math.dist(here, last) / cfg.max_speed + cfg.battery_stop + back,
-@@ -599,9 +600,7 @@
-             if isinstance(skill, GoTo):
-                 way.append((skill.north, skill.east, skill.altitude))
+-            self._ways = (key, self._legs_through(goal, self._way_back(self.flown + [goal])),
+-                          self._rest_home(goal))
++            home = (math.hypot(goal[0] - self.start[0], goal[1] - self.start[1])
++                    < self.config.tolerance)
++            self._ways = (key, self._legs_through(goal, [] if home else
++                                                  self._way_back(self.flown + [goal])),
++                          [] if home else self._rest_home(goal))
+         _, on, rest = self._ways
+         there = self._leg_time(here, goal, self._carrot.yaw, t.yaw)
+         ways = {'back': self._time_back(s), 'on': there + self._way_time(goal, t.yaw, on)}
+@@ -655,8 +658,7 @@
+                 legs.append(skill)
+                 at = (skill.north, skill.east, skill.altitude)
              elif isinstance(skill, ReturnHome):
--                over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])
 -                if over >= self.config.tolerance:      # else it only lands from there
--                    way.append((self.start[0], self.start[1], way[-1][2]))
-+                way.append((self.start[0], self.start[1], way[-1][2]))
-                 return self._way_time(way)
+-                    legs.append(GoTo(self.start[0], self.start[1], at[2]))
++                legs.append(GoTo(self.start[0], self.start[1], at[2]))
+                 return legs
              elif isinstance(skill, Land):
-                 over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])
+                 return legs if over < self.config.tolerance else None
