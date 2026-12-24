@@ -45,16 +45,19 @@ Section 6 gives the 21 acceptance checks, including 18 simulated drops.
 ## Revision of 2026-12-24 (awaiting the owner)
 
 The first flights under Gazebo stopped the work on the flight code. This revision has been
-sent back twice. In its first form (768d2f5) the limit on turns broke the battery reserve,
-and two acceptance checks were too loose. In its second (a940b46) the reserve still broke
-on a battery that is short from the start, and nothing could judge the new case `turns`.
-This form answers both reviews. This section goes once the owner has confirmed it.
+sent back three times. In its first form (768d2f5) the limit on turns broke the battery
+reserve, and two acceptance checks were too loose. In its second (a940b46) the reserve
+still broke on a battery that is short from the start, and nothing could judge the new case
+`turns`. The third (7d7b265) drew four findings, and the review then asked to stop widening
+the work: limit what a flight may do instead of solving every case. So this form adds two
+limits, one correction to the acceptance cases and one known limitation, and nothing else.
+This section goes once the owner has confirmed it.
 
 | | What changes | Where |
 |---|---|---|
 | 1 | The heading **sent** turns at 45° per second at most, in every phase | 4.4, "The heading" |
 | 2 | The ordinary budget counts what a turn and a descent take | 4.4, "The ordinary budget"; 6.1, `turns` and "Judging `turns`"; 6.2; AC7, AC12 |
-| 3 | No leg leads away from the takeoff point before the flight has measured its drain | 4.4, "Before the drain is measured"; 6.2; AC7, AC12 |
+| 3 | No leg leads away from the takeoff point before the flight has measured its drain, no way home for the battery either. A takeoff goes to 20 m at most | 4.4, "Before the drain is measured"; 6.2; AC7, AC12 |
 | 4 | AC13 passes without the model, on named conditions and against named flights | AC13 |
 | 5 | AC14 must meet the fault that was found, twice in a row | 6.1, "The turnabout"; AC14 |
 
@@ -124,21 +127,40 @@ be sent home at once. Measuring for less than 20 s: the first seconds are a clim
 whose way home the fastest drain would still cover: not tried, because it rests on a
 figure for that drain and gains an inspection nothing.
 
-*What it does not cover.* A drain that rises after it was measured. The budget's rate
-follows it only within a minute. If the drain doubles for good just as the drone turns for
-home, the worst landing found on a long trail is 8.4% on the accepted text and 9.7% now.
-On many short turnabouts it was 34.1% and is now 11.8%. That is the fast drain which
-section 2 leaves to the next design. A drain that varies at random between half and full
-keeps the reserve: 46.6% at the least in 420 flights over such legs.
+*The takeoff is limited to 20 m.* The drone waits at the height it took off to and comes
+down from it at 0.4 m/s. The plan of the second review, on a full charge in 100 s, the
+fastest steady drain not told as a drop, lands with:
+
+| Takeoff to | 6 m | 10 m | 15 m | 20 m | 25 m | 30 m |
+|---|---|---|---|---|---|---|
+| Charge at landing | 64.1% | 54.1% | 41.6% | 29.1% | 16.6% | 4.1% |
+
+A plan with a higher takeoff is rejected before takeoff. A climb after the wait is a leg
+like any other and may go to 30 m, as the photograph from above does. All 229 inspections
+kept since 2026-12-15 took off to 6 m.
+
+*A way home is no exception.* The third form still let the plan's own way home begin
+during the wait. From a high takeoff such a way can be sooner on the ground than a landing
+at 0.4 m/s. With the reading lost over the takeoff point at 10 m, the drone flew 8 m off
+before it came home. Now it lands where it is.
+
+*What it does not cover: a known limitation.* A drain that rises after it was measured.
+The budget's rate follows it only within a minute. If the drain doubles for good just as
+the drone turns for home, the worst landing found on a long trail is 8.4% on the accepted
+text and 9.7% now. On many short turnabouts it was 34.1% and is now 11.8%, and the third
+review found 5.5% with 29 of them in a row. The inspections kept since 2026-12-15 have at
+most 5 in a row, by the review's count of their legs. Not solved here: the figures of a
+real pack decide how likely this is and what to do about it, and there are none yet. It is
+looked at again before real flight (section 5). A drain that varies at random between half
+and full keeps the reserve: 46.6% at the least in 420 flights over such legs.
 
 **4 and 5. The acceptance checks.** The first form let AC13 pass a stretch of gutter that
 was only *reported* as not inspected. On a kept `basic` flight that hides 2.7 m of gutter
 and four pieces of debris. The scene's truth decides again. AC14 could pass without ever
 meeting the fault: of the first 16 drop flights, two did.
 
-*State of the code.* Changes 1 to 3 and the scorer of `turns` exist as a prototype on a
-local branch, not pushed and not on this one. It gave the figures above. Its unit tests
-pass, and each of 18 defects put back into the budget is found, PR 68's two among them.
+*State of the code.* Changes 1 to 3 and the scorer of `turns` are on this branch, in the
+commits after 7d7b265. The scorer of AC13 and the case `turnabout` are still to be written.
 Under Gazebo only change 1 has flown. The acceptance flights begin after the owner's
 confirmation.
 
@@ -589,18 +611,21 @@ and the way back read the same list of legs, so what is budgeted is what is flow
 20 s apart (`battery_measure`). Until then no leg leads away from the takeoff point. The
 drone stays where it took off to, at that height. What the plan has for it there it does
 meanwhile: turns in place, photographs, scans, hovers and decisions. Then the leg begins.
-A leg leads away if its end is 0.5 m or more from that point, straight up included.
+A leg leads away if its end is 0.5 m or more from that point, straight up included. A plan
+whose takeoff goes higher than 20 m is rejected before takeoff.
 
 The wait ends by itself. While samples come it ends 20 s after the first of them. Where
-they stop, the rule for a lost reading lands the drone 5 s after the last one, with no leg
-to fly back. Nothing times out for the wait. A drop confirmed during it is handled as
-anywhere else. A charge that has not fallen in those 20 s counts as measured: a pack that
-tells whole percent may not have moved yet, and is then spent slowly.
+they stop, the rule for a lost reading lands the drone 5 s after the last one. Too
+little charge lands it as well. Either way it comes down where it is: the choice between
+ways home begins with a measured drain. Nothing times out for the wait. A drop confirmed
+during it is handled as anywhere else. A charge that has not fallen in those 20 s counts
+as measured: a pack that tells whole percent may not have moved yet, and is then spent
+slowly.
 
 So every leg of an ordinary flight is budgeted at a drain this flight has shown. With a
 steady drain and a full battery at takeoff, the way home is covered from the first leg on.
 That holds for every pack whose drain is not itself told as a drop (a full charge in about
-100 s or more) and for takeoffs up to 20 m. A drain that rises later is another matter
+100 s or more). A drain that rises later is another matter
 (section 5).
 
 **A leg cannot be flown** when the drone has not come 0.5 m nearer its end in 5 s, or
@@ -923,8 +948,10 @@ places `may_land` gives: AC11.
 - *A fast drain that is no sudden drop* goes home by the budget, and where the charge
   does not last PX4's action takes it: today's behaviour, and the next design's
   subject (section 2). The case is a drain that rises after it was measured. If it doubles
-  for good as the drone turns for home, the drone can land with 8% to 15%. On `main`
-  that needs a long trail. With the turns limited, many short turnabouts do it too.
+  for good as the drone turns for home, the drone can land with less than 15%. On `main`
+  that needs a long trail (8% at worst). With the turns limited, many short turnabouts do
+  it too: 5.5% after 29 in a row, where a kept inspection has at most 5. **Look at this
+  again before real flight**, with the endurance and the drain measured on the real pack.
 
 **Design decisions.** These choices apply to the simulator.
 
@@ -943,8 +970,9 @@ places `may_land` gives: AC11.
    when an existing flight check ends emergency control (section 4.5, row 23).
    The flight counts as a failure. All other time limits remain in force.
 7. Limit the heading sent to 45° per second in every phase, count turns and descents
-   in the ordinary budget, and leave the takeoff point only once the flight has
-   measured its drain (section 4.4). Awaiting the owner.
+   in the ordinary budget, take off to 20 m at most, and leave the takeoff point only
+   once the flight has measured its drain (section 4.4). Leave a drain that doubles
+   after that as a known limitation of the simulation. Awaiting the owner.
 8. Keep drop detection enabled throughout acceptance. Use a 150 s default for
    `BATTERY_FAST` and adapt the inputs of ordinary return tests (section 6.1).
 
@@ -1011,12 +1039,13 @@ decision and the subsequent route against the true trajectory.
 | `home` | Recognise that the current leg already leads home and finish the plan |
 | `away` | Turn back along the flown trail before finishing the outbound leg |
 | `hold` | Cut short the wait for the pilot and retrace the flown trail |
-| `turns` (new) | None. Twelve legs of 1.5 m from side to side, then one of 4 m that times out halfway. On a steady drain the whole 60 s wait is flown out. Then retrace the flown trail: thirteen legs, each facing another way than the one before |
+| `turns` (new) | None. Twelve legs of 3 m from side to side, then one of 4 m that times out halfway. On a steady drain the whole 60 s wait is flown out. Then retrace the flown trail: thirteen legs, each facing another way than the one before |
 
 **Judging `turns`.** This way home begins when the wait is over, not with a budget
-decision. Its legs are shorter than the 2 m by which the other routes are judged: the
-second review passed a straight line home through that scorer. So it is judged by itself,
-from the true poses and from two records the mission writes, `hold` when it begins to hold
+decision. The other routes are judged to 2 m: with legs of 1.5 m the second review passed a
+straight line home through that scorer, and the third a line down the middle through this
+one. So the legs are 3 m, the middle is 1.5 m from every end, and the case is judged by
+itself, from the true poses and from two records the mission writes, `hold` when it begins to hold
 and `return` when it begins a way back. All five must hold:
 
 1. One hold is recorded, on the thirteenth leg, because that leg timed out. The drone was
@@ -1031,13 +1060,14 @@ and `return` when it begins a way back. All five must hold:
    out from the case's own points and the true place and heading at the start.
 
 The scorer passes the case flown offline. It must fail each of these: a straight line home,
+a line down the middle that turns at each leg,
 any one leg or any two neighbouring legs left out, two legs in the wrong order, every leg
 flown without turning, a wait of 50 s, a hold on another leg, a turn for the battery, more
 seconds than budgeted, and a budget that is not the sum. The other routes' scorer must fail
 a way home that cuts a corner (`away` and `hold`, the two with corners).
 
 `early` now loses its reading over the takeoff point, while the drone waits for its drain.
-It must still land 5 s after the last sample.
+It must still land 5 s after the last sample, and never be more than 1 m from that point.
 
 **Judging the input.** Write a trace from takeoff through landing with start
 and end markers, sequential record numbers, distinct samples delivered to
@@ -1145,7 +1175,9 @@ of short legs on batteries of 100 to 260 s.
 The wait has a test of its own, on plans with work at the takeoff point, without it,
 straight up, and off by steps of 0.4 m. By the test's own account of the samples, no leg
 leads away before two of them lie 20 s apart. A drone with nothing else to do there
-leaves within 3 s of that. A reading that stops ends the wait with a landing there.
+leaves within 3 s of that. A reading that stops, or too little charge, ends the wait with a
+landing there, also from 10 m up where the plan's own legs would be down sooner. A takeoff
+above 20 m is rejected, and a climb to 30 m after one to 20 m is not.
 Where the wait takes flights out of the count of an older test, add flights. Do not
 lower the count.
 
@@ -1309,12 +1341,12 @@ Run each listed variant separately.
 | AC4 | It ends. In the same flights each ends on the ground or in AwaitTakeover; three ways begun at most; the one wait for a late keeper on a way (row 8) used once at most; the way back entered once at most and no way begun on it; one descent on the way back at most; NoWay entered once at most and left within 5 s; one last way at most; NoWay only where, in the test's own world, the leg ahead of the way back or the takeoff column held a box, lay in the record or could not be flown; nothing commanded in AwaitTakeover but the one setpoint; a map that changes every round away from the way stops nothing; and the deadline in section 4.5 met by touchdown, confirmed PX4 landing or AwaitTakeover, using the test's own clock and route lengths including the remaining trail for each interrupted return (section 6.3). After a confirmed handover also require touchdown in the simulated flights within the existing landing timeout | The same test, by the test's own clock and count; counts asserted for flights that end on the ground by a way, by the way back and by a last way, and in AwaitTakeover | Pending |
 | AC5 | Exercise all 23 rows and every alternative of section 4.5. Check the action and next state for each, including row 2 in each listed phase, rows 6–8 and 11–13 in each applicable state, all six timing cases and five offline route replays, the named interrupted returns and their failure cases in section 6.3, and the simultaneous events and eight sequences in section 6.4 | `pytest src/wukong_flight/test/test_way_down.py -k "row or tie or chain or priority"`. Assert coverage by name against each list | Pending |
 | AC6 | The mission's choice. Against lists and checks of the test's own (good ones; too old; grown 2 s old before the drone stands; empty and not complete; made for another stop; with a leg that climbs; with a place not below the last point; that goes against the record; on the lot and off it; a check that names another way or another stop; a return check made at another waypoint; a check that grew old while a lost vehicle state was waited for): the way taken is the soonest of a list that answers this stop and is no older than 2 s; an empty list that is not complete is waited on; a way that fails the mission's arithmetic is passed over; a check that does not name the way in use is no check of it; a return check made elsewhere cannot authorise a local descent, and its findings of occupancy are kept; the lot makes no difference; and the ordinary return takes none | `pytest src/wukong_flight/test/test_way_down.py -k choice`; counts asserted | Pending |
-| AC7 | Reintroduce at least 30 defects individually, covering every finding of PRs 81 and 82 and the design reviews. Include counting the pilot wait twice, omitting it, delaying an ordinary return pending confirmation, giving the budget priority on a tie, suppressing detection during return, sending a retracing drone back to the last waypoint it passed, using an unflown leg, reactivating the ordinary budget after confirmation (including in `AwaitTakeover`), going on with a turn at a stop, turning at once, leaving the turns or the descents out of the budget, and leaving the takeoff point before the drain is measured. Each fails its intended test. Each budget test whose input changed must still catch the defect that motivated it, including the reserve failures in PR 68's versions `41c76b5` and `74942ca` (keep their changes as patches) | Run `python3 sim/mutation_check.py way_down` and `python3 sim/mutation_check.py battery`. Report the failing assertion for each deliberately introduced defect, including the separate calculation and decision checks in section 6.2 | Pending |
+| AC7 | Reintroduce at least 30 defects individually, covering every finding of PRs 81 and 82 and the design reviews. Include counting the pilot wait twice, omitting it, delaying an ordinary return pending confirmation, giving the budget priority on a tie, suppressing detection during return, sending a retracing drone back to the last waypoint it passed, using an unflown leg, reactivating the ordinary budget after confirmation (including in `AwaitTakeover`), going on with a turn at a stop, turning at once, leaving the turns or the descents out of the budget, and leaving the takeoff point before the drain is measured, on a leg of the plan or on a way home. Each fails its intended test. Each budget test whose input changed must still catch the defect that motivated it, including the reserve failures in PR 68's versions `41c76b5` and `74942ca` (keep their changes as patches) | Run `python3 sim/mutation_check.py way_down` and `python3 sim/mutation_check.py battery`. Report the failing assertion for each deliberately introduced defect, including the separate calculation and decision checks in section 6.2 | Pending |
 | AC8 | The tick never waits. (a) With a keeper blocked for 5 s while it holds the map's lock, the mission goes on stepping, a setpoint each step, no step over 50 ms. (b) In flight the node records for every tick the time since the setpoint before it was sent to PX4, which a slow tick and a late tick both show, and the time the mission's own step took. In the flights of AC14 and AC19 no interval is over 0.3 s (PX4 leaves Offboard after 1 s without a setpoint) from the confirmation of the drop until PX4 is seen in its landing: from then on the mission sends none, as today (`Mission._land`). And no step of the mission is over 0.1 s from the confirmation of the drop to the ground | (a) a unit test. (b) both figures for each flight, printed by `sim/fault_check.py drop`; a unit test of it on a trace that PX4 lands: the silence after the hand-over fails nothing. Baseline first: the same record on two flights before the keeper exists, reported beside. The virtual machine stalls at times (of 35 kept flights of 2026-12-22, 8 had a tick of 0.3 s, and the longest gap between ticks was 1.1 s): a flight over either figure is reported, is no valid flight of AC14 or AC19, and is flown again | Pending |
 | AC9 | The keeper finds something. On `basic` and on `tree_corner`, from the positions where a decision is taken and from the middle of each leg of 2 m or more, the list holds a way at 85% or more and is `complete` at 95% or more. (The estimate of 4.2: 100% and 94%.) | `sim/mission_check.py basic tree_corner -v` prints both shares for each scene | Pending |
 | AC10 | The keeper fits its time under Gazebo's load: over all rounds of the flights of AC14 the median work is 0.1 s or less and no round is over 0.4 s; the list for a stop is there within 1.5 s of the stop in every one (the rule allows 5 s); and every list a way was taken from is `complete`. Measured first, on two flights, before the mission's part is built | Each round logs its work; `sim/fault_check.py drop` prints the median, the longest, the time to the list and whether it was complete | Pending |
 | AC11 | Every way the keeper gives is good on the scenes' truth: level; the first leg no nearer the house mesh or a crown it begins beside (within the margin and 1 m of it) than it starts (0.7 m allowed: an eighth of the widest margin), and the margin and 1 m from every other; every later leg and the column the margin and 1 m from all of them (0.5 m allowed for what measuring adds), and 2.5 m from every other thing the scene's truth holds higher than 0.5 m (the car on `driveway`); the column clear to the ground. Eight scenes, `driveway` among them, ways on the lot and off it, no problem | `sim/mission_check.py` on the eight scenes prints ways checked and problems for each; on `owner_home` the one problem known on main (a photo from above) and no other | Pending |
-| AC12 | Ordinary return with detection enabled. (a) Steady drain and a timed change using the new default both trigger a budget return. (b) The six flights in section 6.1 each take the specified route in the intended phase twice consecutively, `turns` by the five checks of its own. For (a) and (b) require landing at home with at least 15%, no PX4 battery action, no confirmed drop and no emergency route. Keep the original checks for `blind`, `early` and `ground`. (c) Both scorers independently verify the charge trace from takeoff through landing for (a) and the six in (b), and print the closest approach to the drop threshold. (d) All ten budget snapshots in section 6.2 pass, and every flight on the worst battery there lands with at least 15%: short legs, turnabouts, a leg timed out and the whole wait for the pilot. So does every flight on a short battery there, with nothing timed out, and none leaves the takeoff point on a drain not yet measured. Preserve the original assertions and minimum counts of the budget tests with the inputs in section 6.1 and the defects in AC7 | (a) `BATTERY=<s> OFFLINE=1 ./scripts/eval_m2.sh` on `basic` and `tree_corner` and `BATTERY=1500 BATTERY_STEP=<pattern> OFFLINE=1 ./scripts/eval_m2.sh basic` once. Require PASS from `sim/fault_check.py battery`. (b) `./scripts/eval_battery_routes.sh` twice consecutively, all cases passing both runs. (c) Test both scorers with a reported drop, a missed drop visible in the samples, a truncated trace, a decision on the wrong leg, and the wrong ways home listed in section 6.1. Each must fail for the expected reason. (d) `pytest src/wukong_flight/test/test_mission.py`. Report the ten pairs of calculated and expected values, the decisions, the least charge at landing over the worst and the short batteries, and the coverage counts beside those on main | Pending |
+| AC12 | Ordinary return with detection enabled. (a) Steady drain and a timed change using the new default both trigger a budget return. (b) The six flights in section 6.1 each take the specified route in the intended phase twice consecutively, `turns` by the five checks of its own. For (a) and (b) require landing at home with at least 15%, no PX4 battery action, no confirmed drop and no emergency route. Keep the original checks for `blind`, `early` and `ground`. (c) Both scorers independently verify the charge trace from takeoff through landing for (a) and the six in (b), and print the closest approach to the drop threshold. (d) All ten budget snapshots in section 6.2 pass, and every flight on the worst battery there lands with at least 15%: short legs, turnabouts, a leg timed out and the whole wait for the pilot. So does every flight on a short battery there, with nothing timed out, and none leaves the takeoff point on a drain not yet measured, by a leg or by a way home. A takeoff above 20 m is rejected. Preserve the original assertions and minimum counts of the budget tests with the inputs in section 6.1 and the defects in AC7 | (a) `BATTERY=<s> OFFLINE=1 ./scripts/eval_m2.sh` on `basic` and `tree_corner` and `BATTERY=1500 BATTERY_STEP=<pattern> OFFLINE=1 ./scripts/eval_m2.sh basic` once. Require PASS from `sim/fault_check.py battery`. (b) `./scripts/eval_battery_routes.sh` twice consecutively, all cases passing both runs. (c) Test both scorers with a reported drop, a missed drop visible in the samples, a truncated trace, a decision on the wrong leg, and the wrong ways home listed in section 6.1. Each must fail for the expected reason. (d) `pytest src/wukong_flight/test/test_mission.py`. Report the ten pairs of calculated and expected values, the decisions, the least charge at landing over the worst and the short batteries, and the coverage counts beside those on main | Pending |
 | AC13 | A mission without a fault is as it was. One flight on `basic` and one on `tree_corner`, without the model, passes only if all of these hold. (a) The inspection is flown to its end, and the drone lands at the takeoff point (2 m level, 0.5 m in height, as for any flight). (b) By the scene's truth every gutter that can be photographed is: no gap over 0.5 m, every piece of debris in a photograph, no more than 0.5 m of any other building's gutter. (c) A stretch passes as “not inspected” only where the scene allows it to be skipped, with the reason in the report. (d) Only two things are excused, both listed: a photo that was not judged because there was no model, and a photographed or skipped piece where the scene has no gutter at all. The scene's truth alone decides the second: no gutter, the target's or another's, runs along the piece at its own place and height, and a photo of it has a true pose and a recorded crop. An excuse never fills a gap in (b). (e) From takeoff to the ground the margins hold: 2 m from every house, the margin of each tree, the lot. (f) Neither the mission nor the scorer tells a drop. (g) No decision takes more than half as long again as the longest of the kept flights of 2026-12-22 (4.5 s in `20261222-110322` on `basic`, 14.0 s in `20261222-104538` on `tree_corner`): 6.75 s and 21 s. (h) The survey takes at most 10% longer than on `20261223-214326`, flown on both scenes before the keeper existed. The time runs from the first `-> running` in `run_task.log` to the first `skill` line after `survey done`, less the seconds of the `decide … took` lines between them, which depend on the machine's load: 429 s and 582 s there, so at most 472 s and 640 s | `OFFLINE=1 ./scripts/eval_m2.sh` once a scene, scored by a check of its own that reuses the measures of `sim/evaluate.py`. Test that check on a kept flight with a photographed stretch changed to “not inspected” (it must fail for the gap and the debris), on one with a decision over the bound, and on one that comes within 2 m of a house. Test that these are not excused: a real gutter the photo missed because it was aimed beside it, a photo with no true pose, and a crop on the wrong part of the picture. Both flights of `20261223-214326` must pass (a) to (e) | Pending |
 | AC14 | The finish line of 2026-12-20: the fall injected in each of four phases (survey, going to a viewpoint, photographing, return) on `basic` and on `tree_corner`, each case passing twice in a row: 16 valid flights, all on the last commit. And the turnabout of section 6.1 on `basic`, met and passed twice in a row on the same commit: 18 in all. None of the 16 stands in for it. A pass is the scorer's, on the simulation's truth. Of the flight: the fall shown in the charge recorded, and the drop confirmed within 3 s of the first reading that shows it (the time from the injection is printed too); clear of every house (2 m) and tree by the margins from takeoff to the ground, by the true poses; the report true. Of each way taken: begun standing; never more than 0.5 m above its start; its first leg no nearer a house or crown it began beside than its start (0.7 m allowed) and the margin and 1 m from every other (0.5 m allowed); the soonest of the list logged at its stop, and that list `complete`. Of the way that reached the ground: down at its place, the margin and 1 m from every house and from the edge of every crown, 0.5 m allowed (2.5 m from a house, 3.5 m from a crown in leaf, 5 m from a bare one), within its seconds, half as much again and 5 s. A flight that ends by the way back passes only where a complete list for its stop held no way and it came down at the takeoff point or in a column the keeper found good; it is named in the pull request. A flight that ends in AwaitTakeover, or taken over, does not pass | `BATTERY_DROP=<part> BATTERY_STEP=<pattern> OFFLINE=1 ./scripts/eval_m2.sh <scene>`, PASS by `sim/fault_check.py drop`; the run ids, the commit and the figures of each flight in the pull request, and for the turnabout the three figures of section 6.1 and every flight that missed the turn. Test the scorer on the kept flights: `20261224-031402`, `-032228` and `-040312` met the turn and fail for the margin, `-045259` met it and passes, `-041422` did not meet it | Pending |
 | AC15 | From confirmation onwards, ordinary budget, lost battery readings, plan timeouts and pilot waits cannot redirect the emergency. Preserve an ordinary landing requested before confirmation. After takeover the emergency issues no further command or setpoint and the report identifies the outcome | Run the ordering tests in section 6.3 and all 48 state/trigger pairs, ordinary controls and prolonged `AwaitTakeover` case in section 6.4. In each applicable state simulate loss of Offboard to another mode and disarm in flight. Test PX4 accepting a request one tick after a veto stopped retries, and a landing request timing out. Outside Landing, TakenOver and a pending landing request, exercise each existing flight check (lost state, an unhandled position reset and an operator landing request). Verify its existing action and the end of emergency control | Pending |
