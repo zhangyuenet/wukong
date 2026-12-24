@@ -121,7 +121,28 @@ def test_look_at_turns_towards_the_target():
     m = Mission([Takeoff(5), GoTo(0, 0, 5, look_at=(0, 10)), Land()])
     v = FakeVehicle()
     run(m, v)
-    assert v.setpoints[-1].yaw == pytest.approx(math.pi / 2)
+    assert v.setpoints[-1].yaw == pytest.approx(math.pi / 2, abs=m.config.yaw_tolerance)
+
+
+def test_the_heading_sent_never_turns_faster_than_turn_rate():
+    """
+    A turn takes its torque from the lift, in every phase (20261224-031402, -040312).
+
+    Told to turn about at once, the simulated drone sank 1 to 2 m; so on an ordinary leg,
+    on the way back and in a brake alike.
+    """
+    plan = [Takeoff(5), GoTo(0, 0, 5, look_at=(10, 0)), GoTo(20, 0, 5, look_at=(0, 0)),
+            GoTo(20, 20, 5, look_at=(20, 40)), GoTo(20, 20, 5, look_at=(20, 0)), ReturnHome()]
+    for config in (MissionConfig(), MissionConfig(turn_rate=0.3),
+                   MissionConfig(time_out_at_leg=2, handover_wait=2.0)):
+        m, v = Mission(plan, config), FakeVehicle()
+        run(m, v)
+        yaws = [sp.yaw for sp in v.setpoints]
+        turned = [abs(math.remainder(b - a, math.tau)) for a, b in zip(yaws, yaws[1:])]
+        assert 0.0 < max(turned) <= config.turn_rate * DT + 1e-9
+        assert v.s.landed
+    # Out of turn_rate's way: as far as it is told to, by the shorter side.
+    assert sum(turned) > math.pi
 
 
 def test_setpoint_moves_at_max_speed():
@@ -1347,7 +1368,8 @@ def test_a_leg_that_times_out_holds_then_goes_back_the_way_it_came():
     back = [(g.north, g.east, g.altitude) for g in m.plan[3:] if isinstance(g, GoTo)]
     assert back == [(20, 0, 5), (0, 0, 5)]                  # along the leg first
     assert isinstance(m.plan[-1], Land)
-    assert since[len(held)].yaw == pytest.approx(-math.pi / 2)    # facing the way back
+    first = [sp.yaw for sp in since[len(held):] if sp.x > 19.9 and sp.y > 0.5]
+    assert first[-1] == pytest.approx(-math.pi / 2)         # facing the way back, once turned
     assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed    # down where it took off
     assert any('back the way it came, 2 leg(s) and 30 m' in e for _, e in events)
 
@@ -1580,8 +1602,9 @@ def test_a_hold_nobody_takes_over_goes_back_the_way_it_came():
     after = v.setpoints[back_at:]
     assert max(sp.x for sp in after) < 20.5
     # Each leg faces the way it goes: the first one south-west, the second west.
-    assert after[0].yaw == pytest.approx(math.atan2(-1.0, -1.0))
-    assert any(sp.yaw == pytest.approx(-math.pi / 2) for sp in after)
+    southwest = [sp.yaw == pytest.approx(math.atan2(-1.0, -1.0)) for sp in after]
+    west = [sp.yaw == pytest.approx(-math.pi / 2) for sp in after]
+    assert 0 <= southwest.index(True) < west.index(True)
     assert math.hypot(v.s.x, v.s.y) < 0.6 and v.s.landed      # down where it took off
 
 

@@ -62,10 +62,6 @@ class EmergencyConfig:
     settle: float = 2.0            # s at a leg's end after which it is reached, still or not
     level_speed: float = 3.0       # m/s
     down_speed: float = 1.0        # m/s
-    # How fast the heading sent turns, rad/s. A turn takes its torque from the lift: the
-    # simulated drone hovers at 83% of its thrust, and turned at once by 180 degrees while
-    # it braked it sank 1.5 m over the roof (20261224-031402).
-    turn_rate: float = math.radians(45.0)
     same_point: float = 0.25       # m: a leg shorter than this is none
     low: float = 0.15              # m over HANDOVER that counts as reaching it
 

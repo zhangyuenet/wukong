@@ -124,6 +124,11 @@ class MissionConfig:
     tolerance: float = 0.5                 # m, distance that counts as "reached"
     yaw_tolerance: float = 0.1             # rad (~6 deg)
     max_speed: float = 3.0                 # m/s, how fast the setpoint moves
+    # How fast the heading sent turns, rad/s. A turn takes its torque from the lift: the
+    # simulated drone hovers at 83% of its thrust, and told to turn by 180 degrees at once
+    # it spun at 115 degrees/s, its motors at their limit, and sank 1 to 2 m, with a stop
+    # amid the turn too (20261224-031402, -040312).
+    turn_rate: float = math.radians(45.0)
     settle_speed: float = 0.3              # m/s, must be this still to decide
     # Photos: which part of a gutter photo is judged comes from the pose
     # recorded with it, and the gutter sits only ~6 deg above the frame's
@@ -471,6 +476,11 @@ class Mission:
         self.failure = why
         self._enter(Phase.ABORTED, s, out, why)
 
+    def _stop_here(self, s: VehicleState) -> Setpoint:
+        """Return the setpoint to stop at: the position, the heading as far as it has turned."""
+        assert self._carrot is not None
+        return Setpoint(s.x, s.y, s.z, self._carrot.yaw)
+
     def _brake(self, s: VehicleState, out: Output, why: str) -> None:
         """
         Hold the current position until the vehicle has stopped, then land.
@@ -481,7 +491,7 @@ class Mission:
         """
         assert self._target is not None
         self.failure = self.failure or why      # landing before the plan is done
-        here = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        here = self._stop_here(s)
         self._target = self._carrot = here
         self._enter(Phase.BRAKE, s, out, why)
 
@@ -699,7 +709,7 @@ class Mission:
         elif way == 'on':
             self._back_out(s, out, why, after=(skill.north, skill.east, skill.altitude))
         else:
-            self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+            self._target = self._carrot = self._stop_here(s)
             self._back_out(s, out, why)
 
     def _test_due(self, s: VehicleState) -> bool:
@@ -726,13 +736,13 @@ class Mission:
             # flown before, and the way it came is still open behind the drone: take
             # that, at once (the hold for the pilot was given up with the battery).
             self._flying_out, self._backing_out = None, False
-            self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+            self._target = self._carrot = self._stop_here(s)
             self._back_out(s, out, f'{why} on the leg flown out for the battery')
             return
         if self._backing_out:
             self._brake(s, out, f'{why} on the way back: landing where it is')
             return
-        self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        self._target = self._carrot = self._stop_here(s)
         self._hold(s, out, why)
 
     def _way_back(self, flown: Optional[Sequence[Tuple[float, float, float]]] = None
@@ -905,16 +915,14 @@ class Mission:
         return None
 
     def _move_carrot(self, s: VehicleState) -> None:
-        """Move the published setpoint towards the target at max_speed (or the emergency's)."""
+        """Move the setpoint sent towards the target, at max_speed or the emergency's; turn it."""
         t, c = self._target, self._carrot
         assert t is not None and c is not None
         dt = 0.0 if self._last_t is None else min(max(s.t - self._last_t, 0.0), 0.2)
         d = math.dist((c.x, c.y, c.z), (t.x, t.y, t.z))
-        step, yaw = self.config.max_speed * dt, t.yaw
-        if self.phase == Phase.EMERGENCY:
-            assert self.emergency is not None
-            step, most = self._speed * dt, self.emergency.cfg.turn_rate * dt
-            yaw = _wrap(c.yaw + max(-most, min(most, _wrap(t.yaw - c.yaw))))
+        step = (self._speed if self.phase == Phase.EMERGENCY else self.config.max_speed) * dt
+        most = self.config.turn_rate * dt
+        yaw = _wrap(c.yaw + max(-most, min(most, _wrap(t.yaw - c.yaw))))
         if d <= step or d < 1e-6:
             self._carrot = replace(t, yaw=yaw)
         else:
@@ -975,8 +983,7 @@ class Mission:
         trail = self._trail_home(here, skill, reached)
         why = f'a sudden battery drop: {self.drop.why}'
         self.failure = why if self.failure is None else f'{why}; before that: {self.failure}'
-        # With the heading it has: a turn it was amid would take lift from the stop.
-        self._target = self._carrot = Setpoint(s.x, s.y, s.z, s.heading)
+        self._target = self._carrot = self._stop_here(s)
         self._enter(Phase.EMERGENCY, s, out, f'{why}; stopping here, "{describe(skill)}" and all '
                                              'that was planned is given up')
         self.emergency = Emergency(self.board, tuple(trail), here, s.t)
