@@ -233,7 +233,12 @@ class MissionConfig:
     # Measured on the way home of log/eval_m2/20261220-150925 (23 legs and 133 m in
     # 71 s, then 4.5 m down, touched and disarmed in 12 s): 1.2 s a leg on top of
     # its length at max_speed, and 0.4 m/s for the landing as a whole.
-    battery_stop: float = 2.0              # s a leg takes on top of its length
+    # A leg takes the longest of its parts (_leg_time): its length at max_speed, what it
+    # goes down at descent_speed (PX4's MPC_Z_V_AUTO_DN; it climbs at max_speed), its turn
+    # at turn_rate; and this. Of 618 legs flown in Gazebo at 45 degrees/s (20261224-041422
+    # to -045259) the most any took on top was 1.9 s.
+    battery_stop: float = 2.0              # s a leg takes on top of that
+    descent_speed: float = 1.5             # m/s, going down on a leg
     battery_descent: float = 0.4           # m/s, PX4's landing, to disarmed
     # A reading that stops (OBSTACLE_AVOIDANCE.md L5). A sample is the reading for
     # battery_fresh seconds (PX4 itself calls a battery unhealthy 5 s after its last
@@ -281,6 +286,14 @@ def _wrap(angle: float) -> float:
 
 
 FLYING_PHASES = (Phase.RUNNING, Phase.BRAKE, Phase.HOLD, Phase.EMERGENCY)
+
+
+def _heading(leg: GoTo, yaw: float) -> float:
+    """Return the heading a leg ends with (NED: 0 = north, pi/2 = east), from yaw before it."""
+    if leg.look_at is None:
+        return yaw
+    n, e = leg.look_at[0] - leg.north, leg.look_at[1] - leg.east
+    return math.atan2(e, n) if math.hypot(n, e) > 0.1 else yaw
 
 
 class Mission:
@@ -356,7 +369,8 @@ class Mission:
             config.battery_rate, config.battery_measure, config.battery_window,
             config.battery_fresh, config.battery_silent)
         self._armed_t = -math.inf        # when PX4 was last seen armed
-        self._back_time: Tuple[object, float] = (None, 0.0)
+        self._back: Tuple[int, List[GoTo]] = (-1, [])      # the way back from the last point
+        self._ways: Tuple[object, List[GoTo], Optional[List[GoTo]]] = (None, [], None)
         self._homebound = False     # found on the plan's own way home, the shortest: fly on
         self._flying_out: Optional[int] = None    # the leg flown out before the way back
         # What this mission and the keeper of the ways down tell each other (way_down.py).
@@ -546,10 +560,7 @@ class Mission:
             # the way back from here through the last point reached (_back_out),
             # whatever the plan had next (Codex, PR 68: a leg home that timed out 5 m
             # from home was budgeted 80 s, and the hold and the way back took 196 s).
-            last = self.flown[-1]
-            seconds = (max(0.0, cfg.handover_wait - self._elapsed(s))
-                       + math.dist(self.plan_position(s), last) / cfg.max_speed
-                       + cfg.battery_stop + self._way_time([last] + self._way_back()))
+            seconds = max(0.0, cfg.handover_wait - self._elapsed(s)) + self._time_back(s)
             return self.drain(s) * seconds, seconds
         ways = self._ways_home(s)
         seconds = min(t for k, t in ways.items() if k != 'back') + cfg.handover_wait
@@ -567,55 +578,85 @@ class Mission:
         Each is the whole of it from here, so that they can be compared (Codex, PR 68,
         three findings: ways compared from different places).
         """
-        cfg = self.config
-        assert self._target is not None and self._home is not None
-        t, here, last = self._target, self.plan_position(s), self.flown[-1]
-        there = math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) / cfg.max_speed
+        assert self._target is not None and self._home is not None and self._carrot is not None
+        t, here = self._target, self.plan_position(s)
         off = (0.0, 0.0) if self.frame == 'local' else (self._home.x, self._home.y)
         goal = (round(t.x - off[0], 2), round(t.y - off[1], 2), round(self._home.z - t.z, 2))
         key = (len(self.flown), goal, self.index, len(self.plan))
-        if self._back_time[0] != key:
+        if self._ways[0] != key:
             # Each is a way that ends on the ground as it will be flown: a point over
             # the takeoff point is the way home only if the plan lands from it (Codex,
             # PR 68: with work and legs after it, it was taken for the plan's way home,
             # the plan was flown on unbudgeted, and the drone landed with 11.9%).
-            on = self._way_time([goal] + self._way_back(self.flown + [goal]))
-            rest = self._rest_home(goal)
-            self._back_time = (key, (on, rest, self._way_time([last] + self._way_back())))
-        on, rest, back = self._back_time[1]
-        ways = {'back': math.dist(here, last) / cfg.max_speed + cfg.battery_stop + back,
-                'on': there + on}
+            self._ways = (key, self._legs_through(goal, self._way_back(self.flown + [goal])),
+                          self._rest_home(goal))
+        _, on, rest = self._ways
+        there = self._leg_time(here, goal, self._carrot.yaw, t.yaw)
+        ways = {'back': self._time_back(s), 'on': there + self._way_time(goal, t.yaw, on)}
         if rest is not None:
-            ways['plan'] = there + rest
+            ways['plan'] = there + self._way_time(goal, t.yaw, rest)
         return ways
 
-    def _way_time(self, way: Sequence[Tuple[float, float, float]]) -> float:
-        """Return the seconds to fly through way and land from its last point."""
-        cfg = self.config
-        return (sum(math.dist(a, b) / cfg.max_speed + cfg.battery_stop
-                    for a, b in zip(way, way[1:])) + way[-1][2] / cfg.battery_descent)
+    def _time_back(self, s: VehicleState) -> float:
+        """Return the seconds to stop here, go back to the last point reached, and home."""
+        assert self._carrot is not None
+        here, last = self.plan_position(s), self.flown[-1]
+        if self._back[0] != len(self.flown):
+            self._back = (len(self.flown), self._legs_through(last, self._way_back()))
+        legs = self._back[1]
+        if math.dist(here, last) >= self.config.tolerance:
+            legs = self._legs_through(here, [last]) + legs
+            return self._way_time(here, self._carrot.yaw, legs)
+        return self.config.battery_stop + self._way_time(last, self._carrot.yaw, legs)
 
-    def _rest_home(self, goal: Tuple[float, float, float]) -> Optional[float]:
+    def _leg_time(self, a: Tuple[float, float, float], b: Tuple[float, float, float],
+                  yaw: float, to: float) -> float:
+        """Return the seconds a leg from a to b takes, turning from a heading to another."""
+        cfg = self.config
+        return max(math.dist(a, b) / cfg.max_speed, (a[2] - b[2]) / cfg.descent_speed,
+                   abs(_wrap(to - yaw)) / cfg.turn_rate)
+
+    def _way_time(self, here: Tuple[float, float, float], yaw: float,
+                  legs: Sequence[GoTo]) -> float:
+        """Return the seconds to fly legs from here, heading yaw, and land from the last."""
+        cfg, seconds = self.config, 0.0
+        for leg in legs:
+            to, turned = (leg.north, leg.east, leg.altitude), _heading(leg, yaw)
+            seconds += self._leg_time(here, to, yaw, turned) + cfg.battery_stop
+            here, yaw = to, turned
+        return seconds + here[2] / cfg.battery_descent
+
+    @staticmethod
+    def _legs_through(here: Sequence[float], way: Sequence[Tuple[float, float, float]]
+                      ) -> List[GoTo]:
+        """Return the legs through way from here, each facing the way it goes (_back_out)."""
+        legs = []
+        for p in way:
+            legs.append(GoTo(*p, look_at=(2 * p[0] - here[0], 2 * p[1] - here[1])))
+            here = p
+        return legs
+
+    def _rest_home(self, goal: Tuple[float, float, float]) -> Optional[List[GoTo]]:
         """
-        Return the seconds the rest of the plan takes from goal, if it is only the way home.
+        Return the legs the rest of the plan flies from goal, if it is only the way home.
 
         Only legs after the skill being flown, ending with ReturnHome or Land over the
         takeoff point: no photo, scan, hover or decision left. HouseTask plans the way
         home as such legs; turning back along the whole trail from one of them, 5 m from
         home, flew 135 m more (Codex, PR 68).
         """
-        way = [goal]
+        legs, at = [], goal
         for skill in self.plan[self.index + 1:]:
+            over = math.hypot(at[0] - self.start[0], at[1] - self.start[1])
             if isinstance(skill, GoTo):
-                way.append((skill.north, skill.east, skill.altitude))
+                legs.append(skill)
+                at = (skill.north, skill.east, skill.altitude)
             elif isinstance(skill, ReturnHome):
-                over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])
                 if over >= self.config.tolerance:      # else it only lands from there
-                    way.append((self.start[0], self.start[1], way[-1][2]))
-                return self._way_time(way)
+                    legs.append(GoTo(self.start[0], self.start[1], at[2]))
+                return legs
             elif isinstance(skill, Land):
-                over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])
-                return self._way_time(way) if over < self.config.tolerance else None
+                return legs if over < self.config.tolerance else None
             else:
                 return None
         return None
@@ -807,13 +848,7 @@ class Mission:
             way = [self.flown[-1]] + way
         else:
             here = self.flown[-1]
-        skills: List[Skill] = []
-        prev = here
-        for p in way:
-            ahead = (2 * p[0] - prev[0], 2 * p[1] - prev[1])
-            skills.append(GoTo(*p, look_at=ahead))
-            prev = p
-        self.plan = self.plan[:self.index + 1] + skills + [Land()]
+        self.plan = self.plan[:self.index + 1] + self._legs_through(here, way) + [Land()]
         self._backing_out = True
         length = 0.0
         for p in way:
@@ -855,12 +890,7 @@ class Mission:
             self._target = Setpoint(x, y, z, cur.yaw)
         elif isinstance(skill, GoTo):
             x, y, z = self.to_ned(skill.north, skill.east, skill.altitude)
-            yaw = cur.yaw
-            if skill.look_at is not None:
-                lx, ly, _ = self.to_ned(skill.look_at[0], skill.look_at[1], 0.0)
-                if math.hypot(lx - x, ly - y) > 0.1:
-                    yaw = math.atan2(ly - y, lx - x)   # NED: 0 = north, pi/2 = east
-            self._target = Setpoint(x, y, z, yaw)
+            self._target = Setpoint(x, y, z, _heading(skill, cur.yaw))
         elif isinstance(skill, ReturnHome):
             assert self._home is not None
             self._target = Setpoint(self._home.x, self._home.y, cur.z, cur.yaw)

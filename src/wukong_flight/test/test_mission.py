@@ -65,6 +65,33 @@ class FakeVehicle:
         self.s = replace(s, t=s.t + DT)
 
 
+class SlowVehicle(FakeVehicle):
+    """
+    As slow as the drone simulated in Gazebo, or slower: a budget it holds with is one.
+
+    0.8 s behind the setpoint, 5 m/s level, 3 up and 1.5 down; the heading 0.3 s behind the
+    one sent; PX4's landing at 0.4 m/s. FakeVehicle flies at 20 m/s and turns at once, and
+    hid what a turn takes of the way home (the owner's reviewer, 2026-12-24).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.descent = 0.4 * DT
+
+    def apply(self, out) -> None:
+        was, sp = self.s, out.setpoint
+        super().apply(out)
+        if sp is None or was.landing or not (was.offboard and was.armed and self.s.offboard):
+            return
+        vx, vy, vz = (sp.x - was.x) / 0.8, (sp.y - was.y) / 0.8, (sp.z - was.z) / 0.8
+        k = min(1.0, 5.0 / max(math.hypot(vx, vy), 1e-9))
+        vx, vy, vz = k * vx, k * vy, min(max(vz, -3.0), 1.5)
+        turn = math.remainder(sp.yaw - was.heading, math.tau) / 0.3
+        self.s = replace(self.s, x=was.x + vx * DT, y=was.y + vy * DT, z=was.z + vz * DT,
+                         heading=math.remainder(was.heading + turn * DT, math.tau),
+                         speed=math.sqrt(vx * vx + vy * vy + vz * vz))
+
+
 def run(mission, vehicle, max_ticks=20000, on_tick=None, on_photo=None, events=None):
     phases = [mission.phase]
     for i in range(max_ticks):
@@ -143,6 +170,40 @@ def test_the_heading_sent_never_turns_faster_than_turn_rate():
         assert v.s.landed
     # Out of turn_rate's way: as far as it is told to, by the shorter side.
     assert sum(turned) > math.pi
+
+
+@pytest.mark.parametrize('stop', ['landing asked for', 'a sudden drop'])
+def test_a_stop_amid_a_turn_holds_the_heading_sent_not_the_one_the_drone_has(stop):
+    """
+    The drone is behind the heading sent: 12 to 21 degrees at a stop in Gazebo (20261224).
+
+    Held at the heading it has, the setpoint would jump back by that at the stop, and have
+    the drone turn against its own turn. It comes to rest at the last one sent.
+    """
+    plan = [Takeoff(5), Hover(20), GoTo(20, 0, 5, look_at=(0, 0)), ReturnHome()]
+    m, v, stopped, fell = Mission(plan), SlowVehicle(), [], []
+
+    def tick(i, mission, vehicle):
+        s = vehicle.s
+        turned = math.degrees(abs(math.remainder(s.heading - 0.3, math.tau)))
+        if stop == 'a sudden drop' and turned > 15.0:
+            fell.append(s.t)                         # told a second or two later, amid the turn
+        vehicle.s = replace(s, battery=0.7 if fell else 1.0,
+                            battery_t=float(math.floor(s.t + 1e-9)))
+        if stop == 'landing asked for' and turned > 60.0 and not stopped:
+            mission.request_land()
+        if mission.phase in (Phase.BRAKE, Phase.EMERGENCY):
+            stopped.append((s.heading, vehicle.setpoints[-1].yaw))
+    run(m, v, on_tick=tick, max_ticks=560)
+    k = next(i for i, sp in enumerate(v.setpoints) if sp.yaw == stopped[0][1])
+    before = v.setpoints[k - 1].yaw
+    assert abs(math.remainder(stopped[0][1] - before, math.tau)) <= m.config.turn_rate * DT + 1e-9
+    behind = math.degrees(abs(math.remainder(stopped[0][0] - stopped[0][1], math.tau)))
+    assert 8.0 < behind < 25.0                      # there, a step or two into the stop
+    held = stopped[:15]                             # a brake is over sooner: no wind here
+    assert len({sent for _, sent in held}) == 1 and len(held) == (15 if fell else 1)
+    away = [abs(math.remainder(has - sent, math.tau)) for has, sent in held]
+    assert away == sorted(away, reverse=True) and (not fell or math.degrees(away[-1]) < 2.0)
 
 
 def test_setpoint_moves_at_max_speed():
@@ -1169,6 +1230,80 @@ def test_random_plans_come_home_with_the_reserve(seeds, turned, again, reckoned,
     assert counts['checked'] >= checked[0] and counts['blind'] >= checked[1], counts
 
 
+def _short_legs(rng):
+    """Return a plan of 3 to 30 short legs, most of them turning about, some high up."""
+    p, plan, alt = (0.0, 0.0), [Takeoff(5)], 5.0
+    way, about = rng.uniform(-math.pi, math.pi), rng.random() < 0.6
+    for _ in range(rng.randint(3, 30)):
+        way += (math.pi + rng.uniform(-0.5, 0.5)) if about else rng.uniform(-math.pi, math.pi)
+        d = rng.choice([0.6, 1.0, 1.0, 2.0, 3.0, 8.0])
+        q = (p[0] + d * math.cos(way), p[1] + d * math.sin(way))
+        if max(abs(q[0]), abs(q[1])) > 35.0:
+            continue
+        if rng.random() < 0.12:
+            alt = rng.choice([3.0, 5.0, 8.0, 15.0, 25.0])
+        look = rng.choice([(2 * q[0] - p[0], 2 * q[1] - p[1])] * 4 + [None, (0.0, 0.0)])
+        plan.append(GoTo(*q, alt, look_at=look))
+        p = q
+    return plan + [ReturnHome()]
+
+
+def _at_the_edge(seed):
+    """
+    Fly a plan of short legs on the least battery with which it waits the whole hold out.
+
+    Its last leg of 2 m or more times out. A battery a little smaller has the hold cut
+    short; with this one the way home begins with nothing to spare but what the budget
+    keeps: what it leaves out of the way home shows in the charge at the end. Returns
+    (the true charge at the end, the battery in s), None where the plan has no such leg.
+    """
+    import random
+    plan = _short_legs(random.Random(seed))
+    at, legs = (0.0, 0.0, 5.0), 0
+    for g in plan[1:-1]:
+        legs += math.dist(at, (g.north, g.east, g.altitude)) >= 2.0
+        at = (g.north, g.east, g.altitude)
+    if not legs:
+        return None
+    low, high, left = 110.0, 700.0, None
+    for _ in range(8):
+        pack = (low + high) / 2
+        m, v, events = Mission(plan, MissionConfig(time_out_at_leg=legs)), SlowVehicle(), []
+        link = _as_the_link(_draining(pack))
+        run(m, v, on_tick=link, events=events, max_ticks=40000)
+        # Too small to say: a drain as fast as a sudden drop; or home already for the
+        # battery when that leg comes, which then times out on the way back (_time_out).
+        if m.emergency is not None or any('landing where it is' in e for _, e in events):
+            low = pack
+            continue
+        assert v.s.landed and math.hypot(v.s.x, v.s.y) < 0.8, (seed, pack)
+        assert link.true >= 0.15, (seed, pack, link.true)
+        if any('nobody took over' in e for _, e in events):
+            high, left = pack, (link.true, pack)
+        else:
+            low = pack
+    return left
+
+
+# These had 13.3 to 14.9% left with the turns limited to 45 degrees/s and not in the budget,
+# of 55 plans among 150 seeds; the least was 21.7% with them in it.
+_SHORT_OF_TURNS = [7, 44, 61, 80, 81, 87, 99]
+
+
+@pytest.mark.parametrize('seeds,least', [(_SHORT_OF_TURNS, 7), (range(100, 110), 2)])
+def test_the_budget_covers_the_turns_of_the_way_home(seeds, least):
+    """
+    Short legs that turn about, a hold waited out, a battery just enough: 15% at the end.
+
+    A leg is flown when its end is reached and its heading (_arrived): one of 1 m that
+    turns about takes 4 s to turn. Budgeted by its length alone, a way home of 13 such legs
+    took 61.7 s for 47 (the owner's reviewer, 2026-12-24).
+    """
+    left = [x for x in map(_at_the_edge, seeds) if x is not None]
+    print(f'{len(left)} plans, at the end {[round(100 * c, 1) for c, _ in left]}%')
+    assert len(left) >= least
+
+
 def test_random_plans_come_home_on_a_drain_that_varies_and_a_reading_that_is_off():
     """
     The same with what a real battery does: a rate that changes, samples off by 0.5%.
@@ -2053,28 +2188,35 @@ def test_a_drop_is_told_on_time_while_px4_is_not_heard():
 
 # -- the budget against figures worked out by hand (docs/designs/sudden-battery-drop.md, 6.2) ---
 
-_SNAPSHOTS = [('continuing', 92.0, 0.41), ('just held', 86.0, 0.395), ('held 20 s', 66.0, 0.345)]
+_SNAPSHOTS = [('continuing', 92.0, 0.41), ('just held', 88.0, 0.40), ('held 20 s', 68.0, 0.35),
+              ('short legs', 100.0, 0.43), ('high up', 102.0, 0.435)]
 
 
 def _snapshot(kind, reading):
     """
     Return the mission and its vehicle at one of the snapshots, on a steady 0.25% a second.
 
-    4 m up, 36 m out on the leg from 30 to 45 m, only 0 and 30 reached; or held there, the
-    leg having timed out. 21 samples a second apart end now at reading.
+    Heading north, 4 m up, 36 m out on the leg from 30 to 45 m, only 0 and 30 reached; or
+    held there, the leg having timed out. Short legs: 0, 30, 33 and 31 reached, held at 34
+    on the leg to 37. High up: the leg from 30 to 45 m at 22 m, straight up from 4 m at 30.
+    21 samples a second apart end now at reading.
     """
-    plan = [Takeoff(4), GoTo(30, 0, 4), GoTo(45, 0, 4), Hover(30), ReturnHome()]
+    way = {'short legs': [(30, 4), (33, 4), (31, 4), (37, 4)],
+           'high up': [(30, 4), (30, 22), (45, 22)]}.get(kind, [(30, 4), (45, 4)])
+    plan = [Takeoff(4)] + [GoTo(n, 0, alt, look_at=(n + 10, 0)) for n, alt in way]
+    plan += [Hover(30), ReturnHome()]
     m = Mission(plan, MissionConfig(leg_timeout=1e6 if kind == 'continuing' else 5.0))
     v, held, waited = FakeVehicle(), None, 20.0 if kind == 'held 20 s' else 0.0
+    v.s, stop = replace(v.s, heading=0.0), 34.0 if kind == 'short legs' else 36.0
     for _ in range(4000):
-        if m.index == 2 and v.s.x >= 36.0:
-            v.s = replace(v.s, x=36.0, speed=0.0)
+        if m.index == len(way) and v.s.x >= stop:
+            v.s = replace(v.s, x=stop, speed=0.0)
         if m.phase == Phase.HOLD and held is None:
             held = v.s.t - DT                  # the step that began the hold
         if held is not None and v.s.t >= held + waited - 1e-9:
             v.s = replace(v.s, t=held + waited)
             break
-        if kind == 'continuing' and m.index == 2 and v.s.x == 36.0:
+        if kind == 'continuing' and m.index == 2 and v.s.x == stop:
             break
         v.s = replace(v.s, battery=1.0, battery_t=float(math.floor(v.s.t + 1e-9)))
         v.apply(m.step(v.s))
@@ -2095,7 +2237,7 @@ def _budget_wrong(kind, seconds, line):
     wrong = []
     for reading, turns in ((line - 0.001, True), (line + 0.001, False)):
         m, v = _snapshot(kind, reading)
-        phase = m.phase
+        phase, index, last = m.phase, m.index, m.flown[-1]
         need, took = m.battery_needed(replace(v.s, t=v.s.t - m._waited))
         if abs(took - seconds) > 1e-6 or abs(need - 0.0025 * seconds) > 1e-9:
             wrong.append(f'cost {took:.3f} s, {100 * need:.3f}%')
@@ -2103,10 +2245,10 @@ def _budget_wrong(kind, seconds, line):
               f'(by hand {seconds:g} s and {0.25 * seconds:g}%), '
               f'to turn {"now" if turns else "not yet"}')
         m.step(v.s)
-        back = [(g.north, g.east) for g in m.plan[m.index:] if isinstance(g, GoTo)]
-        if turns and not (m.backing_out and back[0] == (30, 0)):
-            wrong.append(f'at {100 * reading:.1f}% it does not turn back by 30 m')
-        if not turns and (m.backing_out or m.phase != phase or m.index != 2):
+        back = [(g.north, g.east, g.altitude) for g in m.plan[m.index:] if isinstance(g, GoTo)]
+        if turns and not (m.backing_out and back[0] == last):
+            wrong.append(f'at {100 * reading:.1f}% it does not turn back by {last[0]:g} m')
+        if not turns and (m.backing_out or m.phase != phase or m.index != index):
             wrong.append(f'at {100 * reading:.1f}% it does not go on')
     return wrong
 

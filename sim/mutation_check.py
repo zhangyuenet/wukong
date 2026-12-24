@@ -275,12 +275,21 @@ WAY_DOWN = [
 
 BUDGET = [
     Defect('the wait counted twice', '6.2, the negative control', PLANS, 'comes_to_by_hand',
-           swap(MISSION, 'seconds = (max(0.0, cfg.handover_wait - self._elapsed(s))\n',
-                'seconds = (cfg.handover_wait\n'
-                '                   + max(0.0, cfg.handover_wait - self._elapsed(s))\n')),
+           swap(MISSION, 'seconds = max(0.0, cfg.handover_wait - self._elapsed(s)) + ',
+                'seconds = cfg.handover_wait + max(\n'
+                '                0.0, cfg.handover_wait - self._elapsed(s)) + ')),
     Defect('the wait left out', '6.2, the negative control', PLANS, 'comes_to_by_hand',
-           swap(MISSION, 'seconds = (max(0.0, cfg.handover_wait - self._elapsed(s))\n',
-                'seconds = (0.0\n')),
+           swap(MISSION, 'seconds = max(0.0, cfg.handover_wait - self._elapsed(s)) + ',
+                'seconds = ')),
+    Defect('a turn takes no time in the budget', 'the review of 2026-12-24', PLANS,
+           'covers_the_turns',
+           swap(MISSION, 'abs(_wrap(to - yaw)) / cfg.turn_rate)', '0.0)')),
+    Defect('a turn takes no time in the budget, by hand', 'the review of 2026-12-24', PLANS,
+           'comes_to_by_hand',
+           swap(MISSION, 'abs(_wrap(to - yaw)) / cfg.turn_rate)', '0.0)')),
+    Defect('down as fast as up in the budget', '20261224-041422, 26.7 m down in 18 s', PLANS,
+           'comes_to_by_hand',
+           swap(MISSION, '(a[2] - b[2]) / cfg.descent_speed', '0.0')),
     Defect('the wait left out while going on', '6.2', PLANS, 'comes_to_by_hand',
            swap(MISSION, "if k != 'back') + cfg.handover_wait\n", "if k != 'back')\n")),
     Defect('PR 68 at 41c76b5', 'ways home compared from different places', PLANS,
