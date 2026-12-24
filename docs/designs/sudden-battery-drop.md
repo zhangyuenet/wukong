@@ -6,6 +6,37 @@ the full design and the owner's go-ahead. Sections 4.4 and 4.5 define when
 control changes hands. Section 6 gives worked examples for the battery budget
 and the timing of a drop.
 
+## Summary
+
+**Goal.** A battery fault can take away in seconds the charge the drone needs
+to fly home. Today the mission keeps heading home until PX4 takes over with a
+straight return or a landing in place, which can cross a tree crown or end on
+a roof. After this change, a confirmed sudden drop makes the drone stop and
+take the fastest route to the ground that has been checked against the map. A
+neighbour's ground is allowed. Ordinary low-battery returns stay as they are.
+
+**Solution.**
+
+1. **Detect.** A drop is a reading ten percentage points below what the charge
+   of about 10 s earlier predicts, confirmed by the next reading or by 2 s
+   without one. Detection runs throughout the flight, including an ordinary
+   return.
+2. **Stop and choose.** The drone brakes where it is. The *keeper*, a thread
+   that reads the map, lists *ways* from that stop point. A way is a level
+   path that first moves away from walls and crowns, then a straight descent,
+   all checked as a whole. The mission takes the fastest way. It never plans
+   or waits in its 20 Hz control loop.
+3. **Keep checking.** The keeper rechecks the way in use every 0.5 s. Whatever
+   it finds closes that leg or column for the rest of the flight, even if the
+   map later forgets it.
+4. **Fall back.** With no way, the drone retraces only the path it has flown
+   (the *way back*). It lands at the takeoff point or down a checked column
+   on the way. If the way back is blocked, it holds and tries one last way.
+   If that fails too, it reports failure and holds for takeover. It never
+   chooses to descend where an obstacle was seen.
+
+Section 6 gives the 21 acceptance checks, including 16 simulated flights.
+
 ## 1. Problem
 
 Wukong normally goes home when the remaining charge can just cover the trip, a
