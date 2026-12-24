@@ -683,8 +683,18 @@ with and PX4's worst battery warning.
   `fault.txt`), not as a whole inspection.
 - `BATTERY=1500 BATTERY_STEP='survey done>>skill [0-9]+/[0-9]+: go to'` picks the
   moment: once the log has shown the patterns in order, the charge falls fast (a full
-  charge in `BATTERY_FAST` s, default 40) until the drone turns for home, then at the
-  flight's rate again. The times are in `battery.txt`.
+  charge in `BATTERY_FAST` s, default 150) until the drone turns for home, then at the
+  flight's rate again. The times are in `battery.txt`. Much faster is no drain any more:
+  the mission takes it for a sudden drop, and does right.
+- `BATTERY_DROP=0.4 BATTERY_STEP='survey done>>skill [0-9]+/[0-9]+: go to' OFFLINE=1
+  ./scripts/eval_m2.sh basic`: 40% of a full charge gone within 2 s at that moment. The
+  drone must stop and come down by the soonest way that is good
+  (docs/OBSTACLE_AVOIDANCE.md, L5). The flight is scored on the simulation's truth by
+  `sim/fault_check.py drop <run>/<scene>` (written to `fault.txt`).
+- `KEEPER_STOP=descent` with it: the thread that checks the ways falls silent as the
+  descent begins. The drone stands a second and goes on down the column it had checked.
+- `python3 sim/mutation_check.py way_down` (and `battery`): puts some fifty known
+  defects into a copy of the code, one at a time, and says which the tests do not find.
 - `./scripts/eval_battery_routes.sh` flies the ways home an inspection is rarely at when
   the charge runs short (a leg closing a loop, a hover before the plan's return, the
   plan's last leg home, a last leg leading away, a hold for the pilot, the reading

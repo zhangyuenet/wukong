@@ -5,7 +5,8 @@
 Fly the ways home a short battery can take, with plain plans, and score each flight.
 
     python3 sim/battery_routes.py fly loop              # in a running simulation
-    python3 sim/battery_routes.py score loop RUN_DIR    # run.log, truth_poses.jsonl
+    python3 sim/battery_routes.py score loop RUN_DIR    # run.log, truth_poses.jsonl,
+                                                       # flight_trace.jsonl
     ./scripts/eval_battery_routes.sh                    # every case, simulation and all
 
 A gutter inspection turns for home in its survey or among its photos, where the
@@ -13,7 +14,11 @@ way home is the way it came. The other ways (docs/OBSTACLE_AVOIDANCE.md, L5,
 "How the budget is kept") need the charge to fall at a place an inspection is
 rarely at, so each is flown here with a plan of a few legs over the open ground
 south of the takeoff point, 5 m up, and the simulated charge made to fall fast
-(scripts/sim.sh, SIM_BAT_DRAIN) when the plan reaches that place:
+(scripts/sim.sh, SIM_BAT_DRAIN) when the plan reaches that place. Fast is no faster than
+what a drain is: a charge that falls at once is another fault, told by its own rule
+(docs/designs/sudden-battery-drop.md, 4.4), and it would take the flight from the budget.
+So the charge is brought near the budget's line before that place, by the margin the
+mission itself reckons (Drain); what it then decides is judged without it:
 
     loop   on a leg that ends at a point passed earlier, with a hover after it:
            the leg is flown out and the way back taken from its end
@@ -32,9 +37,12 @@ south of the takeoff point, 5 m up, and the simulated charge made to fall fast
            guessed rate
     ground no reading from before the start: the drone is not armed
 
-score: what the mission's log must say for the case; landed where it took off, by
-true poses that cover the flight; 15% or more at the end; PX4's battery warning
-below critical and offboard never left. Prints the measures and PASS or FAIL.
+score: what the mission's log must say for the case; the first decision for the battery
+made in the phase and on the leg the case is about, the drone truly there, and the way
+flown from there the one expected, by its true poses; no sudden drop in the charge the
+mission was given (sim/drop_check.py); landed where it took off, by true poses that cover
+the flight; 15% or more at the end; PX4's battery warning below critical and offboard
+never left. Prints the measures and PASS or FAIL.
 """
 
 import argparse
@@ -44,51 +52,116 @@ import subprocess
 import sys
 import threading
 import time
-from typing import List, Optional
+from typing import List, Optional, Sequence, Tuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 BASE = 1500            # s a full charge lasts until the fall
+NEARING = 250          # s, while the charge is brought near the budget's line
+HOLDING = 10000        # s, while it is held there
+FAST = 120             # s, from the place on: 0.8% of a charge a second
+FAR = 0.12             # of a charge above the line, until the plan's last hover before it
+ON_LEG = 1.0           # m the true drone may be off the leg or point it decides on
+ON_WAY = 2.0           # m, off the way flown after it (a flight's estimate drifts 1.5 m)
 TURN = 'battery at .*%: '
 
 
+class Drain:
+    """
+    When the simulated charge falls fast and when slowly, for a case; the same every flight.
+
+    Fast until the charge is down to FAR above the budget's line, or to the case's own
+    figure from its hover before the place on; then hardly at all; and from the place on
+    fast until the drone turns. Before the hover the line is reckoned at NEARING's rate at
+    the least: the flight measures its own only after its first 20 s.
+    """
+
+    def __init__(self, case: dict) -> None:
+        self.case = case
+        self.fell: Optional[float] = None        # when the place was reached
+        self.over = False                        # the drone has turned, or the time is up
+        self.rate = BASE
+
+    def step(self, mission: 'object', state: 'object') -> Optional[int]:
+        """Return the seconds a full charge is to last from here, if that is to change."""
+        now = BASE
+        turned = self.fell is not None and (
+            mission.backing_out or state.t - self.fell > self.case['limit'])
+        self.over = self.over or turned or mission.finished
+        if self.fell is None and self.case['when'](mission):
+            self.fell = state.t
+        if self.over:
+            now = BASE
+        elif self.fell is not None:
+            now = FAST
+        elif mission.flown and mission.index >= 1:
+            cfg = mission.config
+            need, seconds = mission.battery_needed(state)
+            hover, least = self.case['near']
+            if mission.index < hover:
+                need, least = max(need, seconds / NEARING), FAR
+            line = need + cfg.battery_reserve + cfg.battery_margin
+            now = NEARING if mission.charge(state) - line > least else HOLDING
+        if now == self.rate:
+            return None
+        self.rate = now
+        return now
+
+
 def cases() -> dict:
-    """Return each case: plan, config, when the charge falls, how fast, and what to see."""
+    """
+    Return each case: plan, config, when the charge falls, and what to see.
+
+    near: the hover (its skill) in which the charge is brought down to so much of a full
+    one above the budget's line: what the leg after it costs more than the hover did (less,
+    where the leg closes a loop: then it falls on the leg), and 2 or 3%. on: the way the budget
+    takes, the skill and the phase it decides in. then: the way flown from there, by the
+    points it leads through (the first of them the next one reached).
+    """
     from wukong_flight.mission import MissionConfig, Phase
     from wukong_flight.skills import GoTo, Hover, ReturnHome, Takeoff
     square = [Takeoff(5), GoTo(-25, 0, 5), GoTo(-25, -25, 5), GoTo(0, -25, 5)]
     return {
         'loop': {
-            'plan': [Takeoff(5), GoTo(-8, 0, 5), GoTo(-8, -20, 5), GoTo(-28, -20, 5),
-                     GoTo(-28, 0, 5), GoTo(-8, 0, 5), Hover(30), GoTo(-8, 10, 5), ReturnHome()],
-            'config': MissionConfig(), 'fast': 20, 'limit': 30.0,
-            'when': lambda m: m.index == 5 and m.phase == Phase.RUNNING,
+            'plan': [Takeoff(5), GoTo(-8, 0, 5), GoTo(-8, -6, 5), GoTo(-33, -6, 5),
+                     GoTo(-33, 0, 5), Hover(60), Hover(30), GoTo(-8, 0, 5), Hover(30),
+                     GoTo(-8, 10, 5), ReturnHome()],
+            'config': MissionConfig(max_speed=1.5), 'near': (5, 0.015), 'limit': 30.0,
+            'when': lambda m: m.index == 7 and m.phase == Phase.RUNNING,
+            'on': ('on', 7, 'running'), 'leg': [(-33, 0), (-8, 0)], 'then': [(-8, 0), (0, 0)],
             'see': [TURN + '.*on to the end of this leg, then back the way it came, 1 leg'],
             'never': ['nobody took over']},
         'hover': {
-            'plan': square + [Hover(60), ReturnHome()],
-            'config': MissionConfig(), 'fast': 20, 'limit': 30.0,
-            'when': lambda m: m.index == 4 and m.phase == Phase.RUNNING,
+            'plan': square + [Hover(60), Hover(60), ReturnHome()],
+            'config': MissionConfig(), 'near': (4, 0.03), 'limit': 30.0,
+            'when': lambda m: m.index == 5 and m.phase == Phase.RUNNING,
+            'on': ('plan', 5, 'running'), 'leg': [(0, -25)], 'then': [(0, 0)],
             'see': [TURN + ".*for the plan's own way home"],
             'never': ['back the way it came']},
         'home': {
-            'plan': square + [GoTo(0, -8, 5), ReturnHome()],
-            'config': MissionConfig(), 'fast': 10, 'limit': 6.0,
-            'when': lambda m: m.index == 4 and m.phase == Phase.RUNNING,
+            'plan': square + [Hover(60), Hover(30), GoTo(0, -4, 5), ReturnHome()],
+            'config': MissionConfig(max_speed=1.5), 'near': (4, 0.015), 'limit': 14.0,
+            'when': lambda m: m.index == 6 and m.phase == Phase.RUNNING,
+            'on': ('plan', 6, 'running'), 'leg': [(0, -25), (0, -4)],
+            'then': [(0, -4), (0, 0)],
             'see': [TURN + ".*on the plan's own way home already", 'mission complete'],
             'never': ['back the way it came', 'mission failed']},
         'away': {
-            'plan': [Takeoff(5), GoTo(-15, 0, 5), GoTo(-15, -15, 5), Hover(1),
-                     GoTo(-45, -15, 5), ReturnHome()],
-            'config': MissionConfig(), 'fast': 20, 'limit': 30.0,
-            'when': lambda m: m.index == 4 and m.phase == Phase.RUNNING,
+            'plan': [Takeoff(5), GoTo(-15, 0, 5), GoTo(-15, -15, 5), Hover(60),
+                     Hover(30), GoTo(-45, -15, 5), ReturnHome()],
+            'config': MissionConfig(), 'near': (3, 0.08), 'limit': 30.0,
+            'when': lambda m: m.index == 5 and m.phase == Phase.RUNNING,
+            'on': ('back', 5, 'running'), 'leg': [(-15, -15), (-45, -15)],
+            'then': [(-15, -15), (-15, 0), (0, 0)],
             'see': [TURN + '.*: back the way it came'],
             'never': ['on to the end of this leg', 'nobody took over']},
         'hold': {
             'plan': square + [GoTo(0, 0, 5), ReturnHome()],
-            'config': MissionConfig(time_out_at_leg=4), 'fast': 20, 'limit': 30.0,
+            'config': MissionConfig(time_out_at_leg=4), 'near': (4, 0.12), 'limit': 40.0,
             'when': lambda m: m.phase == Phase.HOLD,
+            'on': ('back', 4, 'hold'), 'leg': [(0, -25), (0, 0)],
+            'then': [(0, -25), (-25, -25), (-25, 0), (0, 0)],
             'see': ['-> hold', TURN + '.*: back the way it came'],
             'never': ['nobody took over']},
         'blind': {
@@ -122,16 +195,36 @@ def drain(seconds: float) -> None:
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def fly(name: str) -> int:
-    """Fly the case's plan; let the charge fall when the plan is where the case says."""
+def fly(name: str, trace: Optional[str] = None) -> int:
+    """
+    Fly the case's plan; let the charge fall when the plan is where the case says.
+
+    trace: the file the flight is recorded in, for score.
+    """
     import rclpy
     from rclpy.signals import SignalHandlerOptions
+    from wukong_flight.mission import FLYING_PHASES
     from wukong_flight.mission_node import MissionNode, spin_mission
     case = cases()[name]
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-    node = MissionNode(case['plan'], case['config'], name='battery_routes')
+    node = MissionNode(case['plan'], case['config'], name='battery_routes', trace=trace)
     mission, log = node.mission, node.get_logger()
     node.link.battery_deaf = bool(case.get('ground'))
+
+    def spend() -> None:
+        policy = Drain(case)
+        while not (mission.finished or policy.over):
+            state = node.link.state()
+            fell = policy.fell
+            to = policy.step(mission, state) if mission.phase in FLYING_PHASES else None
+            if to is not None:
+                drain(to)
+                what = 'the charge falls' if policy.fell is not None and not policy.over else (
+                    'the charge falls as before' if policy.over else 'the charge is brought near')
+                log.info(f'{what}: a full one in {to} s')
+            elif fell is None and policy.fell is not None:
+                log.info('the charge falls on as it does')
+            time.sleep(0.05)
 
     def fall() -> None:
         while not mission.finished and not case['when'](mission):
@@ -139,19 +232,15 @@ def fly(name: str) -> int:
         if mission.finished:
             return
         before = mission.failure
-        if 'deaf' in case:
-            # Near the line by the readings, on the steady drain (at once where the
-            # case's line is everything); then no more of them.
-            cfg = mission.config
-            line = cfg.battery_reserve + cfg.battery_margin + case['deaf']
-            while not mission.finished and not (
-                    mission.battery - mission.battery_needed(node.link.state())[0] < line):
-                time.sleep(0.05)
-            node.link.battery_deaf = True
-            log.info(f'the charge is not heard from here (the last {100 * mission.battery:.1f}%)')
-        else:
-            drain(case['fast'])
-            log.info(f'the charge falls: a full one in {case["fast"]} s')
+        # Near the line by the readings, on the steady drain (at once where the
+        # case's line is everything); then no more of them.
+        cfg = mission.config
+        line = cfg.battery_reserve + cfg.battery_margin + case['deaf']
+        while not mission.finished and not (
+                mission.battery - mission.battery_needed(node.link.state())[0] < line):
+            time.sleep(0.05)
+        node.link.battery_deaf = True
+        log.info(f'the charge is not heard from here (the last {100 * mission.battery:.1f}%)')
         t0 = time.monotonic()
         # Until the drone turns for the battery: it says so in its failure, or, where
         # it had one already (the hold's), by starting the way back.
@@ -160,14 +249,11 @@ def fly(name: str) -> int:
                and (mission.failure == before or not (mission.failure or '').startswith(
                    ('battery at', 'no battery')))):
             time.sleep(0.05)
-        if 'deaf' in case:
-            node.link.battery_deaf = False       # the charge it lands with is to be heard
-            log.info(f'the charge is heard again, after {time.monotonic() - t0:.1f} s')
-            return
-        drain(BASE)
-        log.info(f'the charge falls as before, after {time.monotonic() - t0:.1f} s')
+        node.link.battery_deaf = False       # the charge it lands with is to be heard
+        log.info(f'the charge is heard again, after {time.monotonic() - t0:.1f} s')
     drain(case.get('base', BASE))
-    threading.Thread(target=fall, daemon=True).start()
+    threading.Thread(target=fall if 'deaf' in case or case.get('ground') else spend,
+                     daemon=True).start()
     try:
         return 0 if spin_mission(node) else 1
     finally:
@@ -175,9 +261,65 @@ def fly(name: str) -> int:
         rclpy.try_shutdown()
 
 
+def off_way(points: Sequence[Tuple[float, float]], n: float, e: float) -> float:
+    """Return the level distance of a place from a way through points (one: from it)."""
+    best = min(math.hypot(n - p[0], e - p[1]) for p in points)
+    for a, b in zip(points, points[1:]):
+        length = math.dist(a, b)
+        k = ((n - a[0]) * (b[0] - a[0]) + (e - a[1]) * (b[1] - a[1])) / max(length ** 2, 1e-9)
+        if 0.0 < k < 1.0:
+            best = min(best, abs((n - a[0]) * (b[1] - a[1]) - (e - a[1]) * (b[0] - a[0])) / length)
+    return best
+
+
+def judge_route(case: dict, trace: 'object', poses: 'object') -> Tuple[List[str], List[str]]:
+    """
+    Return (what was measured, what failed) of the first decision for the battery (6.1).
+
+    Which decision it was, on which skill and in which phase, is the mission's own record,
+    made before it changed anything; where the drone was, and what it flew then, the truth.
+    """
+    want = case.get('on')
+    if want is None:
+        return [], []
+    made = trace.of('budget')
+    if not made:
+        return [], ['NO DECISION for the battery is recorded']
+    first = made[0]
+    problems = []
+    if (first['way'], first['skill'], first['phase']) != want:
+        problems.append(f'ANOTHER DECISION: "{first["way"]}" on skill {first["skill"] + 1} '
+                        f'while {first["phase"]}, not "{want[0]}" on skill {want[1] + 1} while '
+                        f'{want[2]}')
+    after = [r for r in poses.rows if r['t'] >= first['t']] if poses is not None else []
+    if not after or after[0]['t'] - first['t'] > 1.0:
+        return [], problems + ['NO TRUE POSE where it decided']
+    here = after[0]['n'], after[0]['e']
+    d = off_way(case['leg'], *here)
+    said = [f'decided for the battery, "{first["way"]}", {first["phase"]} on skill '
+            f'{first["skill"] + 1}, truly at N {here[0]:.1f} E {here[1]:.1f}, {d:.1f} m off its '
+            f'{"leg" if len(case["leg"]) > 1 else "point"}']
+    if d > ON_LEG:
+        problems.append(f'NOT THERE: {d:.1f} m from where the case has it decide')
+    # From there through the points in their order, near the lines between, to the end.
+    left, was, worst = list(case['then']), here, 0.0
+    for r in after:
+        p = r['n'], r['e']
+        while len(left) > 1 and math.dist(p, left[0]) <= ON_WAY / 2 + 0.5:
+            was = left.pop(0)
+        worst = max(worst, off_way([was, left[0]], *p))
+    said.append(f'then never more than {worst:.1f} m off the way expected')
+    if len(left) > 1:
+        problems.append(f'ANOTHER WAY: it never came to N {left[0][0]:g} E {left[0][1]:g}')
+    if worst > ON_WAY:
+        problems.append(f'ANOTHER WAY: {worst:.1f} m off the one expected')
+    return said, problems
+
+
 def score(name: str, run: str) -> int:
     """Score the case's flight from its log and true poses."""
     import re
+    import drop_check
     import evaluate
     import fault_check
     case = cases()[name]
@@ -216,6 +358,11 @@ def score(name: str, run: str) -> int:
     if any('left offboard' in line for line in lines):
         problems.append('PX4 ACTED: offboard was left')
     problems += fault_check.uncovered(poses, lines)
+    trace = drop_check.read_trace(os.path.join(run, 'flight_trace.jsonl'))
+    for said, bad in (drop_check.no_drop(trace), judge_route(case, trace, poses)):
+        for line in said:
+            print(line)
+        problems += bad
     if poses is not None and poses.rows:
         last = poses.rows[-1]
         print(f'landed at N {last["n"]:.1f} E {last["e"]:.1f}, {last["alt"]:.1f} m up; '
@@ -235,10 +382,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('what', choices=['fly', 'score'])
     ap.add_argument('case', choices=['loop', 'hover', 'home', 'away', 'hold', 'blind',
                                      'early', 'ground'])
-    ap.add_argument('run', nargs='?', help='score: the directory of the flight')
+    ap.add_argument('run', nargs='?', help='score: the directory of the flight; fly: where '
+                                           'its trace is written')
     args = ap.parse_args(argv)
     if args.what == 'fly':
-        return fly(args.case)
+        return fly(args.case, os.path.join(args.run, 'flight_trace.jsonl') if args.run else None)
     if not args.run:
         ap.error('score needs the directory of the flight')
     return score(args.case, args.run)

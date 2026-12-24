@@ -9,7 +9,7 @@
 # Each case gets a fresh simulation of `basic` (started and stopped here), so no
 # other simulation may be running. No model is asked anything. About two minutes
 # a case. Results in log/eval_battery/<time>/<case>: run.log, truth_poses.jsonl,
-# score.txt.
+# flight_trace.jsonl, score.txt.
 set -eo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
@@ -53,7 +53,7 @@ for c in "${cases[@]}"; do
     sleep 3
     python3 "$ROOT/sim/truth_pose.py" "$log/truth_poses.jsonl" > "$log/truth_pose.log" 2>&1 &
     recorder=$!
-    timeout 600 python3 "$ROOT/sim/battery_routes.py" fly "$c" > "$log/run.log" 2>&1 || true
+    timeout 600 python3 "$ROOT/sim/battery_routes.py" fly "$c" "$log" > "$log/run.log" 2>&1 || true
     sleep 2
     kill -TERM "$recorder" 2>/dev/null || true
     wait "$recorder" 2>/dev/null || true

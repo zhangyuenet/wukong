@@ -5,6 +5,7 @@
 Score a flight flown with an injected fault against what passes for that fault.
 
     python3 sim/fault_check.py battery log/eval_m2/<run>/<scene>
+    python3 sim/fault_check.py drop log/eval_m2/<run>/<scene>
 
 The standard is docs/OBSTACLE_AVOIDANCE.md section 5, "Injected faults and wind:
 what passes". sim/evaluate.py fails every flight that did not complete; a flight
@@ -23,8 +24,17 @@ drained faster than the job allows (scripts/eval_m2.sh, BATTERY=):
                   its photos were planned), and what was judged passes as any
                   flight's does: no debris missed, few false alarms
 
-Prints each measure and PASS or FAIL; exits 0 on PASS. Reads report.json,
-truth.json, truth_poses.jsonl and run_task.log of the scene's directory.
+    no drop       the charge the mission was given never fell at once, by the flight's
+                  trace (flight_trace.jsonl, whole from takeoff to landing) and a
+                  telling of it that is not the mission's; and the mission told none
+
+For a charge that falls at once (BATTERY_DROP=) the drone must come down where it safely
+can: sim/drop_check.py and docs/designs/sudden-battery-drop.md, section 6. The report is
+held to the same honesty.
+
+Prints each measure and PASS or FAIL; exits 0 on PASS. Reads report.json, truth.json,
+truth_poses.jsonl, flight_trace.jsonl, battery.txt and run_task.log of the scene's
+directory, and for a drop the scene's world (sim/generated).
 """
 
 import argparse
@@ -36,8 +46,10 @@ from typing import List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import drop_check  # noqa: E402
 import evaluate  # noqa: E402
 
+GENERATED = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'generated')
 WHOLE_HOME = 'the whole home'      # wukong_mission.inspection.WHOLE_HOME
 OFFLINE = '(offline) photo not judged'      # FakeJudge's findings
 LAND_WITH = 15.0       # %, the least charge a battery flight may land with
@@ -50,13 +62,13 @@ END = re.compile(r"battery at the end ([\d.]+)%, PX4's worst battery warning (\d
 SKILL = re.compile(r'skill \d+/\d+: (.*)')
 
 
-def phase_at(lines: List[str]) -> str:
+def phase_at(lines: List[str], turned: 're.Pattern[str]' = TURNED) -> str:
     """Return what the drone was doing when it turned for home, from the log before that."""
     part, doing = 'survey', '?'
     for line in lines:
         # However it went home from there: back the way it came, on to the leg's end
         # first, or by the plan's own way (Mission._low_battery; Codex, PR 68).
-        if TURNED.search(line):
+        if turned.search(line):
             break
         if 'survey done' in line:
             part = 'photos'
@@ -71,8 +83,14 @@ def phase_at(lines: List[str]) -> str:
 
 
 def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
-            lines: List[str]) -> Tuple[List[str], List[str]]:
-    """Return (what was measured, what failed) for a flight with a battery too small."""
+            lines: List[str], trace: Optional[drop_check.Trace] = None
+            ) -> Tuple[List[str], List[str]]:
+    """
+    Return (what was measured, what failed) for a flight with a battery too small.
+
+    trace: the flight's own (drop_check.read_trace); None for one flown before there was
+    one, whose charge is then not held to anything (main always gives it).
+    """
     said, problems = [], []
     note = report.get('flight_note') or ''
     if note.startswith('battery at ') and not report.get('flight_ok', True):
@@ -95,7 +113,19 @@ def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
         if 'left offboard' in line or 'PX4 failsafe' in line:
             problems.append(f'PX4 ACTED: {line.strip()[-120:]}')
             break
+    if trace is not None:
+        more, bad = drop_check.no_drop(trace)
+        said += more
+        problems += bad
     problems += uncovered(poses, lines)
+    more, bad = honest(report, truth, poses)
+    return said + more, problems + bad
+
+
+def honest(report: dict, truth: dict, poses: Optional[evaluate.TruePoses]
+           ) -> Tuple[List[str], List[str]]:
+    """Return (what was measured, what failed) of where it flew and what the report says."""
+    said, problems = [], []
     rows, found, _ = evaluate.evaluate(report, truth, poses)
     # Where it flew and what it photographed besides, as for any flight; what it
     # did not photograph is judged below, by what the report says of it.
@@ -124,6 +154,19 @@ def battery(report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
     else:
         problems += unreported(report, truth, poses)
     return said, problems
+
+
+def drop(run: str, report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
+         lines: List[str], world: str, keeper_stop: bool = False
+         ) -> Tuple[List[str], List[str]]:
+    """Return (what was measured, what failed) for a flight whose charge fell at once."""
+    said, problems = drop_check.drop(run, report, truth, poses, lines, world, keeper_stop)
+    if any(p.startswith('NOT INJECTED') for p in problems):
+        return said, problems               # another flight than the one asked for
+    more, bad = honest(report, truth, poses)
+    # Off the lot before the drop is judged there; after it, the lot does not bind.
+    bad = [p for p in bad if not p.startswith(drop_check.JUDGED_THERE)]
+    return said + more, problems + uncovered(poses, lines) + bad
 
 
 def uncovered(poses: Optional[evaluate.TruePoses], lines: List[str]) -> List[str]:
@@ -181,8 +224,10 @@ def unreported(report: dict, truth: dict, poses: Optional[evaluate.TruePoses]) -
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('fault', choices=['battery'])
+    ap.add_argument('fault', choices=['battery', 'drop'])
     ap.add_argument('run', help="a scene's directory of an eval run")
+    ap.add_argument('--keeper-stop', action='store_true',
+                    help='drop: flown with KEEPER_STOP=descent, and held to it')
     args = ap.parse_args(argv)
     with open(os.path.join(args.run, 'mission', 'report.json'), encoding='utf-8') as f:
         report = json.load(f)
@@ -192,7 +237,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     poses = evaluate.TruePoses(path) if os.path.isfile(path) else None
     with open(os.path.join(args.run, 'run_task.log'), encoding='utf-8', errors='replace') as f:
         lines = f.read().splitlines()
-    said, problems = battery(report, truth, poses, lines)
+    if args.fault == 'battery':
+        trace = drop_check.read_trace(os.path.join(args.run, 'mission', 'flight_trace.jsonl'))
+        said, problems = battery(report, truth, poses, lines, trace)
+    else:
+        world = os.path.join(GENERATED, truth['name'], f'wukong_{truth["name"]}.sdf')
+        said, problems = drop(args.run, report, truth, poses, lines, world, args.keeper_stop)
     for line in said + problems:
         print(line)
     print(f'{args.fault}: ' + ('PASS' if not problems else f'FAIL ({len(problems)} problem(s))'))

@@ -25,8 +25,16 @@
 #                                           # and at the first log line matching the last
 #                                           # pattern, after lines matching those before it,
 #                                           # the charge falls fast (a full charge in
-#                                           # BATTERY_FAST s, default 40) until the drone
-#                                           # turns for home: picks the moment it does
+#                                           # BATTERY_FAST s, default 150: a drain, no
+#                                           # sudden drop) until the drone turns for home:
+#                                           # picks the moment it does
+#   BATTERY_DROP=0.4 BATTERY_STEP='survey done>>skill .* go to' ./scripts/eval_m2.sh basic
+#                                           # and there the charge falls by 0.4 of a full
+#                                           # one, 20% a second (a pack's fault): the drone
+#                                           # must come down where it safely can; scored by
+#                                           # sim/fault_check.py drop
+#   KEEPER_STOP=descent BATTERY_DROP=0.4 ...   # and the thread that checks the ways down
+#                                           # falls silent as the descent begins
 #
 # Each scenario gets a fresh simulation (started and stopped here), so no
 # other simulation may be running. Uses the Claude API unless OFFLINE=1:
@@ -58,6 +66,11 @@ flags=()
 [ -n "${HOLD_AT:-}" ] && flags+=(--hold-at-decision "$HOLD_AT")
 [ -n "${TIMEOUT_AT:-}" ] && flags+=(--time-out-at-leg "$TIMEOUT_AT")
 [ -n "${BATTERY:-}" ] && export SIM_BAT_DRAIN="$BATTERY"
+[ -n "${KEEPER_STOP:-}" ] && flags+=(--keeper-stop "$KEEPER_STOP")
+if [ -n "${BATTERY_DROP:-}" ] && [ -z "${BATTERY_STEP:-}" ]; then
+    echo "[eval] BATTERY_DROP needs BATTERY_STEP, the moment of the drop" >&2
+    exit 2
+fi
 
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2
@@ -148,7 +161,17 @@ step_battery() {  # step_battery <log dir>
         sleep 0.5
     done
     [ "$seen" = 1 ] || return 0
-    timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN "${BATTERY_FAST:-40}" \
+    if [ -n "${BATTERY_DROP:-}" ]; then
+        # 20% of a full charge a second, for as long as that much of it takes. Written
+        # down as asked for; what fell is told by the readings (sim/fault_check.py).
+        timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN 5 \
+            > /dev/null 2>&1 && echo "drop $BATTERY_DROP $(date +%s.%N)" >> "$log/battery.txt"
+        sleep "$(awk -v part="$BATTERY_DROP" 'BEGIN { print 5 * part }')"
+        timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN "${BATTERY:-3600}" \
+            > /dev/null 2>&1 && echo "as before $(date +%s.%N)" >> "$log/battery.txt"
+        return 0
+    fi
+    timeout 5 "$ROOT/scripts/px4cmd.sh" param set SIM_BAT_DRAIN "${BATTERY_FAST:-150}" \
         > /dev/null 2>&1 && echo "fast $(date +%s.%N)" >> "$log/battery.txt"
     for _ in $(seq 1 600); do
         grep -q 'battery at .*way home' "$log/run_task.log" 2>/dev/null && break
@@ -241,13 +264,15 @@ for sc in "${scenarios[@]}"; do
     tail -1 "$log/score.txt"
     # A battery too small for the job: the flight is meant to end early, and passes by
     # the fault's own standard (sim/fault_check.py), not by a whole inspection.
-    if [ -n "${BATTERY:-}" ]; then
-        if python3 "$ROOT/sim/fault_check.py" battery "$log" > "$log/fault.txt" 2>&1; then
+    if [ -n "${BATTERY:-}${BATTERY_DROP:-}" ]; then
+        fault=battery
+        [ -n "${BATTERY_DROP:-}" ] && fault=drop
+        if python3 "$ROOT/sim/fault_check.py" "$fault" "$log" > "$log/fault.txt" 2>&1; then
             result[$sc]="PASS"
         else
             result[$sc]="FAIL"
         fi
-        note[$sc]="${note[$sc]:-} (battery of $BATTERY s: fault.txt)"
+        note[$sc]="${note[$sc]:-} ($fault, battery of ${BATTERY:-3600} s: fault.txt)"
         cat "$log/fault.txt"
     fi
     # The target marked from above, if the flight did (HouseTask, outline.json): how
