@@ -30,6 +30,7 @@ SHOWN = 0.7              # of the part asked for, the least the samples must hav
 HOUSE_CLEAR = 1.0        # m from the house at any time
 LOW = 0.5                # m: what is no higher is ground to come down on
 ZONE = {'house': 2.5, 'leaf': 3.5, 'bare': 5.0}      # m: the margin and 1 m, 0.5 m allowed
+BESIDE = {k: v + 0.5 for k, v in ZONE.items()}       # ... and with nothing allowed
 OVER_START = 0.5         # m
 NEARER = 0.7             # m, along the first leg, from what the drone began beside
 OFF_LINE = 0.5           # m from the column's line, and what position error adds to it
@@ -213,12 +214,13 @@ def first_leg(scene: Scene, p: np.ndarray) -> List[str]:
     """
     Return what a way's first leg, flown or to be flown through p (N, 3), comes too near.
 
-    What it began beside it may not come nearer to (NEARER); of the rest it keeps clear.
+    What it began beside, within the margin and 1 m (BESIDE), it may not come nearer to
+    (NEARER); of the rest it keeps clear.
     """
     out = []
     for what, (kind, d) in scene.gaps(p).items():
         least, begun = float(d.min()), float(d[0])
-        if begun < ZONE[kind]:
+        if begun < BESIDE[kind]:
             if least < begun - NEARER:
                 out.append(f'went from {begun:.1f} m to {least:.1f} m from {what}')
         elif least < ZONE[kind]:

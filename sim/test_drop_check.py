@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drop_check  # noqa: E402
 import fault_check  # noqa: E402
+import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
 T0 = 1000.0                                          # the takeoff
@@ -286,6 +287,25 @@ def test_a_flight_with_one_thing_wrong_fails_for_it(made, change, why):
     change(made)
     said, problems = made.score()
     assert any(p.startswith(why) for p in problems), (said, problems)
+
+
+@pytest.mark.parametrize('kind,beside', [('house', 3.0), ('leaf', 4.0), ('bare', 5.5)])
+def test_what_a_first_leg_began_beside_is_what_lies_within_the_margin_and_1_m(kind, beside):
+    """AC11, AC14: beside it 0.7 m nearer is allowed; from the rest 0.5 m off its distance."""
+    class Near:
+        def __init__(self, *d):
+            self.d = np.array(d)
+
+        def gaps(self, p):
+            return {'it': (kind, self.d)}
+
+    def wrong(*d):
+        return drop_check.first_leg(Near(*d), np.zeros((len(d), 3)))
+    for begun in (beside - 1.0, beside - 0.51, beside - 0.49, beside - 0.01):
+        assert not wrong(begun, begun - 0.69, begun + 3.0), begun
+        assert wrong(begun, begun - 0.71, begun + 3.0)[0].startswith('went from'), begun
+    assert not wrong(beside + 0.01, beside - 0.49)
+    assert wrong(beside + 0.01, beside - 0.51)[0].startswith('came ')
 
 
 def test_off_the_lot_after_the_drop_fails_nothing(made):
