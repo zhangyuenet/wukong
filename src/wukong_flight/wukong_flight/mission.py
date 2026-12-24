@@ -712,8 +712,11 @@ class Mission:
 
         Of _ways_home: back the way it came, at once; or on to the end of the leg and
         back from there; or by the plan's own legs home, leaving the work before them.
-        Holding for the pilot, only the first is open. A drone found on the plan's way
-        home already flies on, and the battery is not asked again: nothing is shorter.
+        Holding for the pilot, only the first is open. So too before the drain is measured:
+        the drone is still over the takeoff point (_unmeasured) and lands there, though a
+        plan that goes down and away may be the sooner one on the ground. A drone found on
+        the plan's way home already flies on, and the battery is not asked again: nothing
+        is shorter.
         """
         assert self._target is not None
         if not why:
@@ -728,7 +731,9 @@ class Mission:
                    f'{6000 * self.drain(s):.1f}% a minute, to land with '
                    f'{100 * self.config.battery_reserve:.0f}%')
         skill = self.plan[self.index]
-        ways = self._ways_home(s) if self.phase == Phase.RUNNING else {'back': 0.0}
+        ways = {'back': 0.0}
+        if self.phase == Phase.RUNNING and self._reading.timed():
+            ways = self._ways_home(s)
         if not isinstance(skill, GoTo):
             ways.pop('on', None)        # at work: there is no leg to fly out
         # Back the way it came unless another way is shorter by more than a second; of
@@ -928,8 +933,7 @@ class Mission:
         turning, photographing and scanning there as planned. The wait ends with the 20 s
         of samples, or where they stop, with the way home (ChargeReading.lost).
         """
-        if (self._backing_out or self._homebound or not self.flown
-                or self.index + 1 >= len(self.plan)):
+        if self._backing_out or not self.flown or self.index + 1 >= len(self.plan):
             return False
         leg = self.plan[self.index + 1]
         return (isinstance(leg, GoTo) and not self._reading.timed()

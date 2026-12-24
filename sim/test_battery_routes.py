@@ -101,6 +101,31 @@ def test_a_decision_elsewhere_fails(tmp_path):
                battery_routes.judge_route(longer, trace, poses)[1])
 
 
+def test_early_stays_over_the_takeoff_point():
+    """Its reading is lost while the drone waits there; poses 1.5 m off, or none, fail it."""
+    case = battery_routes.cases()['early']
+    m, v, lost = Mission(case['plan'], case['config']), SlowVehicle(), None
+    poses = evaluate.TruePoses.__new__(evaluate.TruePoses)
+    poses.rows = []
+    for i in range(int(200 / DT)):
+        if lost is None and case['when'](m):
+            lost = v.s.t
+        if i % int(1.0 / DT) == 0 and lost is None:
+            sample = v.s.t, 1.0 - v.s.t / battery_routes.BASE
+        v.s = dataclasses.replace(v.s, battery=sample[1], battery_t=sample[0])
+        poses.rows.append({'n': v.s.x, 'e': v.s.y})
+        v.apply(m.step(v.s))
+        if m.finished:
+            break
+    assert m.finished and v.s.landed and lost is not None
+    assert m.failure.startswith('no battery reading for 5 s and no rate measured')
+    assert battery_routes.strayed(case, poses) == []
+    poses.rows.append({'n': 0.0, 'e': -1.5})
+    for wrong in (poses, None):
+        assert battery_routes.strayed(case, wrong)[0].startswith('LEFT THE TAKEOFF POINT')
+    assert battery_routes.strayed(battery_routes.cases()['away'], poses) == []
+
+
 @pytest.fixture(scope='module')
 def sawn(tmp_path_factory):
     """Fly `turns` as the drone does, on its steady drain; return its case, trace and poses."""
@@ -164,7 +189,9 @@ def test_a_way_home_with_legs_left_out_fails(sawn):
     """AC12c: straight home, any leg or two left out, another order, no turns: each fails."""
     case, trace, poses = sawn
     then = case['then']
-    wrong = {'straight home': then[-1:]}
+    wrong = {'straight home': then[-1:],
+             # The third review's: down the middle, turning at each as if it flew the legs.
+             'down the middle': [(n, -1.5 + 0.1 * (e < -1)) for n, e in then[:-1]] + then[-1:]}
     wrong.update({f'without {i}': then[:i] + then[i + 1:] for i in range(len(then) - 1)})
     wrong.update({f'without {i}, {i + 1}': then[:i] + then[i + 2:] for i in range(len(then) - 2)})
     wrong['two the other way round'] = then[:4] + [then[5], then[4]] + then[6:]

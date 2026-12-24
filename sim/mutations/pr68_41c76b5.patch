@@ -66,23 +66,26 @@ For sim/mutation_check.py battery (docs/designs/sudden-battery-drop.md, AC7).
  
      def _low_battery(self, s: VehicleState, out: Output, why: str = '') -> None:
          """
-@@ -728,18 +754,18 @@
+@@ -730,20 +756,20 @@
                     f'{6000 * self.drain(s):.1f}% a minute, to land with '
                     f'{100 * self.config.battery_reserve:.0f}%')
          skill = self.plan[self.index]
--        ways = self._ways_home(s) if self.phase == Phase.RUNNING else {'back': 0.0}
+-        ways = {'back': 0.0}
+-        if self.phase == Phase.RUNNING and self._reading.timed():
++        self.battery_needed(s)
++        way = 'back'
++        if not self._reading.timed():
++            pass
++        elif self._by_plan and self.phase == Phase.RUNNING:
++            way = 'plan'
++        elif isinstance(skill, GoTo) and self.phase == Phase.RUNNING:
+             ways = self._ways_home(s)
 -        if not isinstance(skill, GoTo):
 -            ways.pop('on', None)        # at work: there is no leg to fly out
 -        # Back the way it came unless another way is shorter by more than a second; of
 -        # the others the plan's own, where they are the same (a leg to the takeoff point).
 -        first = {'back': 1.0, 'plan': 0.5, 'on': 0.0}
 -        way = min(ways, key=lambda k: ways[k] - first[k])
-+        self.battery_needed(s)
-+        way = 'back'
-+        if self._by_plan and self.phase == Phase.RUNNING:
-+            way = 'plan'
-+        elif isinstance(skill, GoTo) and self.phase == Phase.RUNNING:
-+            ways = self._ways_home(s)
 +            way = 'on' if ways['on'] < ways['back'] - 1.0 else 'back'
          # Before anything changes: what a scorer matches with where the drone truly was.
          out.records.append(('budget', {
@@ -93,7 +96,7 @@ For sim/mutation_check.py battery (docs/designs/sudden-battery-drop.md, AC7).
              self._homebound = True
              out.events.append(f"{why}: on the plan's own way home already, "
                                f'{ways["plan"]:.0f} s to the ground; flying on')
-@@ -775,7 +801,7 @@
+@@ -779,7 +805,7 @@
          why = f'skill {self.index + 1} timed out'
          if self._test_left >= 0:
              why += f' (for a test: leg {self._legs}, MissionConfig.time_out_at_leg)'

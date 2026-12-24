@@ -1400,6 +1400,29 @@ def test_nothing_leads_away_from_the_takeoff_point_before_the_drain_is_measured(
                 assert took <= MEASURED_S + 3.0, (name, charge, took)
 
 
+@pytest.mark.parametrize('kind', ['lost', 'short'])
+@pytest.mark.parametrize('legs', [[GoTo(8, 0, 2)], [GoTo(0, 0, 2), GoTo(9, 0, 2)]])
+def test_no_way_home_leads_away_before_the_drain_is_measured(kind, legs):
+    """
+    No reading, or too little charge, during the wait: down where it is, whatever the plan.
+
+    From 10 m up a plan that goes down and out and home is sooner on the ground than PX4's
+    landing at 0.4 m/s: taken for the way home, it flew the drone 8 m off with no reading
+    (the owner's reviewer, 2026-12-24).
+    """
+    m, v, far = Mission([Takeoff(10), *legs, ReturnHome()]), SlowVehicle(), []
+    link = _as_the_link(_draining(900.0), lost_from=9.0 if kind == 'lost' else math.inf)
+
+    def tick(i, mission, vehicle):
+        link(i, mission, vehicle)
+        if kind == 'short':
+            vehicle.s = replace(vehicle.s, battery=vehicle.s.battery - 0.75)
+        far.append(math.hypot(vehicle.s.x, vehicle.s.y))
+    run(m, v, on_tick=tick)
+    assert m.phase == Phase.DONE and max(far) < 0.5
+    assert m.failure.startswith('no battery reading' if kind == 'lost' else 'battery at')
+
+
 def test_random_plans_come_home_on_a_drain_that_varies_and_a_reading_that_is_off():
     """
     The same with what a real battery does: a rate that changes, samples off by 0.5%.

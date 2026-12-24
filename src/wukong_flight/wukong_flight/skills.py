@@ -362,6 +362,10 @@ NoFly = Union[Box, RotatedBox, Cylinder, HeightField]
 class Limits:
     min_altitude: float = 1.5        # m, lowest allowed except while landing
     max_altitude: float = 30.0       # m
+    # m, the takeoff itself; a climb after it is a leg. The flight waits at this height until
+    # it has measured its drain (Mission._unmeasured), and comes down from it at 0.4 m/s: from
+    # 20 m the shortest battery there is lands with 29%, from 30 m with 4%.
+    max_takeoff: float = 20.0
     max_distance: float = 50.0       # m, horizontal, from the takeoff point
     max_hover: float = 60.0          # s, per Hover skill
     max_skills: int = 40
@@ -749,6 +753,9 @@ def check_plan(plan: Sequence[Skill], limits: Limits = Limits(),
                         err(f'{where}: within {m} m of no-fly box '
                             f'{box.name or "?"}: move out of it first')
 
+        if isinstance(skill, Takeoff) and skill.altitude > limits.max_takeoff:
+            err(f'{where}: takeoff to {skill.altitude:.1f} m, the limit is '
+                f'{limits.max_takeoff} m; climb on from there')
         if nxt != pos:
             if not limits.min_altitude <= nxt[2] <= limits.max_altitude:
                 err(f'{where}: altitude {nxt[2]:.1f} m is outside '

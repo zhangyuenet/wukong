@@ -1119,15 +1119,19 @@ In the cold the battery holds less; the budget counts it.
 
 How the budget is kept (`Mission._battery_short`, 2026-12-20). On every step of the
 flight the charge PX4 reports is set against the seconds still needed: to the point the
-drone is going to, from there back along the way it came (the same way `_back_out`
-flies, at the setpoint's speed plus 2 s a leg), the landing at 0.4 m/s down to disarmed,
+drone is going to, from there back along the way it came (the same legs `_back_out`
+flies, each the longest of its length at the setpoint's speed, its descent at 1.5 m/s
+and its turn at 45 degrees a second, plus 2 s), the landing at 0.4 m/s down to disarmed,
 and one 60 s wait for the safety pilot. The seconds become charge at the rate this
 flight has drained at: the higher of the rate since takeoff and the rate over the last
 60 s, so a battery draining faster than before is believed at once and one draining
 slower only slowly. Before 20 s of flight have measured it, a full charge in 15 minutes
-is assumed. When the charge left, less that need, falls under 18% (the 15% to land with
-and 3% for what the estimate leaves out), the drone goes home. The check does not wait
-for the leg's end: it also turns back a drone that hovers too long.
+is assumed, and no leg leads away from the takeoff point (`Mission._unmeasured`; a
+takeoff goes to 20 m at most): the way home can take six times as long as the way out,
+and a guess finds that out too late ([the design](designs/sudden-battery-drop.md), 4.4).
+When the charge left, less that need, falls under 18% (the 15% to land with and 3% for
+what the estimate leaves out), the drone goes home. The check does not wait for the
+leg's end: it also turns back a drone that hovers too long.
 
 Which way home (`Mission._ways_home`, `_low_battery`): the shortest of those open from
 where the drone is, each counted whole from there.

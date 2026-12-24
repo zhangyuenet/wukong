@@ -309,11 +309,13 @@ BUDGET = [
            swap(MISSION, '        way = min(ways, key=lambda k: ways[k] - first[k])\n',
                 "        way = 'back'\n")),
     Defect('the work before the way home not left', 'PR 68', PLANS, 'work_before_a_planned',
-           swap(MISSION, '        ways = self._ways_home(s) if self.phase == Phase.RUNNING else '
-                "{'back': 0.0}\n",
-                '        ways = self._ways_home(s) if self.phase == Phase.RUNNING else '
-                "{'back': 0.0}\n        if not isinstance(skill, GoTo):\n"
-                "            ways.pop('plan', None)\n")),
+           swap(MISSION, '            ways = self._ways_home(s)\n        if not isinstance',
+                '            ways = self._ways_home(s)\n        if not isinstance(skill, GoTo):\n'
+                "            ways.pop('plan', None)\n        if not isinstance")),
+    Defect('off by the plan with no drain measured', 'the third review of 2026-12-24', PLANS,
+           'before_the_drain_is_measured',
+           swap(MISSION, 'if self.phase == Phase.RUNNING and self._reading.timed():',
+                'if self.phase == Phase.RUNNING:')),
     Defect('a hold never cut short', 'PR 68', PLANS, 'hold_on_the_way_home',
            swap(MISSION, '        if self.phase == Phase.HOLD:\n            return True\n'
                 '        return not', '        if self.phase == Phase.HOLD:\n'

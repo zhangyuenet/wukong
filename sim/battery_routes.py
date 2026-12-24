@@ -29,15 +29,14 @@ mission itself reckons (Drain); what it then decides is judged without it:
            the way it came, at once
     hold   holding for the pilot after a leg home timed out: the wait is cut
            short and the way back flown
-    turns  thirteen legs of 1 to 2 m (the last one 4 m) that turn about, the last timed
+    turns  thirteen legs of 3 to 4 m that turn about, the last timed
            out; a steady drain on which the pilot's wait is flown out whole; then back the
            way it came, thirteen legs that turn about, in the time budgeted for it
     blind  the reading stops in a long hover, 4% of a charge before the budget's line,
            on a battery of 400 s that drains steadily: the drone turns by the
            charge reckoned from the last reading, before 30 s of silence send it
-    early  the reading stops on the first leg after takeoff, before the flight has
-           measured a rate of its own: home 5 s after the last sample, not on a
-           guessed rate
+    early  the reading stops over the takeoff point, before the flight has measured a
+           rate of its own: down there 5 s after the last sample, not off on a guessed one
     ground no reading from before the start: the drone is not armed
 
 score: what the mission's log must say for the case; the first decision for the battery
@@ -131,15 +130,16 @@ def cases() -> dict:
     from wukong_flight.mission import MissionConfig, Phase
     from wukong_flight.skills import GoTo, Hover, ReturnHome, Takeoff
     square = [Takeoff(5), GoTo(-25, 0, 5), GoTo(-25, -25, 5), GoTo(0, -25, 5)]
-    # From side to side, 1.5 m across and 0.4 m on, facing the way they go; then 4 m.
-    teeth = [(0.0, 0.0)] + [(-0.4 * k, -1.5 * (k % 2)) for k in range(1, 13)]
+    # From side to side, 3 m across and 0.4 m on, facing the way they go; then 4 m. Down
+    # the middle of them is 1.5 m from every end: out of NEAR_END.
+    teeth = [(0.0, 0.0)] + [(-0.4 * k, -3.0 * (k % 2)) for k in range(1, 13)]
     ends = teeth[1:] + [(-5.2, -4.0)]
     saw = [GoTo(*b, 5, look_at=(2 * b[0] - a[0], 2 * b[1] - a[1]))
            for a, b in zip(teeth, ends)]
     return {
         'turns': {
             'plan': [Takeoff(5), *saw, ReturnHome()],
-            'config': MissionConfig(time_out_at_leg=1), 'base': 300,
+            'config': MissionConfig(time_out_at_leg=13), 'base': 330,
             'held': 13, 'leg': [teeth[-1], ends[-1]], 'then': teeth[::-1], 'up': 5.0,
             'see': ['-> hold .*timed out',
                     'nobody took over in 60 s: back the way it came, 13 leg'],
@@ -195,8 +195,8 @@ def cases() -> dict:
             'never': ['no battery reading for', 'nobody took over']},
         'early': {
             'plan': [Takeoff(5), GoTo(-25, 0, 5), GoTo(-25, -25, 5), Hover(30), ReturnHome()],
-            'config': MissionConfig(), 'deaf': math.inf, 'limit': 30.0,
-            'when': lambda m: m.index >= 1 and m.phase == Phase.RUNNING,
+            'config': MissionConfig(), 'deaf': math.inf, 'limit': 30.0, 'stay': 1.0,
+            'when': lambda m: bool(m.flown) and m.phase == Phase.RUNNING,
             'see': ['the charge is not heard',
                     'no battery reading for 5 s and no rate measured .*: back the way it came'],
             'never': [TURN, 'no battery reading for 30 s', 'nobody took over']},
@@ -398,6 +398,17 @@ def judge_turns(case: dict, trace: 'object', poses: 'object') -> Tuple[List[str]
             f'{flown:.1f} s to disarmed, {said:.1f} s budgeted, {budget:.1f} s by hand'], problems
 
 
+def strayed(case: dict, poses: 'object') -> List[str]:
+    """Tell a case that must stay over the takeoff point, and by the true poses did not."""
+    if 'stay' not in case:
+        return []
+    far = max((math.hypot(r['n'], r['e']) for r in poses.rows), default=math.nan) \
+        if poses else math.nan
+    print(f'never more than {far:.1f} m from the takeoff point')
+    return [] if far <= case['stay'] else [
+        f'LEFT THE TAKEOFF POINT: {far:.1f} m off, with no drain measured']
+
+
 def score(name: str, run: str) -> int:
     """Score the case's flight from its log and true poses."""
     import re
@@ -428,6 +439,7 @@ def score(name: str, run: str) -> int:
             print(p)
         print(f'{name}: ' + ('PASS' if not problems else f'FAIL ({len(problems)} problem(s))'))
         return 0 if not problems else 1
+    problems += strayed(case, poses)
     if not end:
         problems.append('NO CHARGE: the log does not say what the drone landed with')
     else:
