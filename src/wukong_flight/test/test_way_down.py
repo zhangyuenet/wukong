@@ -39,6 +39,7 @@ class Drone:
         self.lost_lands = 0               # ... but this many get lost first
         self.held: Optional[Point] = None     # pressed against something: it does not move
         self.push = (0.0, 0.0)            # m it is pushed off its setpoint, level
+        self.turns = math.inf             # rad/s, how fast it turns to its setpoint's heading
         self.drain = STEADY
         self.charge = 1.0
         self.deaf = False                 # no battery sample comes
@@ -73,7 +74,10 @@ class Drone:
                 d = math.dist((x, y, z), to)
                 k = min(1.0, 4.0 * DT / d) if d > 0 else 0.0
                 x, y, z = (a + k * (b - a) for a, b in zip((x, y, z), to))
-                s = replace(s, heading=sp.yaw, landed=False)
+                turn = math.remainder(sp.yaw - s.heading, math.tau)
+                most = self.turns * DT if self.turns < math.inf else math.pi
+                s = replace(s, landed=False, heading=math.remainder(
+                    s.heading + max(-most, min(most, turn)), math.tau))
         if s.landing and not s.landed:
             z = min(0.0, z + 0.7 * DT)
             if z >= 0.0:
@@ -310,6 +314,43 @@ def test_row2_wherever_the_drop_is_confirmed_it_stops_there(when: str) -> None:
     f.run(1.0)
     assert math.dist(f.d.at, at) < 0.3                       # and there it stays
     assert not f.lands()
+
+
+def test_row2_the_stop_holds_the_heading_it_finds() -> None:
+    """
+    Turning takes lift: a stop amid a turn does not go on with it (20261224-031402).
+
+    The budget had turned the drone about a second before; stopping, it turned on, and sank
+    from 7.6 m to 6.0 m over the roof.
+    """
+    f = Flight([Takeoff(6.0), GoTo(0.0, 30.0, 6.0, (0.0, 50.0)), Hover(20.0),
+                GoTo(-20.0, 30.0, 6.0, (-20.0, 10.0)), ReturnHome()])
+    f.d.turns = 0.5
+    f.until(lambda: isinstance(f.m.plan[f.m.index], Hover)).run(19.0)
+    turned = f.d.s.heading
+    f.until(lambda: abs(math.remainder(f.d.s.heading - turned, math.tau)) > 0.5)
+    f.k.silent = True
+    f.drop(MUCH)
+    heading = f.d.s.heading
+    assert 0.5 < abs(math.remainder(heading - turned, math.tau)) < 2.8       # amid the turn
+    f.run(1.0)
+    assert f.state == State.STOPPING
+    assert abs(math.remainder(f.d.s.heading - heading, math.tau)) < 0.03
+    assert len({o.setpoint.yaw for o in f.outs[-20:]}) == 1
+
+
+@pytest.mark.parametrize('made,along', [
+    (lambda: flying(), math.pi / 2), (lambda: going_back(), -math.pi)])
+def test_a_leg_is_looked_along_and_never_turned_to_at_once(made: Callable[[], Flight],
+                                                           along: float) -> None:
+    """The heading sent turns at 45 degrees a second at most, from the drop to the ground."""
+    f = made()
+    since = f.states[0][0]
+    f.until(lambda: abs(math.remainder(f.d.s.heading - along, math.tau)) < 0.02, 10.0)
+    f.until(lambda: f.m.finished)
+    yaws = [sp.yaw for t, sp in f.d.setpoints if t >= since]
+    turned = [abs(math.remainder(b - a, math.tau)) for a, b in zip(yaws, yaws[1:])]
+    assert 0.0 < max(turned) <= math.radians(45.0) * DT + 1e-6
 
 
 def test_row3_the_soonest_way_is_taken_standing() -> None:

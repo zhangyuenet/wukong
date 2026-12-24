@@ -102,6 +102,14 @@ WAY_DOWN = [
     Defect('a second wait for the keeper', 'PR 82, bounded confirmations', ROWS, 'row8',
            swap(EMERGENCY, '            if self.waited:\n                self._leave_way()\n',
                 '            if False:\n                self._leave_way()\n')),
+    # What the first flights under Gazebo showed (20261224-031402).
+    Defect('a stop goes on with the turn', '4.4, the stop', ROWS, 'holds_the_heading',
+           swap(MISSION, '        self._target = self._carrot = Setpoint(s.x, s.y, s.z, s.heading)\n',
+                '        self._target = self._carrot = Setpoint(s.x, s.y, s.z, '
+                'self._target.yaw)\n')),
+    Defect('turned along a leg at once', '4.4, a leg', ROWS, 'looked_along',
+           swap(MISSION, '            yaw = _wrap(c.yaw + max(-most, min(most, '
+                '_wrap(t.yaw - c.yaw))))\n', '')),
     # Nothing found is forgotten (the design's third review).
     Defect('the keeper memory taken out', 'third review; 4.3', FLIGHTS, 'forgotten',
            swap(SEARCH, '        if self.view.kept is not None:\n', '        if False:\n')),

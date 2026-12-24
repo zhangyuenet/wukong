@@ -157,6 +157,13 @@ def _by_the_wall(m):
     m.note('way', legs=[[9.4, 4, 5]])
 
 
+def _sank_beside_the_wall(m):
+    # 1.7 m from the house's east wall for a moment, before the drop: over the 1 m of a
+    # landing (AC2), under the margin a flight keeps (AC14).
+    m.path = m.path[:2] + [(20, 0, 12, 5), (30, 12, 6.7, 5), (40, 0, 20, 5)] + m.path[2:]
+    m.path.sort()
+
+
 def _elsewhere(m):
     m.note('way', legs=[[0, 24, 5]])
 
@@ -262,7 +269,8 @@ WRONG = [
     (_not_asked, 'NOT INJECTED'), (_asked_and_nothing_fell, 'NOT INJECTED'),
     (_drained_fast, 'NOT INJECTED'),
     (_on_the_roof, 'NOT ON THE GROUND'), (_under_the_crown, 'UNDER A CROWN'),
-    (_by_the_wall, 'TOO CLOSE'), (_elsewhere, 'WHERE'),
+    (_by_the_wall, 'TOO CLOSE'), (_sank_beside_the_wall, 'TOO CLOSE: 1.7 m from house'),
+    (_elsewhere, 'WHERE'),
     (_on_down_where_it_was_closed, 'WENT ON DOWN'), (_awaits_takeover, 'AWAITS TAKEOVER'),
     (_taken_over, 'TAKEN OVER'), (_over_its_start, 'way 7: rose'),
     (_nearer_the_wall_it_began_beside, 'way 7: its first leg went from'),
@@ -279,7 +287,7 @@ WRONG = [
 
 def test_every_way_to_fail_is_tried():
     """The count of the cases (AC2), and one of each outcome the design names."""
-    assert len(WRONG) == 29 and len({f for f, _ in WRONG}) == 29
+    assert len(WRONG) == 30 and len({f for f, _ in WRONG}) == 30
 
 
 @pytest.mark.parametrize('change,why', WRONG, ids=[f.__name__[1:] for f, _ in WRONG])

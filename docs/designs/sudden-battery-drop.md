@@ -451,6 +451,12 @@ may travel a little further along the checked leg and come back. It *stands*
 when it is within 0.5 m of the stop point and slower than 0.3 m/s. Plan each
 route from that stop point.
 
+**The heading.** Hold the heading the drone has at the stop, whatever turn it was in.
+On a leg, turn to look along it at 45° per second at most. A turn takes its torque
+from the lift, and the simulated drone hovers at 83% of its thrust. With an ordinary
+return begun one second before the confirmation, a stop that finished the 180° turn at
+once sank 1.5 m, to 1.3 m from the roof (20261224-031402).
+
 **A leg cannot be flown** when the drone has not come 0.5 m nearer its end in 5 s, or
 the leg has taken twice its time and 5 s. The descent is a leg too, and cannot be flown
 either once the drone is 0.5 m off the column's line.

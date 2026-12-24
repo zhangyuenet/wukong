@@ -910,13 +910,17 @@ class Mission:
         assert t is not None and c is not None
         dt = 0.0 if self._last_t is None else min(max(s.t - self._last_t, 0.0), 0.2)
         d = math.dist((c.x, c.y, c.z), (t.x, t.y, t.z))
-        step = (self._speed if self.phase == Phase.EMERGENCY else self.config.max_speed) * dt
+        step, yaw = self.config.max_speed * dt, t.yaw
+        if self.phase == Phase.EMERGENCY:
+            assert self.emergency is not None
+            step, most = self._speed * dt, self.emergency.cfg.turn_rate * dt
+            yaw = _wrap(c.yaw + max(-most, min(most, _wrap(t.yaw - c.yaw))))
         if d <= step or d < 1e-6:
-            self._carrot = t
+            self._carrot = replace(t, yaw=yaw)
         else:
             k = step / d
             self._carrot = Setpoint(c.x + k * (t.x - c.x), c.y + k * (t.y - c.y),
-                                    c.z + k * (t.z - c.z), t.yaw)
+                                    c.z + k * (t.z - c.z), yaw)
 
     # -- main loop ----------------------------------------------------------
 
@@ -971,7 +975,8 @@ class Mission:
         trail = self._trail_home(here, skill, reached)
         why = f'a sudden battery drop: {self.drop.why}'
         self.failure = why if self.failure is None else f'{why}; before that: {self.failure}'
-        self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        # With the heading it has: a turn it was amid would take lift from the stop.
+        self._target = self._carrot = Setpoint(s.x, s.y, s.z, s.heading)
         self._enter(Phase.EMERGENCY, s, out, f'{why}; stopping here, "{describe(skill)}" and all '
                                              'that was planned is given up')
         self.emergency = Emergency(self.board, tuple(trail), here, s.t)
@@ -1023,6 +1028,7 @@ class Mission:
         """Do what the emergency says this tick: its setpoint, and PX4's landing or not."""
         e = self.emergency
         assert e is not None and self._target is not None and self._home is not None
+        assert self._carrot is not None
         if s.connected and s.position_valid:
             self._at = self.plan_position(s)
         move: Move = e.step(s.t, self._clock, self._at, s.speed)
@@ -1032,7 +1038,9 @@ class Mission:
             self._enter(Phase.EMERGENCY, s, out, 'PX4 is no longer asked to land')
         x, y, z = self.to_ned(*move.to)
         yaw = self._target.yaw
-        if move.face is not None:
+        if move.hold:
+            yaw = self._carrot.yaw          # as far as it has turned
+        elif move.face is not None:
             yaw = math.atan2(move.face[1], move.face[0])
         self._target = Setpoint(x, y, z, yaw)
         self._speed = move.speed
