@@ -22,6 +22,7 @@ import evaluate
 import numpy as np
 import raycast
 import trees
+import turnabout
 
 LOSS, BEFORE, MEASURE, RATE, WAIT = 10.0, 10.0, 20.0, 100.0 / 900.0, 2.0      # section 4.4
 FLYING = ('running', 'brake', 'hold', 'emergency')
@@ -420,8 +421,20 @@ def silent_keeper(trace: Trace, note: str, lines: Sequence[str]) -> Tuple[List[s
                                              'keeper fell silent']
 
 
+def built(scene: Scene, rows: Sequence[dict]) -> Tuple[List[str], List[str]]:
+    """Hold the whole flight, by its true poses, to the margin of every house."""
+    air = np.array([(r['n'], r['e'], r['alt']) for r in rows if r['alt'] > 0.3])
+    if not len(air):
+        return [], []
+    d, what = min((float(d.min()), name) for name, (kind, d) in scene.gaps(air).items()
+                  if kind == 'house')
+    return ([f'never nearer than {d:.1f} m to anything built ({what})'],
+            [] if d >= HOUSE_CLEAR else
+            [f'TOO CLOSE: {d:.1f} m from {what} (at least {HOUSE_CLEAR:g} m)'])
+
+
 def drop(run: str, report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
-         lines: Sequence[str], world: str, keeper_stop: bool = False
+         lines: Sequence[str], world: str, keeper_stop: bool = False, turning: bool = False
          ) -> Tuple[List[str], List[str]]:
     """Return (what was measured, what failed) for a flight with a sudden drop injected."""
     trace = read_trace(os.path.join(run, 'mission', 'flight_trace.jsonl'))
@@ -455,17 +468,12 @@ def drop(run: str, report: dict, truth: dict, poses: Optional[evaluate.TruePoses
     part.rows, part.t = early, [r['t'] for r in early]
     problems += evaluate.off_lot(truth, part)
     scene = Scene(truth, world)
-    air = np.array([(r['n'], r['e'], r['alt']) for r in rows if r['alt'] > 0.3])
-    if len(air):
-        d, what = min((float(d.min()), name) for name, (kind, d) in scene.gaps(air).items()
-                      if kind == 'house')
-        said.append(f'never nearer than {d:.1f} m to anything built ({what})')
-        if d < HOUSE_CLEAR:
-            problems.append(f'TOO CLOSE: {d:.1f} m from {what} (at least {HOUSE_CLEAR:g} m)')
     note = report.get('flight_note') or ''
-    for s, p in (ways(trace, rows, scene, end), ending(trace, rows, scene, end, note),
+    for s, p in (built(scene, rows), ways(trace, rows, scene, end),
+                 ending(trace, rows, scene, end, note),
                  timing(trace, told[0]),
-                 silent_keeper(trace, note, lines) if keeper_stop else ([], [])):
+                 silent_keeper(trace, note, lines) if keeper_stop else ([], []),
+                 turnabout.met(trace, rows, told[0]) if turning else ([], [])):
         said += s
         problems += p
     return said, problems

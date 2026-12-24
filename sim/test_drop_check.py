@@ -58,7 +58,7 @@ class Made:
         self.gaps, self.steps, self.lines = {}, {}, []
         self.truth = {'name': 't', 'gutters': [], 'obstacles': [TREE]}
         self.report = {'flight_ok': False, 'flight_note': NOTE, 'photos': [WHOLE]}
-        self.cut, self.lost, self.stop = None, None, False
+        self.cut, self.lost, self.stop, self.turning = None, None, False, False
 
     def note(self, what, **fields):
         """Return the first note of a kind, with fields changed."""
@@ -111,7 +111,7 @@ class Made:
                  f'[INFO] [{T0 + end - 1.0}] [run_task]: -> done', *self.lines]
         poses = fault_check.evaluate.TruePoses(str(self.tmp / 'truth_poses.jsonl'))
         return fault_check.drop(str(self.tmp), self.report, self.truth, poses, lines,
-                                str(self.tmp / 't.sdf'), self.stop)
+                                str(self.tmp / 't.sdf'), self.stop, self.turning)
 
 
 @pytest.fixture
@@ -124,6 +124,12 @@ def test_a_flight_down_the_soonest_way_passes(made):
     assert not problems
     assert any('came down by way 7' in s and '0.0 m from its place' in s for s in said)
     assert any('told 1.0 s after the first reading that shows it' in s for s in said)
+
+
+def test_flown_for_the_turnabout_it_passes_only_if_the_turn_was_met(made):
+    made.turning = True
+    problems = made.score()[1]
+    assert len(problems) == 1 and problems[0].startswith('TURN NOT MET')
 
 
 def _not_asked(m):

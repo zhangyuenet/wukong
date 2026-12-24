@@ -157,10 +157,11 @@ def honest(report: dict, truth: dict, poses: Optional[evaluate.TruePoses]
 
 
 def drop(run: str, report: dict, truth: dict, poses: Optional[evaluate.TruePoses],
-         lines: List[str], world: str, keeper_stop: bool = False
+         lines: List[str], world: str, keeper_stop: bool = False, turning: bool = False
          ) -> Tuple[List[str], List[str]]:
     """Return (what was measured, what failed) for a flight whose charge fell at once."""
-    said, problems = drop_check.drop(run, report, truth, poses, lines, world, keeper_stop)
+    said, problems = drop_check.drop(run, report, truth, poses, lines, world, keeper_stop,
+                                     turning)
     if any(p.startswith('NOT INJECTED') for p in problems):
         return said, problems               # another flight than the one asked for
     more, bad = honest(report, truth, poses)
@@ -228,6 +229,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument('run', help="a scene's directory of an eval run")
     ap.add_argument('--keeper-stop', action='store_true',
                     help='drop: flown with KEEPER_STOP=descent, and held to it')
+    ap.add_argument('--turnabout', action='store_true',
+                    help='drop: flown with BATTERY_STEP=turnabout, and held to it')
     args = ap.parse_args(argv)
     with open(os.path.join(args.run, 'mission', 'report.json'), encoding='utf-8') as f:
         report = json.load(f)
@@ -242,7 +245,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         said, problems = battery(report, truth, poses, lines, trace)
     else:
         world = os.path.join(GENERATED, truth['name'], f'wukong_{truth["name"]}.sdf')
-        said, problems = drop(args.run, report, truth, poses, lines, world, args.keeper_stop)
+        said, problems = drop(args.run, report, truth, poses, lines, world, args.keeper_stop,
+                              args.turnabout)
     for line in said + problems:
         print(line)
     print(f'{args.fault}: ' + ('PASS' if not problems else f'FAIL ({len(problems)} problem(s))'))

@@ -33,6 +33,10 @@
 #                                           # one, 20% a second (a pack's fault): the drone
 #                                           # must come down where it safely can; scored by
 #                                           # sim/fault_check.py drop
+#   BATTERY_DROP=0.4 BATTERY_STEP=turnabout ./scripts/eval_m2.sh basic
+#                                           # and there as the drone flies away on a long
+#                                           # leg among the photos: it turns about for home
+#                                           # as the drop is confirmed (sim/turnabout.py)
 #   KEEPER_STOP=descent BATTERY_DROP=0.4 ...   # and the thread that checks the ways down
 #                                           # falls silent as the descent begins
 #
@@ -150,13 +154,19 @@ pause_sim() {  # pause_sim <scenario> <log dir>
 
 # BATTERY_STEP: once the log has shown its patterns in order ('>>' between them), let
 # the simulated charge fall fast until the drone says it turns for home (or 60 s),
-# then at the flight's rate again. The times are logged to battery.txt.
+# then at the flight's rate again. The times are logged to battery.txt. For turnabout
+# sim/turnabout.py finds the moment: the leg's length and heading are no pattern.
 step_battery() {  # step_battery <log dir>
     local log=$1 seen
     for _ in $(seq 1 3600); do
-        seen=$(awk -v pats="$BATTERY_STEP" 'BEGIN { n = split(pats, p, ">>"); i = 1 }
-            i <= n && $0 ~ p[i] { i++ } END { print (i > n) ? 1 : 0 }' \
-            "$log/run_task.log" 2>/dev/null || echo 0)
+        if [ "$BATTERY_STEP" = turnabout ]; then
+            seen=0
+            python3 "$ROOT/sim/turnabout.py" "$log/run_task.log" 2> /dev/null && seen=1
+        else
+            seen=$(awk -v pats="$BATTERY_STEP" 'BEGIN { n = split(pats, p, ">>"); i = 1 }
+                i <= n && $0 ~ p[i] { i++ } END { print (i > n) ? 1 : 0 }' \
+                "$log/run_task.log" 2>/dev/null || echo 0)
+        fi
         [ "$seen" = 1 ] && break
         sleep 0.5
     done
@@ -267,7 +277,9 @@ for sc in "${scenarios[@]}"; do
     if [ -n "${BATTERY:-}${BATTERY_DROP:-}" ]; then
         fault=battery
         [ -n "${BATTERY_DROP:-}" ] && fault=drop
-        if python3 "$ROOT/sim/fault_check.py" "$fault" "$log" > "$log/fault.txt" 2>&1; then
+        how=()
+        [ "${BATTERY_STEP:-}" = turnabout ] && how=(--turnabout)
+        if python3 "$ROOT/sim/fault_check.py" "$fault" "$log" "${how[@]}" > "$log/fault.txt" 2>&1; then
             result[$sc]="PASS"
         else
             result[$sc]="FAIL"
