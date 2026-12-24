@@ -33,8 +33,9 @@ injection never happened.
 
 On confirmation of a sudden drop, brake and take the fastest **checked route**
 available from the stop point. The map layer (the *keeper*) checks the whole route
-including the descent. The flight controller chooses and follows it. Move level
-away from nearby walls and crowns first. Stay level until the descent, avoid
+including the descent. `Mission` selects the route and produces the setpoints
+that the flight node sends to PX4. Move level away from nearby walls and
+crowns first. Stay level until the descent, avoid
 narrow passages and allow an emergency landing on a neighbour's ground. Section
 4.1 defines the search area, approximation and clearance rules.
 
@@ -90,9 +91,11 @@ whether this split works on the simulation machine.
 
 ### 4.1 A way down, and the one check for every way
 
-A *way* is the stretch from where the drone stands to a place, and the column it
-descends in. The keeper makes a *list* of them for one point, the *stop point*: where
-the mission holds the drone.
+A *way* (emergency route) includes the path from the *stop point*, where the
+drone holds, and the column it descends in. The keeper lists ways from that
+point. The *way back* is the fallback along the flown trail. A *return waypoint*
+is a point on that fallback. The keeper sends a *route check* for the selected
+way and a *return check* for the way back. The flight report records the outcome.
 
 | Field | Meaning |
 |---|---|
@@ -185,11 +188,11 @@ flowchart TB
     end
     subgraph F["The mission: wukong_flight, the 20 Hz tick"]
         S["Holds the newest list and the newest check.<br/>Never waits, never plans, never reads the map"]
-        E["Tells a sudden drop, stops, chooses by the decision table,<br/>keeps the record, checks every move against it, flies"]
+        E["Confirms a sudden drop, stops, chooses by the decision table,<br/>keeps the record, checks every move against it, flies"]
     end
     X["PX4: below its critical level, or when a pilot takes over,<br/>the vehicle is no longer the mission's"]
     V --> K
-    K -- "a list, a check, its word on the way back:<br/>each replaced whole" --> S
+    K -- "candidate list, route check, return check<br/>each replaced whole" --> S
     S --> E
     E -- "the point it stopped or holds at, the way it took,<br/>the way back as it stands, the record" --> K
     E -- "setpoints and the land command" --> X
@@ -199,7 +202,7 @@ flowchart TB
 |---|---|---|
 | The map (`VoxelMap`, the zones, the limits) | What space was seen free and what is occupied | Know of batteries, of ways, or of the drone's plan |
 | The keeper (a class of its own in `wukong_mission`, owned by `HouseTask`, its own thread) | Turning the map and the record into ways down from the point the mission gave, soonest first; checking the way in use again each round, whole; saying what it found; keeping what it has seen occupied since the drop | Send a command, or decide when a way is used or which |
-| The mission (`Mission`, in the tick) | Telling a sudden drop; stopping; choosing; keeping the record; checking every move against it by arithmetic; flying; the time limits | Read the map, search a path, or wait for anybody |
+| The mission (`Mission`, in the tick) | Confirming a drop, stopping, selecting a route, retaining the flown trail, enforcing the record and deadlines, producing setpoints and landing requests | Read the map, search for a path or wait for a planner |
 | PX4 | What happens below its critical level and when a pilot takes over | Get contested by the mission |
 
 - **A round of the keeper.** Take in the depth frames kept since the last round. Then
@@ -210,14 +213,14 @@ flowchart TB
   stop point, made again each round until a way is taken. A round a second in normal
   flight; from the drop to the ground every 0.5 s, and at once when the mission reports
   a stop or reaches a point of the way back. 0.4 s of work at most, 0.3 s of it the
-  search. From the drop on every round also gives the keeper's word on the way back
+  search. From the drop on every round also gives a return check
   (4.4). An error in a round is caught and costs that round, not the keeper.
 - **Threads.** The tick reads the newest list and the newest check, which the keeper
   replaces whole, and takes no lock that a keeper or a decision can hold. The answer to
   a slow keeper is an old list, never a late setpoint. Frames are taken into the map by
   one thread at a time, under one lock: by a decision while one runs, by the keeper
   between decisions; the keeper reads the map under the same lock. A decision still
-  running when a drop is told is asked to give up, and its answer is dropped.
+  running when a drop is confirmed is asked to give up, and its answer is dropped.
 - **What the code does today**, each read before the rule that rests on it was written:
   - Frames kept in flight enter the map only when a decision asks
     (`HouseTask._update_voxels`), and zones are made only in decisions (`_seen_zones`,
@@ -228,11 +231,12 @@ flowchart TB
     own and searches at one height (`Planner._astar`).
   - The mission stops by holding where it is (`_brake`). PX4's landing cannot be
     stopped by the mission, so the descent is flown.
-  - `Mission._way_back` gives the targets the drone reached (within 0.5 m), which
-    differ in height as the flight did; `HouseTask._way_home` and `Mission._rest_home`
-    may give legs of the plan seen free and not flown, so neither is used.
-  - `ChargeReading.measured()` takes in the last minute and `rate()` is the highest
-    rate of the flight and never falls again: neither is what a drop is told against.
+  - `Mission.flown` stores reached targets, including revisits. `Mission._way_back`
+    removes loops among reached targets. Neither records progress along the
+    current leg. A planned route home can include unflown legs (section 4.4).
+  - `ChargeReading.measured()` compares the full flight with its recent window.
+    `rate()` retains the highest measured rate or the configured floor. The
+    drop detector uses its own earlier baseline (section 4.4).
     PX4 gives the charge once a second at most (`dds_topics.yaml`, `rate_limit: 1.`).
   - A voxel hit by a ray is occupied, and free again once later frames have crossed
     it three times for each hit (`VoxelConfig.clear_ratio`): the map can forget what
@@ -270,28 +274,27 @@ flowchart TB
 
 ### 4.3 What allows a move, and what forbids it
 
-A way is *checked* when the keeper, in one round and with every frame up to then in the
-map, has found good (4.1) everything of it not yet flown: from where the drone is along
-the leg it is on, every leg to fly, the whole column. Whole or not at all. A check says
-what it is a check of: the stop's count, the way, and the point along it that it was
-made from; and where it finds the way closed, which part: a leg or the column. The
-mission tells the keeper which way it took and takes a check only if it names the way
-in use; a check of a way that has failed, come late, is no check of the next. A word on
-the way back (4.4) says the point it was made from: a point of the way back waits only
-for a word made there, and what any word says seen occupied is kept, wherever it was
-made. The mission starts a way, and moves on along one, only while its last check is no
-older than 2 s. The age of a list, a check or a word is counted on the link's clock
-(the node's, `Mission._clock`, the charge's; the keeper stamps by it too), which does
-not stop, not on the mission's own, which leaves out the time a lost vehicle state was
-waited for.
+A *route check* covers everything still to fly in one round using every frame
+available then. It covers the remaining part of the current leg, all subsequent
+legs and the entire descent column. It identifies the stop number, selected
+way, position and any closed leg or column. `Mission` accepts a route check
+only for the way in use. The check must be no older than 2 s to start or
+continue a way, subject to the descent exception in section 4.4.
 
-It does not stop when the map changes: frames change the map all the time, mostly far
-from the way. It stops when a round finds a part of the way closed, and when no check
-has come for 2 s.
+A *return check* identifies the position it was made from. At a return waypoint
+the mission waits for a check made there. Keep every reported obstruction regardless of
+where the keeper made the check. Timestamp both checks and candidate lists
+on the link clock (`Mission._clock`), which keeps running through a wait for
+vehicle state.
 
-The mission makes no way of its own. Every way a sudden drop can take is one of the
-keeper's; the takeoff point is a candidate among the others; the rest of the plan, its
-way home included, is dropped at the stop and never flown.
+A map update away from the route leaves it in use. Stop on a closure or
+when a route check is missing for 2 s, then apply the rules for the current
+state in section 4.5.
+
+Only the keeper proposes new ways. The takeoff point is one candidate among
+the others. Cancelling the ordinary plan discards its commands. A segment of
+that plan can still belong to the way back if the flown trail proves the
+segment was traversed (section 4.4).
 
 **The moves.** The rule commands six kinds of move and no seventh. Each needs something
 that allows it:
@@ -318,7 +321,7 @@ apart from the map, in two places.
 - *The keeper keeps what it saw.* Every voxel higher than 0.5 m above the ground that
   was occupied at the drop, or that a ray of any frame taken in since has hit, stays
   occupied for the keeper, whatever the map says later: in the six rules of 4.1 and in
-  every word on the way back. This is exact, and it holds wherever something was seen,
+  every return check. This is exact, and it holds wherever something was seen,
   also where the drone never was.
 - *The mission keeps the record* of what it may not do again, whether the keeper
   answers later or not. It has three kinds of entry:
@@ -329,9 +332,9 @@ apart from the map, in two places.
   - *A stretch*, when a leg cannot be flown: every point more than 0.1 m ahead of
     where the drone stopped, in the leg's direction, to 2 m beyond the leg's end and
     within 2 m of its line. Nothing was seen there, so only the record knows of it.
-  - *A place on the way back*, once the keeper's word says the body's path along a
-    leg of the way back, or down the takeoff column, seen occupied (4.4). The word
-    names, for each such leg, the first point of its line where that is so, and the
+  - *A place on the way back*, when a return check finds an occupied point
+    on the body's path along a leg or down the takeoff column (section 4.4).
+    The check identifies the first such point on each affected line, and the
     mission keeps that point. No leg of the way back is flown whose line passes within
     1 m of it, and PX4's landing is not asked for where it lies within 1 m of the
     takeoff column's line.
@@ -351,7 +354,7 @@ and columns to them in the same way (rule 6).
 **What follows**, and the tests hold every flight to it (AC21):
 
 - *No move goes against the record.* The mission checks this itself, by arithmetic,
-  before each of the six moves, and on a leg of the way back when a word comes:
+  before each of the six moves, and on a leg of the way back when a return check arrives:
   against the columns and stretches as above, and against the places said seen
   occupied. With the keeper answering or silent, whatever the map says by then, on a
   way, on the way back and on the last way.
@@ -394,11 +397,12 @@ Keep running the detector on every ordinary route home, even when the budget
 itself no longer runs (`_homebound`, `_backing_out` or `ReturnHome`). Preserve
 the sample history, pending reading and deadline across a change of plan.
 Subject to row 23, on the tick of confirmation take row 2 before any ordinary
-decision or command. Cancel the remaining plan, including any return in progress,
-hold at the **current** position and retain the path actually flown. From this
-tick the emergency owns the flight regardless of remaining charge. A landing
-already requested from PX4 on an ordinary flight is outside this transition.
-Section 6.3 gives the timing cases.
+decision or command. Capture the flown trail and progress on the active leg
+before discarding the plan, including any ordinary return. Hold at the
+**current** position and request checked ways from there. From this tick the
+emergency owns the flight regardless of remaining charge. A landing already
+requested from PX4 on an ordinary flight is outside this transition.
+Section 6.3 gives the timing and interrupted-return cases.
 
 **Limits of the detector.** At 1 Hz the reference is usually 11 s old. An extra
 drain of about 0.9 percentage points per second can look like a step. A gap in
@@ -448,30 +452,53 @@ requests. Once PX4 reports landing, the mission can no longer stop it.
   keep to the column (in the simulator a return at the critical level, climbing and
   straight). This is the one place where a way is flown on a check older than 2 s.
 
-**The way back** is what is left when choosing has ended (the decision table says
-when). The drone goes back through the points it has been at, the newest first: where
-it stopped in this emergency, the points it reached on ways that failed (the part of a
-column it went down is such a part: going back up it is a leg of the way back), then
-the points of the flight before the drop with loops left out (`_way_back`), to above
-the takeoff point, where PX4 lands it as on the ordinary return. Every leg lies between
-two points the drone has been at and was flown between them. They rise and fall as the
-flight did: the way back may climb, which a way down never does. On it the mission
-takes no list and starts no way.
+**The way back after an interruption.** Keep an ordered trail from takeoff to
+the drone, including turn points partway along a leg. Its reverse gives the
+remaining path home. Preserve the full flight history for reporting.
 
-From the drop on the mission gives the keeper the way back as it stands: the points
-still to pass, which change only when one is passed or one is added. Every round the
-keeper gives its *word on the way back*. It says the point the drone was at when it was
-made, and: for each leg left and for the takeoff column, whether the body's own path
-(0.5 m round the leg's line; down the column to 0.5 m above the ground) holds space
-*seen occupied*, and where first on that line; and, on the way back, whether the column
-at that point is good. Margins and space not seen do not count against a leg flown. A
-word of *seen occupied* is a finding and goes into the record at once, in whatever
-state the mission is and wherever the word was made (4.3): the leg is not begun, and a
-drone already on it stops. *No word* is no finding: at a point of the way back the
-mission waits for a word made with the drone standing there, 1 s at most, then flies
-the leg as it was flown before, and comes down only over the takeoff point. Once such a
-word has failed to come, the mission does not wait at the points after it until a word
-comes again.
+- As the drone flies new ground, extend the trail only as far as it has flown.
+  Apply the existing `_way_back` loop and takeoff-column rules to reached
+  waypoints. An intended arrival cannot close a loop.
+- When retracing the last leg, shorten that leg as the drone moves towards
+  its earlier endpoint. Remove it when that endpoint is reached. Identify
+  the leg by its place in the trail and its direction in three dimensions.
+  A crossing in plan view, proximity to another leg or a shorter distance
+  home never authorises a shortcut.
+- At confirmation, end the trail at the stop point. If the same tick satisfies
+  the arrival test, account for that reached endpoint without starting the
+  next ordinary leg. Omit any zero-length leg. Give the keeper the remaining
+  trail immediately, even while choosing a way. A planned destination alone
+  gives no evidence of traversal.
+
+| Motion at confirmation | If the emergency later enters `Back` |
+|---|---|
+| Retracing a flown leg, including the return from a mid-leg turn | Continue from the stop towards the earlier endpoint on that leg, then follow the remaining trail home. Omit the part already retraced |
+| A planned return (`_homebound` or `ReturnHome`) on a leg without a proven reverse traversal | Reverse the portion flown to the stop, back to the leg's start. Then retrace the earlier trail. Discard the unflown remainder |
+| Finishing a leg before turning back (`_backing_out` with `index == _flying_out`) | Until arrival, reverse only the portion actually flown on this new leg and retrace the earlier trail. After reaching the loop closure, use the shortened trail. The flag alone cannot establish a retrace |
+
+**Executing the way back.** At confirmation, brake and try the search in
+rows 3–5 even on an ordinary return. Only when the table directs entry to
+`Back`, retrace the flown portions of all failed emergency routes, newest
+first, to rejoin the saved trail at the first stop. Include a partial descent
+as an upward return leg. Follow the original changes in altitude. Use the
+remaining legs for the time bound in section 4.5. While in `Back`, start no
+new way. At every waypoint apply rows 14–18, including the possible checked
+descent and the record's veto. A blocked continuation cannot revive a
+discarded leg.
+
+**Return checks.** From confirmation onwards, send the remaining path to the
+keeper and update it as legs are added or passed. Every round, the keeper
+checks all remaining legs and the takeoff column for occupied space within
+0.5 m of the centreline, down to 0.5 m above ground in the column. Report
+the first occupied point on each affected line. Margins and unseen space
+alone do not prohibit a flown leg. In `Back`, also assess the column at the
+current position for descent.
+
+Record an obstruction immediately in any state. Stop if already flying the
+affected leg. At a return waypoint, wait up to 1 s for a return check made
+while standing there. Without one, follow the flown trail subject to the
+record and allow landing only over takeoff. After a missed check, skip
+further waits at waypoints until checks resume.
 
 **No known safe way.** The way back is cut short of the ground: its leg ahead, or the
 takeoff column, is in the record, or the leg cannot be flown. This is not the silent
@@ -509,7 +536,7 @@ One table says what the mission does. Its rows are grouped by state; "the record
 | Row | State | When | What the mission does | To |
 |---|---|---|---|---|
 | 1 | Kept, including ordinary return | The ordinary budget requires a return and there is no confirmed drop | Start the normal return with its reserve and lot limits. Keep monitoring the battery for confirmation | Kept |
-| 2 | | Drop confirmed on a leg, while stationary, during a decision or hold, or on an ordinary return, before any ordinary PX4 landing request | Supersede the plan immediately. Hold at the current position and give the keeper the stop point. Issue no ordinary command on this tick | Stopping |
+| 2 | | Drop confirmed on a leg, while stationary, during a decision or hold, or on an ordinary return, before any ordinary PX4 landing request | Save progress on the flown trail as in 4.4, then cancel the plan. Hold at the current position and give the keeper the stop point. Issue no ordinary command on this tick | Stopping |
 | 3 | Stopping: holds at the stop point | The drone stands, and a list for this stop, checked within 2 s, holds a way | Takes the soonest, on the lot or off it, of a list `complete` or not (the log says which), after checking by arithmetic that the list answers this stop, that every leg is at the stop's height, that the place is below the last point, and that the way does not go against the record (4.3). A way that fails this is passed over. Tells the keeper which way it took | Flying; Descending where the place is right below |
 | 4 | | A `complete` list for this stop holds no way: nothing within 12 m may be landed on | The way back, at once | Back |
 | 5 | | No way taken within 5 s of the stop, whatever lacks: the drone not standing, no list for this stop, a list older than 2 s, no way that passes | The way back | Back |
@@ -521,10 +548,10 @@ One table says what the mission does. Its rows are grouped by state; "the record
 | 11 | Descending, BackDescending, LastDescending: down a column at 1 m/s | 1.5 m is reached | Asks for PX4's landing, as today: the command every second and the setpoint held until PX4 is seen landing. Until then the drone is in this state still: of row 12 the round that finds the column closed and the 0.5 m off its line still apply; the leg's times and row 13 do not | Landing, once PX4 is seen landing |
 | 12 | | A round finds the column closed, whenever it comes, as long as PX4 is not seen landing; or the descent cannot be flown | Stops at once, asks for the landing no more where it had been asked for, and goes no lower there. The column below goes into the record | From Descending as row 7: the next way level from where it stands, the way back beginning up the part flown. From BackDescending: Back, up the part flown, and no other column on the way back. From LastDescending: AwaitTakeover |
 | 13 | | No check for 2 s | Stands 1 s if the keeper was not yet waited for (a check that comes: by what it says), then goes on down while the four conditions of 4.4 hold | The same |
-| 14 | Back: along the legs flown, newest first. At each point the column first, then the leg ahead | At a point short of the takeoff point a word made with the drone standing there, no older than 2 s, finds the column good (rules 5 and 6), and no descent was tried on the way back | Goes down there | BackDescending |
-| 15 | | The leg ahead is not in the record; and a word made with the drone standing at this point has come, or 1 s has passed without one (after a word has failed to come the mission does not wait again until one comes) | Flies it | Back |
-| 16 | | The leg ahead is in the record (it goes against a column or a stretch, or passes within 1 m of a place said seen occupied), also when the word comes with the drone on it; or it cannot be flown | Does not fly it, or stops on it. Where it could not be flown, the stretch ahead goes into the record | NoWay |
-| 17 | | Over the takeoff point; its column is not in the record, and the word has come or 1 s has passed, as in row 15 | Asks for PX4's landing from the return's height, as in row 11; row 18 applies until PX4 is seen landing | Landing, once PX4 is seen landing |
+| 14 | Back, following the remaining trail (4.4). At each waypoint check the column first | Short of takeoff, a return check made while standing here within the last 2 s finds the column good (rules 5 and 6), and no descent was tried on the way back | Descend here | BackDescending |
+| 15 | | The record permits the next leg and either the return check made while standing here has arrived or the wait has ended under section 4.4 | Fly the remaining part of the leg towards the next return waypoint | Back |
+| 16 | | The record blocks the next leg, including when a return check arrives in flight, or the leg cannot be flown | Stop or stay still. If the leg cannot be flown, record the stretch ahead | NoWay |
+| 17 | | Over takeoff, the record permits its column and the return check has arrived or the wait has ended as in row 15 | Request PX4 landing from the return height as in row 11. Apply row 18 until PX4 reports landing | Landing, once PX4 is seen landing |
 | 18 | | Over the takeoff point; its column is in the record | Does not land there, and asks for the landing no more where it was asked for | NoWay |
 | 19 | NoWay: holds, reports that it knows no safe way, gives the keeper the point | Within 5 s the drone stands, and a list for this point, checked within 2 s, holds a way that passes row 3's arithmetic | Takes the soonest: the last way | LastFlying; LastDescending where the place is right below |
 | 20 | | 5 s have passed and no way was taken; or a `complete` list for this point holds no way | Nothing more of its own | AwaitTakeover |
@@ -585,16 +612,15 @@ stateDiagram-v2
     TakenOver --> [*]: this rule commands nothing and reports
 ```
 
-One object holds this: the state, the stop's count, the way in use, the failures
-counted, the record, the points flown, whether a descent was tried on the way back,
-whether the keeper was waited for on a way, whether its word once failed to come on
-the way back, and the clocks.
+One object holds the state, stop number, selected way, failure count, record,
+remaining trail, progress on the active leg, clocks and whether a return
+descent, a keeper wait or a missed return check has already occurred.
 
 **The order in a tick.** Use the same order for every state.
 
 1. Apply row 23 and the existing flight checks described below first. If they
    end control by this rule, issue no further command from it.
-2. Take in the keeper's lists, checks and reports and any failure to fly a leg
+2. Take in the keeper's lists, route and return checks and any failure to fly a leg
    or descent. Record all findings before selecting a move. In `Kept`, update
    the detector, including its deadline, before evaluating the budget.
 3. Take the first applicable row in the order below. Check every move, including
@@ -608,7 +634,7 @@ the way back, and the clocks.
 | Flying, LastFlying | 7, 8, 6 |
 | Waiting; LastFlying in its wait | 9, 10 (from LastFlying to AwaitTakeover, as row 8 says) |
 | Descending, BackDescending, LastDescending | 12; the 1 s of row 13, where it is due; 11 |
-| Back, at a point short of the takeoff point | 14, 16, 15: each once the word made with the drone standing there has come, or the wait of row 15 is over |
+| Back, at a waypoint short of takeoff | 14, 16, 15 once the local return check arrives or the wait ends (row 15) |
 | Back, on a leg | 16 |
 | Back, over the takeoff point | 18, 17 |
 | NoWay | 19, 20 |
@@ -643,7 +669,7 @@ the drone is on the ground, or PX4 is landing it, or it awaits takeover, no late
 - 5 s in NoWay, and the sum of (2 t + 5 s) over the legs of the last way;
 - for each asking, the time PX4 takes to be seen landing, with the limit it has today
 
-after the drop was told. The tests reckon this from the ways given and the points flown
+after confirmation. The tests reckon this from the ways given and the points flown
 and hold every flight to it (AC4).
 
 **It ends.** The states fall into four groups, and no arrow leads from a later group to
@@ -664,7 +690,7 @@ only a part of the way in use found closed does.
 |---|---|---|
 | A keeper's round fits 0.4 s under Gazebo's load (measured offline only; the distances to what was seen occupied took up to 0.36 s where worked out afresh) | No way taken within 5 s of a stop: every sudden drop ends in the way back | Measured first (AC10), with those distances kept from round to round. If it does not hold, work stops and this design is revised before anything else is built |
 | A place lies within 12 m | The way back: a flight on a failing pack until a point with a good column. On a narrow lot this is no rare case: on `close_neighbours` 24 of 69 positions had no place | AC9 sets a floor on the two scenes the flights are flown on; the report says how the flight ended. The figure for such a lot is set with the real site |
-| The charge reading tells a sudden drop | Taken for a drop, and the drone lands away from home for nothing: two low readings in a row (a sag under load); two high readings among three in a row, told some 12 s later; one low reading followed by 2 s without any. Not told: a fall just under the figures, or within the noise of them; a fall in a flight's first 3 s; a fall after an earlier one that raised the rate from before (4.4) | The reference and the rate rest on the middle of three readings, the line is fixed when a fall is first seen, and the next reading confirms; the edges are tested (AC18). The figures are for the simulator's fall; a real pack's are M6's |
+| The detector can distinguish a drop from noise | Two low readings, two high readings in a reference group or one low sample followed by silence can cause false alarms. An early drop, a marginal drop or an elevated baseline can mask a fault | Keep the 2 s confirmation deadline for simulation. With one missing sample, a recovery at 2.0 s clears the suspicion but one at 2.2 s comes too late. A longer wait also delays response to a real drop followed by silence. Test both sides in AC18 and revisit with real sample timing in M6 |
 | The drone can stand where the rule speaks | In wind it does not stand within 5 s | The way back, and where a leg of that cannot be flown, NoWay |
 | One lock keeps the keeper and the decisions apart | A deadlock or a starved keeper is a silent keeper | The way back; the tick takes no lock (AC8) |
 | The keeper's six checks are right | A way is given that is not good | Random worlds judged by the test's own geometry (AC17, AC20); every way given on eight scenes judged on their truth (AC11) |
@@ -690,7 +716,7 @@ places `may_land` gives: AC11.
   what is found once PX4 is seen landing stops nothing, and a command sent just before
   something was found may still be taken. And everything below PX4's critical level.
 - *A descent with a silent keeper* goes on with nobody looking.
-- *What the keeper saw after its last word* before it fell silent (a round: a second
+- *What the keeper saw after its last check* before it fell silent (a round: a second
   with a keeper on time) never reaches the mission; and what it would have seen later,
   nobody sees.
 - *The mission's own checks in flight* still land the drone where it is (4.5): for a
@@ -699,8 +725,12 @@ places `may_land` gives: AC11.
   lost localization are M4's later items, and this state is theirs to look at.
 - *A pack that fails and a keeper that does not answer*, on a level leg, send the drone
   home along the legs flown, without a map, however near a place was.
-- *The way back climbs* where the flight came down, and comes down where the flight
-  went up, on no check but that it was flown (L5).
+- *Retracing the trail* may require a climb where the outward leg descended
+  (L5). A planned shortcut home that has never been flown may be shorter.
+  If a drop interrupts that shortcut and the search fails, reversing the
+  flown portion and retracing the earlier trail may cost more time and
+  charge than the pack has left. The remaining shortcut has no evidence of
+  traversal and cannot serve as the fallback.
 - *The first leg away* is not in open space (4.1, rule 3).
 - *AwaitTakeover* is a degraded end, not a safe one (4.4): shown in simulation only,
   and looked at again before real flight.
@@ -746,9 +776,11 @@ independently of the mission, keeper and planner.
   occupied boxes outside zones, free space observed by the test's own rays,
   varied starts, closed columns and blocked stretches.
 - **Random flights** exercise the mission and keeper together. Include ground
-  beyond the lot, instant and gradual drops, trails that rise and fall, unflown
-  planned returns, blocked legs, and a keeper that is late, silent or resumes.
-  Add obstacles at least 6 m ahead on current and future legs, on the way back,
+  beyond the lot, instant and gradual drops, trails that rise and fall, the
+  three interrupted returns in section 6.3, and a keeper that is late, silent
+  or resumes. Independently simulate failure to make progress on a clear leg
+  (section 4.4) and discovery of an obstacle. Add obstacles at least 6 m
+  ahead on current and future legs, on the way back,
   and in descent and takeoff columns. Clear some from the map again. Deliver
   findings on any tick, including at arrival. Drop some landing commands. In
   these flights PX4 accepts the others in the same tick. AC15 separately tests
@@ -826,10 +858,12 @@ from the current position. Landing takes 10 s in all three cases.
 | Just entered `HOLD` | 60 + (6/3 + 2) + (30/3 + 2) + 10 = **86** | 21.5% | 39.5% | 39.4% / 39.6% |
 | After 20 s in `HOLD` | 40 + (6/3 + 2) + (30/3 + 2) + 10 = **66** | 16.5% | 34.5% | 34.4% / 34.6% |
 
-Use six independent snapshots, one for each reading in the last column. Supply
-21 samples at 1 Hz ending at that reading, falling steadily for 20 s. Use
-the table's constants as expected values. Compare both seconds and charge
-from `battery_needed` to them before checking the decision. Allow only
+Use six independent snapshots, one for each reading in the last column.
+For the 86 s case, construct `HOLD` and query the budget at the instant of
+entry, before advancing the clock. One 50 ms tick later the expected value
+is 85.95 s. Supply 21 samples at 1 Hz ending at the specified charge after
+20 s of steady drain. Use the table's constants as expected values. Compare
+both seconds and charge from `battery_needed` to them before checking the decision. Allow only
 floating-point roundoff. Below the threshold the drone must turn back via
 30 m immediately. Above it the drone must continue the leg or stay in the
 hold. Reusing the mission's path, time or rate helpers to derive expected
@@ -840,7 +874,7 @@ adds 15 percentage points at this rate. The changed calculation must fail
 both the cost check and the above-threshold decision check when tested
 separately. Removing the wait must also fail the tests.
 
-### 6.3 Which decision wins (AC5, AC15, AC18)
+### 6.3 Decision priority and interrupted returns
 
 Use the running snapshot of section 6.2 with a **different** sample history.
 Start the in-flight series at 100% at 0 s, draining 0.25 percentage points
@@ -875,6 +909,34 @@ Allow an earlier budget return. From confirmation onwards only the emergency
 may direct the flight, subject to row 23. Keep a separate test that an ordinary
 landing already requested is left to the existing landing logic.
 
+**Interrupted returns (AC3, AC4, AC5, AC21).** Run each named case at a
+constant altitude. Give the mission an empty, complete list, a clear return
+path and no suitable intermediate column. Compare the fallback sent to the
+keeper, the commanded legs and the trajectory up to the takeoff column with
+the expected path. Use coordinates
+in metres relative to takeoff. A scalar gives north at zero east.
+
+| Case | History and confirmation point | Expected way back |
+|---|---|---|
+| Retrace in progress | Fly 0 → 30 → 45. With work left, the budget starts a retrace. Reach 30 and confirm at 15 on the way to 0 | 15 → 0. The remaining horizontal length is 15 m. Going via 30 would cost 45 m and must fail |
+| Unflown planned return | Fly (0,0) → (30,0) → (30,30). Start the direct diagonal home and confirm at (15,15) | (15,15) → (30,30) → (30,0) → (0,0). No continuation down the unflown diagonal |
+| Finishing the leg before returning | Fly (0,0) → (10,0) → (10,30) → (40,30) → (40,0). A hover is planned after returning to (10,0). The budget elects to finish that leg and go home. Confirm at (25,0) before reaching (10,0) | (25,0) → (40,0) → (40,30) → (10,30) → (10,0) → (0,0). The unflown remainder cannot close the loop |
+
+Repeat the first case with a finding on the remaining 15 m and no safe
+column at the stop. Expect `NoWay` without a command into the blocked leg
+or back towards 30. In another run fly part of a checked emergency route
+from the 15 m stop, then lose keeper checks through the wait in rows 8–10.
+Retrace that portion to 15 before continuing towards 0.
+
+Within the 1,000 random flights, independently reconstruct the expected
+remaining trail from the test's motion history and turn points. Count
+confirmations during each of the three motions separately. For each motion
+assert a nonzero count that reaches `Back` and exercises the first return
+leg. Check direction, waypoint order and progress against that trail (AC3),
+compute the deadline from it (AC4) and apply the independent veto checks
+to the remaining legs (AC21). A sample that only enters `Stopping` cannot
+satisfy these coverage counts.
+
 ### 6.4 Named regression cases
 
 **Simultaneous events (AC5).** Deliver both events on the same tick unless
@@ -904,6 +966,34 @@ the case explicitly spans a landing request.
    enter `NoWay` at the top. A last route must avoid that column.
 8. Drift 0.6 m from the descent line while the keeper is silent. Stop.
 
+**Isolation from ordinary flight (AC15).** Use paired snapshots for each of
+the 12 states after confirmation. Cover `Stopping`, `Flying`, `Waiting`,
+`Descending`, `Back`, `BackDescending`, `NoWay`, `LastFlying`,
+`LastDescending`, `AwaitTakeover`, `Landing` and `TakenOver`. For each state
+exercise these four ordinary triggers separately.
+
+1. Charge below the ordinary return threshold.
+2. Battery readings absent for over 30 s with fresh vehicle state.
+3. The old plan's leg deadline has expired.
+4. The ordinary wait for the pilot has expired.
+
+Verify each trigger on an eligible ordinary flight in `Kept` first. Then
+compare each emergency snapshot with its control, varying only the trigger.
+Keep emergency timers, keeper inputs and vehicle authority identical. Use
+already expired ordinary deadlines in short-lived states. In all 48 pairs,
+both runs must produce the next state, chosen route, record, setpoint and
+commands required by the applicable emergency row in section 4.5.
+In `Landing` retain PX4's landing logic. For terminal `TakenOver` check
+the final output and that no ordinary command stream restarts. Assert
+coverage per state and trigger, including a pending landing request in the
+applicable states. Keep takeover and existing flight checks active (row 23).
+
+Also hold in `AwaitTakeover` for more than 60 s with a closed return leg,
+fresh vehicle state and Offboard retained. Cross the ordinary budget
+threshold, then stop battery samples for more than 30 s. Until takeover,
+only the original hold setpoint is allowed. The veto and failed outcome
+must persist. On takeover, stop sending setpoints.
+
 **Detector boundaries (AC18).** Except where specified, use 1 Hz samples,
 a baseline drain of 4% per minute and the configured rate of 1/900 per
 second. Count time from the first in-flight sample. Losses below are extra
@@ -929,6 +1019,7 @@ Run each listed variant separately.
 | Set charge to 5% at 40 s and keep it there | Confirm on the next reading |
 | Drain from takeoff at a full charge in 90 s or 110 s | Confirm at 13–14 s for 90 s only |
 | No sample follows the first suspect reading | Confirm after 2 s as in section 6.3 |
+| One low reading at 40 s, then recovery to the baseline at 42.0 s or 42.2 s. Tick every 50 ms | Only the later recovery results in confirmation at 42.0 s. Keep the emergency active when the recovery arrives |
 
 ### 6.5 Acceptance checks
 
@@ -939,11 +1030,11 @@ Run each listed variant separately.
 |---|---|---|---|
 | AC1 | Without a recorded `BATTERY_DROP` injection and a corresponding observed loss, the drop scorer reports “not injected” and cannot pass the flight. A fast ordinary drain alone does not prove injection | Run `sim/fault_check.py drop` on the two retained flights `20261220-161931` and `20261220-164355`. Test absent injection records and recorded injections with no observed loss in `sim/test_fault_check.py` | Pending |
 | AC2 | The scorer fails a drop flight that ends on a roof, under a crown, within 1 m of a house or away from the place it named; one that goes lower in a column after the mission recorded it closed (0.5 m allowed for the stop); one that ends awaiting takeover, wherever the drone came down afterwards; one that rises above the start of the way it is on; one whose first leg goes nearer a wall it began beside; and one that leaves the lot before the rule spoke | Unit tests on traces made for each, in `sim/test_fault_check.py`; the count of cases is asserted | Pending |
-| AC3 | The way announced is the way flown, and the whole flight is safe by geometry. In 1000 random flights, from the drop on: (a) between a way's announcement and its end every position is within 0.5 m of that way's own line (start, legs in their order, column), and the progress along it never goes back by more than 0.5 m; the last way is a way in this; (b) a way is announced only with the drone standing within 0.5 m of its start; (c) on the way back every position is within 0.5 m of the line through points the drone had been at, passed in one direction, or in the one column gone down on the way back: down, and where that fails up again; (d) every way announced is, by its own line and the test's own distances, as the six rules allow against the boxes known at its stop; and the path flown, straight between each two positions and sampled every 0.1 m, is in no box and never more than 0.5 m above the start of the way it is on; (e) off the lot only after a sudden drop | `pytest src/wukong_mission/test/test_way_down_flights.py`; counts asserted for: the place right below, a first leg away, a failure followed by another way, each of the four ways into the way back (rows 4 and 5, a third failure, a late keeper), a way back that climbs and one that comes down, a descent on the way back, a box on a leg and in a column, a box only seen, a last way, a place off the lot | Pending |
-| AC4 | It ends. In the same flights each ends on the ground or in AwaitTakeover; three ways begun at most; the one wait for a late keeper on a way (row 8) used once at most; the way back entered once at most and no way begun on it; one descent on the way back at most; NoWay entered once at most and left within 5 s; one last way at most; NoWay only where, in the test's own world, the leg ahead of the way back or the takeoff column held a box, lay in the record or could not be flown; nothing commanded in AwaitTakeover but the one setpoint; a map that changes every round away from the way stops nothing; and the deadline in section 4.5 met by touchdown, confirmed PX4 landing or AwaitTakeover, using the test's own clock and route lengths. After a confirmed handover also require touchdown in the simulated flights within the existing landing timeout | The same test, by the test's own clock and count; counts asserted for flights that end on the ground by a way, by the way back and by a last way, and in AwaitTakeover | Pending |
-| AC5 | Exercise all 23 rows and every alternative of section 4.5. Check the action and next state for each, including row 2 in each listed phase, rows 6–8 and 11–13 in each applicable state, all six timing cases and five offline route replays in section 6.3, and the simultaneous events and eight sequences in section 6.4 | `pytest src/wukong_flight/test/test_way_down.py -k "row or tie or chain or priority"`. Assert coverage by name against each list | Pending |
-| AC6 | The mission's choice. Against lists and checks of the test's own (good ones; too old; grown 2 s old before the drone stands; empty and not complete; made for another stop; with a leg that climbs; with a place not below the last point; that goes against the record; on the lot and off it; a check that names another way or another stop; a word made from another point than the one the drone stands at; a check that grew old while a lost vehicle state was waited for): the way taken is the soonest of a list that answers this stop and is no older than 2 s; an empty list that is not complete is waited on; a way that fails the mission's arithmetic is passed over; a check that does not name the way in use is no check of it; a word made elsewhere is not the word a point waits for, and what it says seen occupied is kept; the lot makes no difference; and the ordinary return takes none | `pytest src/wukong_flight/test/test_way_down.py -k choice`; counts asserted | Pending |
-| AC7 | Reintroduce at least 30 defects individually, covering every finding of PRs 81 and 82 and the design reviews. Include counting the pilot wait twice, omitting it, delaying an ordinary return pending confirmation, giving the budget priority on a tie and suppressing detection during return. Each fails its intended test. Each budget test whose input changed must still catch the defect that motivated it, including the reserve failures in PR 68's versions `41c76b5` and `74942ca` (keep their changes as patches) | Run `python3 sim/mutation_check.py way_down` and `python3 sim/mutation_check.py battery`. Report the failing assertion for each deliberately introduced defect, including the separate calculation and decision checks in section 6.2 | Pending |
+| AC3 | The way announced is the way flown, and the whole flight is safe by geometry. In 1000 random flights, from the drop on: (a) between a way's announcement and its end every position is within 0.5 m of that way's own line (start, legs in their order, column), and the progress along it never goes back by more than 0.5 m; the last way is a way in this; (b) a way is announced only with the drone standing within 0.5 m of its start; (c) on the way back every position is within 0.5 m of the independently reconstructed remaining trail (section 6.3), in the required order and direction, or in the one column gone down on the way back: down, and where that fails up again; (d) every way announced is, by its own line and the test's own distances, as the six rules allow against the boxes known at its stop; and the path flown, straight between each two positions and sampled every 0.1 m, is in no box and never more than 0.5 m above the start of the way it is on; (e) off the lot only after a sudden drop | `pytest src/wukong_mission/test/test_way_down_flights.py`; Assert the three interrupted-return counts in section 6.3 and counts for the place right below, a first leg away, a failure followed by another way, each of the four ways into the way back (rows 4 and 5, a third failure, a late keeper), a way back that climbs and one that comes down, a descent on the way back, a box on a leg and in a column, a box only seen, a last way, a place off the lot | Pending |
+| AC4 | It ends. In the same flights each ends on the ground or in AwaitTakeover; three ways begun at most; the one wait for a late keeper on a way (row 8) used once at most; the way back entered once at most and no way begun on it; one descent on the way back at most; NoWay entered once at most and left within 5 s; one last way at most; NoWay only where, in the test's own world, the leg ahead of the way back or the takeoff column held a box, lay in the record or could not be flown; nothing commanded in AwaitTakeover but the one setpoint; a map that changes every round away from the way stops nothing; and the deadline in section 4.5 met by touchdown, confirmed PX4 landing or AwaitTakeover, using the test's own clock and route lengths including the remaining trail for each interrupted return (section 6.3). After a confirmed handover also require touchdown in the simulated flights within the existing landing timeout | The same test, by the test's own clock and count; counts asserted for flights that end on the ground by a way, by the way back and by a last way, and in AwaitTakeover | Pending |
+| AC5 | Exercise all 23 rows and every alternative of section 4.5. Check the action and next state for each, including row 2 in each listed phase, rows 6–8 and 11–13 in each applicable state, all six timing cases and five offline route replays, the named interrupted returns and their failure cases in section 6.3, and the simultaneous events and eight sequences in section 6.4 | `pytest src/wukong_flight/test/test_way_down.py -k "row or tie or chain or priority"`. Assert coverage by name against each list | Pending |
+| AC6 | The mission's choice. Against lists and checks of the test's own (good ones; too old; grown 2 s old before the drone stands; empty and not complete; made for another stop; with a leg that climbs; with a place not below the last point; that goes against the record; on the lot and off it; a check that names another way or another stop; a return check made at another waypoint; a check that grew old while a lost vehicle state was waited for): the way taken is the soonest of a list that answers this stop and is no older than 2 s; an empty list that is not complete is waited on; a way that fails the mission's arithmetic is passed over; a check that does not name the way in use is no check of it; a return check made elsewhere cannot authorise a local descent, and its findings of occupancy are kept; the lot makes no difference; and the ordinary return takes none | `pytest src/wukong_flight/test/test_way_down.py -k choice`; counts asserted | Pending |
+| AC7 | Reintroduce at least 30 defects individually, covering every finding of PRs 81 and 82 and the design reviews. Include counting the pilot wait twice, omitting it, delaying an ordinary return pending confirmation, giving the budget priority on a tie suppressing detection during return, sending a retracing drone back to the last waypoint it passed, using an unflown leg and reactivating the ordinary budget after confirmation (including in `AwaitTakeover`). Each fails its intended test. Each budget test whose input changed must still catch the defect that motivated it, including the reserve failures in PR 68's versions `41c76b5` and `74942ca` (keep their changes as patches) | Run `python3 sim/mutation_check.py way_down` and `python3 sim/mutation_check.py battery`. Report the failing assertion for each deliberately introduced defect, including the separate calculation and decision checks in section 6.2 | Pending |
 | AC8 | The tick never waits. (a) With a keeper blocked for 5 s while it holds the map's lock, the mission goes on stepping, a setpoint each step, no step over 50 ms. (b) In flight the node records for every tick the time since the setpoint before it was sent to PX4, which a slow tick and a late tick both show, and the time the mission's own step took. In the flights of AC14 and AC19 no interval is over 0.3 s (PX4 leaves Offboard after 1 s without a setpoint) from the rule speaking until PX4 is seen in its landing: from then on the mission sends none, as today (`Mission._land`). And no step of the mission is over 0.1 s from the rule speaking to the ground | (a) a unit test. (b) both figures for each flight, printed by `sim/fault_check.py drop`; a unit test of it on a trace that PX4 lands: the silence after the hand-over fails nothing. Baseline first: the same record on two flights before the keeper exists, reported beside. The virtual machine stalls at times (of 35 kept flights of 2026-12-22, 8 had a tick of 0.3 s, and the longest gap between ticks was 1.1 s): a flight over either figure is reported, is no valid flight of AC14 or AC19, and is flown again | Pending |
 | AC9 | The keeper finds something. On `basic` and on `tree_corner`, from the positions where a decision is taken and from the middle of each leg of 2 m or more, the list holds a way at 85% or more and is `complete` at 95% or more. (The estimate of 4.2: 100% and 94%.) | `sim/mission_check.py basic tree_corner -v` prints both shares for each scene | Pending |
 | AC10 | The keeper fits its time under Gazebo's load: over all rounds of the flights of AC14 the median work is 0.1 s or less and no round is over 0.4 s; the list for a stop is there within 1.5 s of the stop in every one (the rule allows 5 s); and every list a way was taken from is `complete`. Measured first, on two flights, before the mission's part is built | Each round logs its work; `sim/fault_check.py drop` prints the median, the longest, the time to the list and whether it was complete | Pending |
@@ -951,10 +1042,10 @@ Run each listed variant separately.
 | AC12 | Ordinary return with detection enabled. (a) Steady drain and a timed change using the new default both trigger a budget return. (b) The five flights in section 6.1 each take the specified route in the intended phase twice consecutively. For (a) and (b) require landing at home with at least 15%, no PX4 battery action, no confirmed drop and no emergency route. Keep the original checks for `blind`, `early` and `ground`. (c) Both scorers independently verify the charge trace from takeoff through landing for (a) and the five in (b), and print the closest approach to the drop threshold. (d) All six budget snapshots in section 6.2 pass. Preserve the original assertions and minimum counts of the budget tests with the inputs in section 6.1 and the defects in AC7 | (a) `BATTERY=<s> OFFLINE=1 ./scripts/eval_m2.sh` on `basic` and `tree_corner` and `BATTERY=1500 BATTERY_STEP=<pattern> OFFLINE=1 ./scripts/eval_m2.sh basic` once. Require PASS from `sim/fault_check.py battery`. (b) `./scripts/eval_battery_routes.sh` twice consecutively, all cases passing both runs. (c) Test both scorers with a reported drop, a missed drop visible in the samples, a truncated trace and a decision on the wrong leg. Each must fail for the expected reason. (d) `pytest src/wukong_flight/test/test_mission.py`. Report the six pairs of calculated and expected values, decisions and coverage counts beside those on main | Pending |
 | AC13 | A mission without a fault is as it was: PASS on `basic` and on `tree_corner`, and no decision takes more than half as long again as the longest of the kept flights of 2026-12-22 on that scene (4.5 s and 14.0 s) | `OFFLINE=1 ./scripts/eval_m2.sh` once a scene; the decide times in `run_task.log` | Pending |
 | AC14 | The finish line of 2026-12-20: the fall injected in each of four phases (survey, going to a viewpoint, photographing, return) on `basic` and on `tree_corner`, each case passing twice in a row: 16 valid flights, all on the last commit. A pass is the scorer's, on the simulation's truth. Of the flight: the fall shown in the charge recorded, and the rule speaking within 3 s of the first reading that shows it (the time from the injection is printed too); clear of every house and tree by the margins from takeoff to the ground; the report true. Of each way taken: begun standing; never more than 0.5 m above its start; its first leg no nearer a house or crown it began beside than its start (0.7 m allowed) and the margin and 1 m from every other (0.5 m allowed); the soonest of the list logged at its stop, and that list `complete`. Of the way that reached the ground: down at its place, the margin and 1 m from every house and from the edge of every crown, 0.5 m allowed (2.5 m from a house, 3.5 m from a crown in leaf, 5 m from a bare one), within its seconds, half as much again and 5 s. A flight that ends by the way back passes only where a complete list for its stop held no way and it came down at the takeoff point or in a column the keeper found good; it is named in the pull request. A flight that ends in AwaitTakeover, or taken over, does not pass | `BATTERY_DROP=<part> BATTERY_STEP=<pattern> OFFLINE=1 ./scripts/eval_m2.sh <scene>`, PASS by `sim/fault_check.py drop`; the run ids, the commit and the figures of each flight in the pull request | Pending |
-| AC15 | From confirmation onwards, ordinary budget, lost battery readings, plan timeouts and pilot waits cannot redirect the emergency. Preserve an ordinary landing requested before confirmation. After takeover the emergency issues no further command or setpoint and the report identifies the outcome | Test the ordering in section 6.3. In each applicable state simulate loss of Offboard to another mode and disarm in flight. Test PX4 accepting a request one tick after a veto stopped retries, and a landing request timing out. Outside Landing, TakenOver and a pending landing request, exercise each existing flight check (lost state, an unhandled position reset and an operator landing request). Verify its existing action and the end of emergency control | Pending |
+| AC15 | From confirmation onwards, ordinary budget, lost battery readings, plan timeouts and pilot waits cannot redirect the emergency. Preserve an ordinary landing requested before confirmation. After takeover the emergency issues no further command or setpoint and the report identifies the outcome | Run the ordering tests in section 6.3 and all 48 state/trigger pairs, ordinary controls and prolonged `AwaitTakeover` case in section 6.4. In each applicable state simulate loss of Offboard to another mode and disarm in flight. Test PX4 accepting a request one tick after a veto stopped retries, and a landing request timing out. Outside Landing, TakenOver and a pending landing request, exercise each existing flight check (lost state, an unhandled position reset and an operator landing request). Verify its existing action and the end of emergency control | Pending |
 | AC16 | `./scripts/check.sh` passes | The command, on the last commit | Pending |
 | AC17 | Nothing sooner is left out. In 500 random worlds, with the start anywhere a drone could stand (in open space, in the band beside it, beside a stretch of the record or just over its edge): every way the keeper gives is good by the test's own check of the six rules; the place right below the start is given wherever the test finds it good; a place that can be reached only over an obstacle is reached round it at one height or not given; and where the list is `complete`, the test's own exhaustive search over the same candidates, from the same first leg where the keeper's ways have one, finds no way more than 1 s sooner than the keeper's soonest | `pytest src/wukong_mission/test/test_keeper.py -k soonest`; counts asserted for: the place right below, a place reached by one leg, by a search round a box, a first leg away, the column at the first leg's end, no way at all, lists not complete | Pending |
 | AC18 | Every detector case in sections 6.1, 6.3 and 6.4 agrees with the independent expectation, including the confirmation time, recovery at the deadline, missing readings and outliers | `pytest src/wukong_flight/test/test_battery.py -k sudden` for the detector and AC5 for the mission. Assert the case counts. For each AC14 flight `sim/fault_check.py drop` reports the time from the first reading showing the fall to confirmation | Pending |
 | AC19 | A silent keeper during the descent, in simulation: the keeper is stopped by the test as the descent begins, after the check the descent began on. The drone stands 1 s at most, goes on down within 0.5 m of the column's line and lands at the place named; the scorer passes the flight as in AC14; the report says the keeper fell silent. One flight on `basic` and one on `tree_corner` | `KEEPER_STOP=descent BATTERY_DROP=<part> BATTERY_STEP=<pattern> OFFLINE=1 ./scripts/eval_m2.sh <scene>`; the run ids in the pull request. Something found in the column during a descent is row 12's test and a count of AC21: Gazebo has nothing to put there | Pending |
 | AC20 | Away first, and no gap. In random worlds with the start within a widened margin, or within 3 m of a box only seen (200 at least), by the test's own distances: along the first leg the distance to a box whose widened margin held the start never falls by more than an eighth of that margin; from every other box the first leg keeps the margin and 1 m; to every point of a box only seen it comes no nearer than the start was, or than 3 m where the start was farther, by more than an eighth of 3 m; its end, every later leg and the column keep the margin and 1 m (3 m) from every box. Two cases by name: a wall 2.1 m to one side and another 7.9 m to the other, and a leg of 1 m towards the far one is good; 1.6 m from one box only seen and 2.9 m from another, and a leg that passes the second at 2.1 m is not. In worlds where the start is in open space and the only near ground lies beyond a gap of 3 to 5.9 m between two boxes, both zones, both only seen, or one of each (150 at least): no way passes the gap | `pytest src/wukong_mission/test/test_keeper.py -k "away or gap"`; counts asserted, for each kind of pair too. On truth in flight: AC11 and AC14 | Pending |
-| AC21 | No move without what allows it, and nothing found is forgotten (4.3). (a) In the 1000 random flights, by the test's own record of what the keeper said and when: from the drop on, every descent that is no leg of the way back begins in a column the keeper found good within 2 s before, or is PX4's landing from 1.5 m, or is PX4's landing over the takeoff point; no command for PX4's landing is sent in a tick by which a finding against that column had reached the mission, the first command or a later one; once a descent has stopped or a leg could not be flown, no later move goes against the column or stretch as the test itself reckons it by 4.3 (no setpoint in it; from a start over its edge, none deeper in it); once the keeper has said the body's path along a leg of the way back, or down the takeoff column, seen occupied, that leg is not begun, no setpoint lies farther along it where the drone is on it, and that column is not landed in; all this in every state, with the keeper silent before or after, and with the box that caused it gone from the map again; no way given comes nearer than the rules allow to a box seen since the drop, gone from the map or not; no column or stretch holds the stop point it was made at; and with no known safe way nothing is commanded but the hold and the one last way. (b) Four cases made by hand on the project's own `VoxelMap`, each with the box cleared from the map again by later frames, and each failing when the part named is taken out. The third review's: a box found in a column during a descent, the descent stopped; that column is in no later list and is not the last way's (the keeper's memory and the record's column, each by itself). The same in the takeoff column, the keeper then silent: the way back does not land there (the record's column). A box seen beside a later leg of the way in use, the way failed: no later way passes within 3 m of where it was (the keeper's memory). A box seen on a later leg of the way back and in the takeoff column while the keeper answers, the keeper then silent: that leg is not flown, that column not landed in (the record's places) | (a) the same test as AC3; counts asserted for: a column found closed in each of the three descents, a column closed after a silence, the takeoff column said seen occupied and after a failed descent in it, a leg of the way back said seen occupied before the way back began, before the drone reached it and with the drone on it, a stop over the edge of an earlier column or stretch, a finding in the tick of an arrival (a leg's end, 1.5 m in each of the three descents, a point of the way back, the takeoff point), a finding between the first command for PX4's landing and PX4 seen landing, a box the map forgot, NoWay with a last way and without. (b) `pytest src/wukong_mission/test/test_way_down_flights.py -k forgotten`; the parts taken out are defects of AC7's list | Pending |
+| AC21 | No move without what allows it, and nothing found is forgotten (4.3). (a) In the 1000 random flights, including all three interrupted returns in section 6.3, by the test's own record of what the keeper said and when: from the drop on, every descent that is no leg of the way back begins in a column the keeper found good within 2 s before, or is PX4's landing from 1.5 m, or is PX4's landing over the takeoff point; no command for PX4's landing is sent in a tick by which a finding against that column had reached the mission, the first command or a later one; once a descent has stopped or a leg could not be flown, no later move goes against the column or stretch as the test itself reckons it by 4.3 (no setpoint in it; from a start over its edge, none deeper in it); once the keeper has said the body's path along a leg of the way back, or down the takeoff column, seen occupied, that leg is not begun, no setpoint lies farther along it where the drone is on it, and that column is not landed in; all this in every state, with the keeper silent before or after, and with the box that caused it gone from the map again; no way given comes nearer than the rules allow to a box seen since the drop, gone from the map or not; no column or stretch holds the stop point it was made at; and with no known safe way nothing is commanded but the hold and the one last way. (b) Four cases made by hand on the project's own `VoxelMap`, each with the box cleared from the map again by later frames, and each failing when the part named is taken out. The third review's: a box found in a column during a descent, the descent stopped; that column is in no later list and is not the last way's (the keeper's memory and the record's column, each by itself). The same in the takeoff column, the keeper then silent: the way back does not land there (the record's column). A box seen beside a later leg of the way in use, the way failed: no later way passes within 3 m of where it was (the keeper's memory). A box seen on a later leg of the way back and in the takeoff column while the keeper answers, the keeper then silent: that leg is not flown, that column not landed in (the record's places) | (a) the same test as AC3; counts asserted for: a column found closed in each of the three descents, a column closed after a silence, the takeoff column said seen occupied and after a failed descent in it, a leg of the way back said seen occupied before the way back began, before the drone reached it and with the drone on it, a stop over the edge of an earlier column or stretch, a finding in the tick of an arrival (a leg's end, 1.5 m in each of the three descents, a point of the way back, the takeoff point), a finding between the first command for PX4's landing and PX4 seen landing, a box the map forgot, NoWay with a last way and without. (b) `pytest src/wukong_mission/test/test_way_down_flights.py -k forgotten`; the parts taken out are defects of AC7's list | Pending |
