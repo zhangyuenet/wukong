@@ -368,8 +368,30 @@ def ending(trace: Trace, rows: Sequence[dict], scene: Scene, end: float, note: s
     return said, problems
 
 
+def rounds_done(trace: Trace) -> List[Tuple[dict, float]]:
+    """
+    Return the keeper's rounds, each with a time by which it was surely over.
+
+    A round is recorded as it ends, a tick at its own end. So the second tick recorded
+    after a round began after the round was over, and its time bounds the round's end from
+    above, with whatever the round waited for before it could begin.
+    """
+    ticks = trace.of('tick')
+    numbers, out = [r['n'] for r in ticks], []
+    for r in trace.of('keeper'):
+        k = min(bisect.bisect_right(numbers, r['n']) + 1, len(ticks) - 1)
+        out.append((r, max(r['at'] + r['work'], ticks[k]['t'])))
+    return out
+
+
 def timing(trace: Trace, confirmed: float) -> Tuple[List[str], List[str]]:
-    """Hold the tick and the keeper to AC8(b) and AC10."""
+    """
+    Hold the tick and the keeper to AC8(b) and AC10.
+
+    A round surely over before the drop was confirmed is no part of the emergency: nothing
+    uses its list and nothing waits for it. Its time is told and fails nothing. One still
+    under way there holds up the first round of the emergency, and is held to the limit.
+    """
     said, problems = [], []
     ticks = [r for r in trace.of('tick') if r['t'] >= confirmed - 1e-6]
     notes = trace.of('emergency')
@@ -384,24 +406,35 @@ def timing(trace: Trace, confirmed: float) -> Tuple[List[str], List[str]]:
                 f'{GAP:g}), longest step {1000 * max(steps):.0f} ms (at most {1000 * STEP:.0f})')
     if max(gaps) > GAP or max(steps) > STEP:
         problems.append('TIMING: no valid flight, to be flown again')
-    rounds = trace.of('keeper')
-    work = sorted(r['work'] for r in rounds)
+    rounds = rounds_done(trace)
+    work = [r['work'] for r, _ in rounds]
     if not work:
         return said, problems + ['NO KEEPER: not one round is recorded']
+    before = [r['work'] for r, done in rounds if done <= confirmed]
+    under_way = [r['work'] for r, done in rounds if r['at'] < confirmed < done]
+    after = [r['work'] for r, _ in rounds if r['at'] >= confirmed]
     said.append(f'keeper: {len(work)} rounds, median {statistics.median(work):.3f} s (at most '
-                f'{MEDIAN:g}), longest {work[-1]:.3f} s (at most {LONGEST:g})')
-    if statistics.median(work) > MEDIAN or work[-1] > LONGEST:
-        problems.append('KEEPER: over its time')
+                f'{MEDIAN:g}); longest over before the drop {max(before, default=0.0):.3f} s '
+                f'(no limit), {sum(w > LONGEST for w in before)} over {LONGEST:g}')
+    said.append(f'keeper: {len(under_way)} round(s) under way at the drop, longest '
+                f'{max(under_way, default=0.0):.3f} s, {len(after)} after it, longest '
+                f'{max(after, default=0.0):.3f} s (at most {LONGEST:g})')
+    if statistics.median(work) > MEDIAN:
+        problems.append(f'KEEPER: median {statistics.median(work):.3f} s')
+    if max(under_way + after, default=0.0) > LONGEST:
+        problems.append(f'KEEPER: over its time, {max(under_way + after):.3f} s')
     stops = {round(r['t'], 3): r for r in trace.of('drop', 'stopping') + [
         r for r in notes if r['what'] == 'state' and r['state'] == 'stopping']}
     for s in stops.values():
-        first = next((r for r in rounds if r['want'] == 'stop' and r['at'] >= s['t'] - 1e-3), None)
+        first, done = next(((r, done) for r, done in rounds
+                            if r['want'] == 'stop' and r['at'] >= s['t'] - 1e-3), (None, 0.0))
         if first is None:
             problems.append('KEEPER: no list for a stop')
             continue
-        took = first['at'] + first['work'] - s['t']
-        said.append(f'the list for the stop at {s["t"] - confirmed:.1f} s came after {took:.2f} s '
-                    f'(at most {LIST_IN:g}){"" if first["complete"] else ", not complete"}')
+        took = done - s['t']
+        said.append(f'the list for the stop at {s["t"] - confirmed:.1f} s came within '
+                    f'{took:.2f} s, any wait for the round before it included (at most '
+                    f'{LIST_IN:g}){"" if first["complete"] else ", not complete"}')
         if took > LIST_IN:
             problems.append(f'KEEPER: the list for a stop took {took:.1f} s')
     return said, problems

@@ -92,9 +92,10 @@ class Made:
         if self.told is not None:
             rows.append((self.told, {'k': 'drop', 'what': 'confirmed', 't': T0 + self.told,
                                      'at': T0 + self.told}))
-        rows += [(t, {'k': 'keeper', 'at': T0 + t, 'want': want, 'work': work,
-                      'complete': whole, 'ways': ways}) for t, want, work, whole, ways
-                 in self.rounds]
+        # Written down as it ends: after its work, or later where it had to wait to begin.
+        rows += [(t + work + sum(waited), {'k': 'keeper', 'at': T0 + t, 'want': want,
+                                           'work': work, 'complete': whole, 'ways': ways})
+                 for t, want, work, whole, ways, *waited in self.rounds]
         rows = [r for _, r in sorted(rows, key=lambda x: x[0])]
         rows = [{'k': 'start', 't': T0}] + rows + [{'k': 'end', 't': T0 + end}]
         text = [json.dumps({'n': n, **r}) for n, r in enumerate(rows)]
@@ -407,6 +408,40 @@ def test_what_only_a_drop_is_held_to_is_refused_elsewhere():
         with pytest.raises(SystemExit) as why:
             fault_check.main(['battery', 'nowhere', flag])
         assert why.value.code == 2
+
+
+# -- the keeper's time (AC10): over before the drop, under way at it, after it ---------------
+
+
+@pytest.mark.parametrize('at,work,want,why', [
+    (-9.0, 0.9, 'flying', None),              # long over: told, and fails nothing
+    (-0.6, 0.45, 'flying', None),             # just over, by two ticks
+    (-0.48, 0.45, 'flying', 'over its time, 0.450'),      # over, but not surely: held
+    (-0.2, 0.45, 'flying', 'over its time, 0.450'),       # under way as it is confirmed
+    (-0.2, 0.35, 'flying', None),
+    (5.0, 0.45, 'way', 'over its time, 0.450'), (5.0, 0.39, 'way', None)])
+def test_the_limit_binds_a_round_the_emergency_waits_for(made, at, work, want, why):
+    made.rounds += [(float(k), 'flying', 0.03, True, 1) for k in range(2, 12)]
+    made.rounds += [(made.told + at, want, work, True, 1)]
+    said, problems = made.score()
+    assert problems == ([f'KEEPER: {why} s'] if why else [])
+    assert any(f'longest over before the drop {0.03 if at > -0.6 else work:.3f} s' in x
+               for x in said)
+
+
+def test_the_median_is_of_every_round(made):
+    """AC10: ordinary rounds count for it as ever."""
+    made.rounds += [(k / 2.0, 'flying', 0.15, True, 1) for k in range(2, 60)]
+    assert made.score()[1] == ['KEEPER: median 0.150 s']
+
+
+@pytest.mark.parametrize('waited,late', [(1.2, False), (1.5, True)])
+def test_a_list_that_waited_to_be_made_is_late_by_that_too(made, waited, late):
+    """AC10: from the stop to the list there, not the seconds the round itself worked."""
+    made.rounds = [(made.told + 0.05, 'stop', 0.03, True, 2, waited)]
+    problems = made.score()[1]
+    assert len(problems) == late and all(
+        p.startswith('KEEPER: the list for a stop took 1.') for p in problems)
 
 
 # -- the ordinary return's charge (AC12c) -----------------------------------------------------
