@@ -121,3 +121,10 @@ testing-safety-logic:
     Tests of the logic that keeps the robot safe: where their truth comes from, what
     shows that they still check it, and what they miss.
   skills: []
+  no_skill_yet: >-
+    Three episodes, all on one mission's battery logic: a check that asked the code under
+    test whether to check, a stand-in vehicle that turned at once, and a test input
+    without the lag of what it steers. Their common ground, that the test's world must be
+    independent of the code and no faster than the real one, is a candidate; it is drafted
+    once it has held for another fault than the battery's (M4: a lost link, a lost
+    localization).
