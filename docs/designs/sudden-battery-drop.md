@@ -2,10 +2,10 @@
 
 **M4 simulation.** The owner accepted this design and gave the go-ahead to
 implement it on 2026-12-23, with the `AwaitTakeover` timeout exception in section 5,
-item 6. A revision of 2026-12-24 awaits the owner: how fast the drone turns, what the
-ordinary budget counts, when a flight may leave the takeoff point, acceptance checks
-AC12 to AC14 and AC19, and how long a flown flight stays valid. The text below reads as
-revised. The accepted text is at commit a2dee08.
+item 6. The owner accepted a revision of it on 2026-12-24: how fast the drone turns, what
+the ordinary budget counts, when a flight may leave the takeoff point, acceptance checks
+AC12 to AC14 and AC19, and how long a flown flight stays valid. What was measured for that
+revision, and what was not chosen, is in its own section at commit e507c9d.
 
 Sections 4.4 and 4.5 define when control changes hands. Section 6 gives worked examples
 for the battery budget and the timing of a drop.
@@ -42,138 +42,6 @@ No flight leaves the takeoff point before it knows how fast its battery drains.
    chooses to descend where an obstacle was seen.
 
 Section 6 gives the 21 acceptance checks, including 18 simulated drops.
-
-## Revision of 2026-12-24 (awaiting the owner)
-
-The first flights under Gazebo stopped the work on the flight code. This revision has been
-sent back three times. In its first form (768d2f5) the limit on turns broke the battery
-reserve, and two acceptance checks were too loose. In its second (a940b46) the reserve
-still broke on a battery that is short from the start, and nothing could judge the new case
-`turns`. The third (7d7b265) drew four findings, and the review then asked to stop widening
-the work: limit what a flight may do instead of solving every case. So this form adds two
-limits, one correction to the acceptance cases and one known limitation, and nothing else.
-This section goes once the owner has confirmed it.
-
-| | What changes | Where |
-|---|---|---|
-| 1 | The heading **sent** turns at 45° per second at most, in every phase | 4.4, "The heading" |
-| 2 | The ordinary budget counts what a turn and a descent take | 4.4, "The ordinary budget"; 6.1, `turns` and "Judging `turns`"; 6.2; AC7, AC12 |
-| 3 | No leg leads away from the takeoff point before the flight has measured its drain, no way home for the battery either. A takeoff goes to 20 m at most | 4.4, "Before the drain is measured"; 6.2; AC7, AC12 |
-| 4 | AC13 passes without the model, on named conditions and against named flights | AC13 |
-| 5 | AC14 must meet the fault that was found, twice in a row | 6.1, "The turnabout"; AC14 |
-| 6 | A flight stays valid until something it depends on changes. Before, all flights of AC14 had to be on the last commit | 6.1, "Which flights count"; AC14 |
-| 7 | AC19 says how its two limits are measured | AC19 |
-
-**1. The turns.** A turn takes its torque from the lift, and the simulated drone hovers at
-83% of its thrust. Told to turn about at once, it spins at about 115° per second with its
-motors at their limit, and sinks. In three flights an ordinary return had begun a second
-before the drop was confirmed. All three came nearer the roof than the 2 m of AC14.
-Turning slowly after the drop alone (a2dee08, the third flight) was not enough: the spin
-is there already, and stopping it costs as much lift.
-
-| Flights | Sank at the stop | Nearest to a house | Survey, decisions left out |
-|---|---|---|---|
-| As it is: `20261224-031402`, `-032228`, `-040312` | 1.54, 1.43, 0.92 m | 1.30, 1.61, 1.54 m | 419 to 430 s |
-| Every turn limited: `20261224-041422`, `-042322`, `-044358`, `-045259` | 0.14, 0.06, 0.07, 0.21 m | 2.49 to 2.53 m | 448 to 455 s |
-
-Only `-045259` stopped amid a large turn. Hence change 5.
-
-*Not chosen.* Stopping the turn only once the drop is confirmed: the third flight.
-Limiting only the turn of an ordinary return: a drop can be confirmed amid any turn.
-PX4's own limit (`MC_YAWRATE_MAX`): the same effect, but set on the vehicle, where the
-mission's tests do not see it.
-
-**2. The budget.** A leg is over when its end is reached **and** its heading. The budget
-counted its length alone, at 3 m/s, and 2 s. A leg of 1 m that turns about was budgeted at
-2.3 s and takes 4.3 s. The review found a way home of 13 short legs that took 61.7 s for
-47 budgeted, and landings with less than 10%, on the unit tests' vehicle. The same shows on
-a test vehicle as slow as the drone in Gazebo. For each random plan of short legs, the
-smallest battery was sought on which the drone still waits its whole 60 s for a pilot:
-
-| Version | Plans | Landed with less than 15% | Least charge at landing |
-|---|---|---|---|
-| As it is, turns at once | 122 | 0 | 15.7% |
-| Turns limited, budget as it is | 121 | 15 | 12.2% |
-| Turns limited and in the budget | 121 | 0 | 21.2% |
-
-*Descents: found while checking, and on `main` today.* Of 618 legs flown in Gazebo with
-the limit on, the longest of length, turn and descent, and 2 s, covers every one. Without
-the descent, five are not covered: 26.7 m straight down took 18.2 to 18.5 s and was
-budgeted at 10.9 s, because PX4 comes down at 1.5 m/s, not 3. It is the same mistake, a leg
-budgeted by its length alone, so the same rule covers it.
-
-*What it costs.* The drone turns for home a little sooner. On the 33 legs of
-`20261224-043218` the budget for the way home rises from 143 to 152 s. The way took 118 s.
-
-**3. The wait for the drain.** Until 20 s of samples have measured the drain, the budget
-goes by a guess: a full charge in 15 minutes. That did little harm while the way home took
-about as long as the way out. With the turns limited it can take six times as long. The
-second review flew 30 short legs that need no turn on the way out, on a steady drain, with
-no fault and nothing timed out. At 22 s the drain was known, 25 legs lay behind the drone,
-and the way home needed 139% of a charge. The true charge at landing:
-
-| Version | A full charge lasts 160 s | 150 s |
-|---|---|---|
-| As it is, turns at once | 61.3% | 58.7% |
-| Turns limited (e02f98d) | 13.7% | 7.9% |
-| Turns limited and in the budget (e19074e) | 13.7% | 7.9% |
-| The same, and the drone waits for the drain | 62.8% | 66.9% |
-
-An inspection loses no time by it, because it looks around at the takeoff point first. The
-224 inspections kept since 2026-12-15 left there after 37.5 s at the earliest, and the
-drain is known after about 22 s. A plan that flies off at once begins about 15 s later.
-
-*Not chosen.* Budgeting on the fastest steady drain until the real one is known: at a full
-charge in 100 s, the pilot's wait and the landing alone cost 73%, so a healthy pack would
-be sent home at once. Measuring for less than 20 s: the first seconds are a climb, and in
-20 s a healthy pack that tells whole percent has fallen by only two. Allowing only legs
-whose way home the fastest drain would still cover: not tried, because it rests on a
-figure for that drain and gains an inspection nothing.
-
-*The takeoff is limited to 20 m.* The drone waits at the height it took off to and comes
-down from it at 0.4 m/s. The plan of the second review, on a full charge in 100 s, the
-fastest steady drain not told as a drop, lands with:
-
-| Takeoff to | 6 m | 10 m | 15 m | 20 m | 25 m | 30 m |
-|---|---|---|---|---|---|---|
-| Charge at landing | 64.1% | 54.1% | 41.6% | 29.1% | 16.6% | 4.1% |
-
-A plan with a higher takeoff is rejected before takeoff. A climb after the wait is a leg
-like any other and may go to 30 m, as the photograph from above does. All 229 inspections
-kept since 2026-12-15 took off to 6 m.
-
-*A way home is no exception.* The third form still let the plan's own way home begin
-during the wait. From a high takeoff such a way can be sooner on the ground than a landing
-at 0.4 m/s. With the reading lost over the takeoff point at 10 m, the drone flew 8 m off
-before it came home. Now it lands where it is.
-
-*What it does not cover: a known limitation.* A drain that rises after it was measured.
-The budget's rate follows it only within a minute. If the drain doubles for good just as
-the drone turns for home, the worst landing found on a long trail is 8.4% on the accepted
-text and 9.7% now. On many short turnabouts it was 34.1% and is now 11.8%, and the third
-review found 5.5% on a plan with 29 of them in a row, of which the drone flew 25 legs home
-(the review's count). The inspections kept since 2026-12-15 have at most 5 in a row, by the
-review's count of their legs. Not solved here: the figures of a
-real pack decide how likely this is and what to do about it, and there are none yet. It is
-looked at again before real flight (section 5). A drain that varies at random between half
-and full keeps the reserve: 46.6% at the least in 420 flights over such legs.
-
-**4 and 5. The acceptance checks.** The first form let AC13 pass a stretch of gutter that
-was only *reported* as not inspected. On a kept `basic` flight that hides 2.7 m of gutter
-and four pieces of debris. The scene's truth decides again. AC14 could pass without ever
-meeting the fault: of the first 16 drop flights, two did.
-
-**6. Which flights count.** As it stood, a comma in this document after the last flight
-would have sent all 18 up again. The rule now asks what a change can have changed.
-
-**7. The silent keeper.** The stand ends at a tick, so it takes 1 s and a part of a tick.
-The scorer had allowed 1.2 s, did not measure the distance from the line, and
-`scripts/eval_m2.sh` did not ask it for this check. All three are mended. In the 25 descents
-of the kept drop flights the drone was truly 0.30 m from its line at the most.
-
-*State of the code.* Changes 1 to 3 and the scorer of `turns` are on this branch, in the
-commits after 7d7b265, with the scorer of AC13 and the case `turnabout`. The acceptance flights begin after the owner's
-confirmation.
 
 ## 1. Problem
 
@@ -983,7 +851,8 @@ places `may_land` gives: AC11.
 7. Limit the heading sent to 45° per second in every phase, count turns and descents
    in the ordinary budget, take off to 20 m at most, and leave the takeoff point only
    once the flight has measured its drain (section 4.4). Leave a drain that doubles
-   after that as a known limitation of the simulation. Awaiting the owner.
+   after that as a known limitation of the simulation, looked at again before real
+   flight. Accepted by the owner on 2026-12-24.
 8. Keep drop detection enabled throughout acceptance. Use a 150 s default for
    `BATTERY_FAST` and adapt the inputs of ordinary return tests (section 6.1).
 
