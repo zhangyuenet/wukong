@@ -19,9 +19,12 @@ import enum
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from .battery import ChargeReading
-from .skills import (check_plan, Decide, describe, GoTo, Hover, Land, Limits, ReturnHome,
+from .battery import ChargeReading, SuddenDrop
+from .emergency import Emergency, Move, State
+from .skills import (check_plan, Decide, describe, FLOWN_TOLERANCE, GoTo, Hover, Land, Limits,
+                     ReturnHome,
                      Scan, Skill, Takeoff, TakePhoto, TERMINAL)
+from .way_down import Ask, Board
 
 
 class Phase(enum.Enum):
@@ -31,6 +34,7 @@ class Phase(enum.Enum):
     RUNNING = 'running'         # executing plan[index]
     BRAKE = 'brake'             # stopping where we are before landing
     HOLD = 'hold'               # hovering for the safety pilot (_hold, _time_out)
+    EMERGENCY = 'emergency'     # a sudden battery drop: down by a checked way (emergency.py)
     LAND = 'land'               # ask PX4 to land until it does, then only watch
     DONE = 'done'               # landed and disarmed
     ABORTED = 'aborted'         # stopped commanding; PX4 or a pilot is in charge
@@ -111,6 +115,8 @@ class Output:
     gimbal: Optional[float] = None        # turn the gimbal camera to this pitch, degrees
     scan: Optional[str] = None            # capture a depth frame now, with this label
     decide: Optional[str] = None          # ask the mission layer for the next skills
+    # What a scorer needs of a sudden battery drop and what followed: (kind, fields).
+    records: List[Tuple[str, dict]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -118,6 +124,11 @@ class MissionConfig:
     tolerance: float = 0.5                 # m, distance that counts as "reached"
     yaw_tolerance: float = 0.1             # rad (~6 deg)
     max_speed: float = 3.0                 # m/s, how fast the setpoint moves
+    # How fast the heading sent turns, rad/s. A turn takes its torque from the lift: the
+    # simulated drone hovers at 83% of its thrust, and told to turn by 180 degrees at once
+    # it spun at 115 degrees/s, its motors at their limit, and sank 1 to 2 m, with a stop
+    # amid the turn too (20261224-031402, -040312).
+    turn_rate: float = math.radians(45.0)
     settle_speed: float = 0.3              # m/s, must be this still to decide
     # Photos: which part of a gutter photo is judged comes from the pose
     # recorded with it, and the gutter sits only ~6 deg above the frame's
@@ -222,7 +233,12 @@ class MissionConfig:
     # Measured on the way home of log/eval_m2/20261220-150925 (23 legs and 133 m in
     # 71 s, then 4.5 m down, touched and disarmed in 12 s): 1.2 s a leg on top of
     # its length at max_speed, and 0.4 m/s for the landing as a whole.
-    battery_stop: float = 2.0              # s a leg takes on top of its length
+    # A leg takes the longest of its parts (_leg_time): its length at max_speed, what it
+    # goes down at descent_speed (PX4's MPC_Z_V_AUTO_DN; it climbs at max_speed), its turn
+    # at turn_rate; and this. Of 618 legs flown in Gazebo at 45 degrees/s (20261224-041422
+    # to -045259) the most any took on top was 1.9 s.
+    battery_stop: float = 2.0              # s a leg takes on top of that
+    descent_speed: float = 1.5             # m/s, going down on a leg
     battery_descent: float = 0.4           # m/s, PX4's landing, to disarmed
     # A reading that stops (OBSTACLE_AVOIDANCE.md L5). A sample is the reading for
     # battery_fresh seconds (PX4 itself calls a battery unhealthy 5 s after its last
@@ -269,7 +285,15 @@ def _wrap(angle: float) -> float:
     return (angle + math.pi) % (2 * math.pi) - math.pi
 
 
-FLYING_PHASES = (Phase.RUNNING, Phase.BRAKE, Phase.HOLD)
+FLYING_PHASES = (Phase.RUNNING, Phase.BRAKE, Phase.HOLD, Phase.EMERGENCY)
+
+
+def _heading(leg: GoTo, yaw: float) -> float:
+    """Return the heading a leg ends with (NED: 0 = north, pi/2 = east), from yaw before it."""
+    if leg.look_at is None:
+        return yaw
+    n, e = leg.look_at[0] - leg.north, leg.look_at[1] - leg.east
+    return math.atan2(e, n) if math.hypot(n, e) > 0.1 else yaw
 
 
 class Mission:
@@ -322,6 +346,7 @@ class Mission:
         self._asked_t: Optional[float] = None        # photo/scan/decide request sent
         self._gimbal_t = -math.inf                   # gimbal command last sent
         self._retries = 0                            # photo asked again, this skill
+        self._measuring = False                      # this skill done, the drain not known yet
         self._attitude: Optional[Tuple[float, float]] = None   # the gimbal's at the asking
         self._still_since: Optional[float] = None
         self._over_since: Optional[float] = None     # over the landing point since
@@ -345,9 +370,19 @@ class Mission:
             config.battery_rate, config.battery_measure, config.battery_window,
             config.battery_fresh, config.battery_silent)
         self._armed_t = -math.inf        # when PX4 was last seen armed
-        self._back_time: Tuple[object, float] = (None, 0.0)
+        self._back: Tuple[int, List[GoTo]] = (-1, [])      # the way back from the last point
+        self._ways: Tuple[object, List[GoTo], Optional[List[GoTo]]] = (None, [], None)
         self._homebound = False     # found on the plan's own way home, the shortest: fly on
         self._flying_out: Optional[int] = None    # the leg flown out before the way back
+        # What this mission and the keeper of the ways down tell each other (way_down.py).
+        self.board = Board()
+        # A charge that falls at once (docs/designs/sudden-battery-drop.md): told apart by
+        # samples of its own, and from then on flown by the emergency, not by the plan.
+        self.drop = SuddenDrop(config.battery_rate)
+        self.emergency: Optional[Emergency] = None
+        self._speed = config.max_speed   # how fast the emergency's setpoint moves
+        self._ends_by_check = False      # braking for a check of its own, which stands
+        self._at: Tuple[float, float, float] = (0.0, 0.0, 0.0)    # last heard, plan coordinates
 
     # -- public -------------------------------------------------------------
 
@@ -456,6 +491,11 @@ class Mission:
         self.failure = why
         self._enter(Phase.ABORTED, s, out, why)
 
+    def _stop_here(self, s: VehicleState) -> Setpoint:
+        """Return the setpoint to stop at: the position, the heading as far as it has turned."""
+        assert self._carrot is not None
+        return Setpoint(s.x, s.y, s.z, self._carrot.yaw)
+
     def _brake(self, s: VehicleState, out: Output, why: str) -> None:
         """
         Hold the current position until the vehicle has stopped, then land.
@@ -466,7 +506,7 @@ class Mission:
         """
         assert self._target is not None
         self.failure = self.failure or why      # landing before the plan is done
-        here = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        here = self._stop_here(s)
         self._target = self._carrot = here
         self._enter(Phase.BRAKE, s, out, why)
 
@@ -481,6 +521,8 @@ class Mission:
         """
         assert self._target is not None
         self.failure = self.failure or why
+        out.records.append(('hold', {'skill': self.index, 'why': why,
+                                     'position': self.plan_position(s)}))
         self._enter(Phase.HOLD, s, out, why)
 
     @property
@@ -521,10 +563,7 @@ class Mission:
             # the way back from here through the last point reached (_back_out),
             # whatever the plan had next (Codex, PR 68: a leg home that timed out 5 m
             # from home was budgeted 80 s, and the hold and the way back took 196 s).
-            last = self.flown[-1]
-            seconds = (max(0.0, cfg.handover_wait - self._elapsed(s))
-                       + math.dist(self.plan_position(s), last) / cfg.max_speed
-                       + cfg.battery_stop + self._way_time([last] + self._way_back()))
+            seconds = max(0.0, cfg.handover_wait - self._elapsed(s)) + self._time_back(s)
             return self.drain(s) * seconds, seconds
         ways = self._ways_home(s)
         seconds = min(t for k, t in ways.items() if k != 'back') + cfg.handover_wait
@@ -542,55 +581,85 @@ class Mission:
         Each is the whole of it from here, so that they can be compared (Codex, PR 68,
         three findings: ways compared from different places).
         """
-        cfg = self.config
-        assert self._target is not None and self._home is not None
-        t, here, last = self._target, self.plan_position(s), self.flown[-1]
-        there = math.dist((s.x, s.y, s.z), (t.x, t.y, t.z)) / cfg.max_speed
+        assert self._target is not None and self._home is not None and self._carrot is not None
+        t, here = self._target, self.plan_position(s)
         off = (0.0, 0.0) if self.frame == 'local' else (self._home.x, self._home.y)
         goal = (round(t.x - off[0], 2), round(t.y - off[1], 2), round(self._home.z - t.z, 2))
         key = (len(self.flown), goal, self.index, len(self.plan))
-        if self._back_time[0] != key:
+        if self._ways[0] != key:
             # Each is a way that ends on the ground as it will be flown: a point over
             # the takeoff point is the way home only if the plan lands from it (Codex,
             # PR 68: with work and legs after it, it was taken for the plan's way home,
             # the plan was flown on unbudgeted, and the drone landed with 11.9%).
-            on = self._way_time([goal] + self._way_back(self.flown + [goal]))
-            rest = self._rest_home(goal)
-            self._back_time = (key, (on, rest, self._way_time([last] + self._way_back())))
-        on, rest, back = self._back_time[1]
-        ways = {'back': math.dist(here, last) / cfg.max_speed + cfg.battery_stop + back,
-                'on': there + on}
+            self._ways = (key, self._legs_through(goal, self._way_back(self.flown + [goal])),
+                          self._rest_home(goal))
+        _, on, rest = self._ways
+        there = self._leg_time(here, goal, self._carrot.yaw, t.yaw)
+        ways = {'back': self._time_back(s), 'on': there + self._way_time(goal, t.yaw, on)}
         if rest is not None:
-            ways['plan'] = there + rest
+            ways['plan'] = there + self._way_time(goal, t.yaw, rest)
         return ways
 
-    def _way_time(self, way: Sequence[Tuple[float, float, float]]) -> float:
-        """Return the seconds to fly through way and land from its last point."""
-        cfg = self.config
-        return (sum(math.dist(a, b) / cfg.max_speed + cfg.battery_stop
-                    for a, b in zip(way, way[1:])) + way[-1][2] / cfg.battery_descent)
+    def _time_back(self, s: VehicleState) -> float:
+        """Return the seconds to stop here, go back to the last point reached, and home."""
+        assert self._carrot is not None
+        here, last = self.plan_position(s), self.flown[-1]
+        if self._back[0] != len(self.flown):
+            self._back = (len(self.flown), self._legs_through(last, self._way_back()))
+        legs = self._back[1]
+        if math.dist(here, last) >= self.config.tolerance:
+            legs = self._legs_through(here, [last]) + legs
+            return self._way_time(here, self._carrot.yaw, legs)
+        return self.config.battery_stop + self._way_time(last, self._carrot.yaw, legs)
 
-    def _rest_home(self, goal: Tuple[float, float, float]) -> Optional[float]:
+    def _leg_time(self, a: Tuple[float, float, float], b: Tuple[float, float, float],
+                  yaw: float, to: float) -> float:
+        """Return the seconds a leg from a to b takes, turning from a heading to another."""
+        cfg = self.config
+        return max(math.dist(a, b) / cfg.max_speed, (a[2] - b[2]) / cfg.descent_speed,
+                   abs(_wrap(to - yaw)) / cfg.turn_rate)
+
+    def _way_time(self, here: Tuple[float, float, float], yaw: float,
+                  legs: Sequence[GoTo]) -> float:
+        """Return the seconds to fly legs from here, heading yaw, and land from the last."""
+        cfg, seconds = self.config, 0.0
+        for leg in legs:
+            to, turned = (leg.north, leg.east, leg.altitude), _heading(leg, yaw)
+            seconds += self._leg_time(here, to, yaw, turned) + cfg.battery_stop
+            here, yaw = to, turned
+        return seconds + here[2] / cfg.battery_descent
+
+    @staticmethod
+    def _legs_through(here: Sequence[float], way: Sequence[Tuple[float, float, float]]
+                      ) -> List[GoTo]:
+        """Return the legs through way from here, each facing the way it goes (_back_out)."""
+        legs = []
+        for p in way:
+            legs.append(GoTo(*p, look_at=(2 * p[0] - here[0], 2 * p[1] - here[1])))
+            here = p
+        return legs
+
+    def _rest_home(self, goal: Tuple[float, float, float]) -> Optional[List[GoTo]]:
         """
-        Return the seconds the rest of the plan takes from goal, if it is only the way home.
+        Return the legs the rest of the plan flies from goal, if it is only the way home.
 
         Only legs after the skill being flown, ending with ReturnHome or Land over the
         takeoff point: no photo, scan, hover or decision left. HouseTask plans the way
         home as such legs; turning back along the whole trail from one of them, 5 m from
         home, flew 135 m more (Codex, PR 68).
         """
-        way = [goal]
+        legs, at = [], goal
         for skill in self.plan[self.index + 1:]:
+            over = math.hypot(at[0] - self.start[0], at[1] - self.start[1])
             if isinstance(skill, GoTo):
-                way.append((skill.north, skill.east, skill.altitude))
+                legs.append(skill)
+                at = (skill.north, skill.east, skill.altitude)
             elif isinstance(skill, ReturnHome):
-                over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])
                 if over >= self.config.tolerance:      # else it only lands from there
-                    way.append((self.start[0], self.start[1], way[-1][2]))
-                return self._way_time(way)
+                    legs.append(GoTo(self.start[0], self.start[1], at[2]))
+                return legs
             elif isinstance(skill, Land):
-                over = math.hypot(way[-1][0] - self.start[0], way[-1][1] - self.start[1])
-                return self._way_time(way) if over < self.config.tolerance else None
+                return legs if over < self.config.tolerance else None
             else:
                 return None
         return None
@@ -643,8 +712,11 @@ class Mission:
 
         Of _ways_home: back the way it came, at once; or on to the end of the leg and
         back from there; or by the plan's own legs home, leaving the work before them.
-        Holding for the pilot, only the first is open. A drone found on the plan's way
-        home already flies on, and the battery is not asked again: nothing is shorter.
+        Holding for the pilot, only the first is open. So too before the drain is measured:
+        the drone is still over the takeoff point (_unmeasured) and lands there, though a
+        plan that goes down and away may be the sooner one on the ground. A drone found on
+        the plan's way home already flies on, and the battery is not asked again: nothing
+        is shorter.
         """
         assert self._target is not None
         if not why:
@@ -659,13 +731,19 @@ class Mission:
                    f'{6000 * self.drain(s):.1f}% a minute, to land with '
                    f'{100 * self.config.battery_reserve:.0f}%')
         skill = self.plan[self.index]
-        ways = self._ways_home(s) if self.phase == Phase.RUNNING else {'back': 0.0}
+        ways = {'back': 0.0}
+        if self.phase == Phase.RUNNING and self._reading.timed():
+            ways = self._ways_home(s)
         if not isinstance(skill, GoTo):
             ways.pop('on', None)        # at work: there is no leg to fly out
         # Back the way it came unless another way is shorter by more than a second; of
         # the others the plan's own, where they are the same (a leg to the takeoff point).
         first = {'back': 1.0, 'plan': 0.5, 'on': 0.0}
         way = min(ways, key=lambda k: ways[k] - first[k])
+        # Before anything changes: what a scorer matches with where the drone truly was.
+        out.records.append(('budget', {
+            'way': way, 'skill': self.index, 'phase': self.phase.value, 'doing': describe(skill),
+            'position': self.plan_position(s), 'charge': self.charge(s), 'why': why}))
         if way == 'plan' and isinstance(skill, GoTo):
             self._homebound = True
             out.events.append(f"{why}: on the plan's own way home already, "
@@ -680,7 +758,7 @@ class Mission:
         elif way == 'on':
             self._back_out(s, out, why, after=(skill.north, skill.east, skill.altitude))
         else:
-            self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+            self._target = self._carrot = self._stop_here(s)
             self._back_out(s, out, why)
 
     def _test_due(self, s: VehicleState) -> bool:
@@ -707,13 +785,13 @@ class Mission:
             # flown before, and the way it came is still open behind the drone: take
             # that, at once (the hold for the pilot was given up with the battery).
             self._flying_out, self._backing_out = None, False
-            self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+            self._target = self._carrot = self._stop_here(s)
             self._back_out(s, out, f'{why} on the leg flown out for the battery')
             return
         if self._backing_out:
             self._brake(s, out, f'{why} on the way back: landing where it is')
             return
-        self._target = self._carrot = Setpoint(s.x, s.y, s.z, self._target.yaw)
+        self._target = self._carrot = self._stop_here(s)
         self._hold(s, out, why)
 
     def _way_back(self, flown: Optional[Sequence[Tuple[float, float, float]]] = None
@@ -778,17 +856,17 @@ class Mission:
             way = [self.flown[-1]] + way
         else:
             here = self.flown[-1]
-        skills: List[Skill] = []
-        prev = here
-        for p in way:
-            ahead = (2 * p[0] - prev[0], 2 * p[1] - prev[1])
-            skills.append(GoTo(*p, look_at=ahead))
-            prev = p
-        self.plan = self.plan[:self.index + 1] + skills + [Land()]
+        self.plan = self.plan[:self.index + 1] + self._legs_through(here, way) + [Land()]
         self._backing_out = True
         length = 0.0
         for p in way:
             length, here = length + math.dist(here, p), p
+        # What a scorer holds the way flown against: the points, and the seconds budgeted
+        # from here to disarmed.
+        out.records.append(('return', {
+            'skill': self.index, 'why': why, 'position': self.plan_position(s),
+            'way': ([] if after is None else [after]) + way,
+            'seconds': (self._time_back(s) if after is None else self._ways_home(s)['on'])}))
         if after is not None:
             self._flying_out = self.index
             out.events.append(f'{why}: on to the end of this leg, then back the way it came, '
@@ -826,12 +904,7 @@ class Mission:
             self._target = Setpoint(x, y, z, cur.yaw)
         elif isinstance(skill, GoTo):
             x, y, z = self.to_ned(skill.north, skill.east, skill.altitude)
-            yaw = cur.yaw
-            if skill.look_at is not None:
-                lx, ly, _ = self.to_ned(skill.look_at[0], skill.look_at[1], 0.0)
-                if math.hypot(lx - x, ly - y) > 0.1:
-                    yaw = math.atan2(ly - y, lx - x)   # NED: 0 = north, pi/2 = east
-            self._target = Setpoint(x, y, z, yaw)
+            self._target = Setpoint(x, y, z, _heading(skill, cur.yaw))
         elif isinstance(skill, ReturnHome):
             assert self._home is not None
             self._target = Setpoint(self._home.x, self._home.y, cur.z, cur.yaw)
@@ -849,7 +922,30 @@ class Mission:
         elif isinstance(skill, Decide):
             self._leg_limit += self.config.decide_timeout
 
+    def _unmeasured(self) -> bool:
+        """
+        Whether the next skill would leave the takeoff point on a drain not measured yet.
+
+        Until this flight has measured its own (battery_measure), the budget goes by a
+        guess, and what the way home costs is only known afterwards: turned back then, a
+        drone with 25 short legs behind it, each of which turns about on the way back, came
+        down with 14% (the owner's reviewer, 2026-12-24). So it waits where it took off to,
+        turning, photographing and scanning there as planned. The wait ends with the 20 s
+        of samples, or where they stop, with the way home (ChargeReading.lost).
+        """
+        if self._backing_out or not self.flown or self.index + 1 >= len(self.plan):
+            return False
+        leg = self.plan[self.index + 1]
+        return (isinstance(leg, GoTo) and not self._reading.timed()
+                and math.dist((leg.north, leg.east, leg.altitude), self.flown[0])
+                >= self.config.tolerance)
+
     def _next_skill(self, s: VehicleState, out: Output) -> None:
+        if self._unmeasured():
+            self._measuring, self._leg_limit, self._asked_t = True, math.inf, None
+            out.events.append('waiting here until the drain of the battery is measured')
+            return
+        self._measuring = False
         self.index += 1
         if self.index < len(self.plan):
             self._start_skill(s, out)
@@ -886,22 +982,163 @@ class Mission:
         return None
 
     def _move_carrot(self, s: VehicleState) -> None:
-        """Move the published setpoint towards the target at max_speed."""
+        """Move the setpoint sent towards the target, at max_speed or the emergency's; turn it."""
         t, c = self._target, self._carrot
         assert t is not None and c is not None
         dt = 0.0 if self._last_t is None else min(max(s.t - self._last_t, 0.0), 0.2)
         d = math.dist((c.x, c.y, c.z), (t.x, t.y, t.z))
-        step = self.config.max_speed * dt
+        step = (self._speed if self.phase == Phase.EMERGENCY else self.config.max_speed) * dt
+        most = self.config.turn_rate * dt
+        yaw = _wrap(c.yaw + max(-most, min(most, _wrap(t.yaw - c.yaw))))
         if d <= step or d < 1e-6:
-            self._carrot = t
+            self._carrot = replace(t, yaw=yaw)
         else:
             k = step / d
             self._carrot = Setpoint(c.x + k * (t.x - c.x), c.y + k * (t.y - c.y),
-                                    c.z + k * (t.z - c.z), t.yaw)
+                                    c.z + k * (t.z - c.z), yaw)
 
     # -- main loop ----------------------------------------------------------
 
     def step(self, s: VehicleState) -> Output:
+        """Take the vehicle's state; return what to send, and what else to do, this tick."""
+        out = self._step(s)
+        if self.emergency is not None:
+            self._after_emergency(out)
+            self.board.ask = self.emergency.ask(self._clock)
+        elif self.phase not in FLYING_PHASES:
+            self.board.ask = None
+        elif s.connected and s.position_valid:
+            self.board.ask = Ask(self._clock, self.plan_position(s))
+        return out
+
+    # -- a sudden battery drop --------------------------------------------------------------
+
+    def _watch_charge(self, at: float, charge: float, new: bool, out: Output) -> bool:
+        """Hold a new sample of the flight, and the time without one, to SuddenDrop."""
+        drop = self.drop
+        if drop.confirmed is not None:
+            return True              # told before, and not acted on yet (state lost, a brake)
+        before = drop.suspect
+        if new:
+            drop.take(at, charge)
+        drop.tick(self._clock)
+        if drop.confirmed is not None:
+            out.records.append(('drop', {'what': 'confirmed', 'at': drop.confirmed}))
+        elif drop.suspect != before:
+            what = 'cleared' if drop.suspect is None else 'suspect'
+            out.records.append(('drop', {'what': what, 'at': at, 'line':
+                                         drop.suspect[1] if drop.suspect else before[1]}))
+            out.events.append(f'battery: {drop.why}; the next reading settles it'
+                              if drop.suspect else
+                              f'battery: {100 * charge:.1f}%, no sudden drop after all')
+        return drop.confirmed is not None
+
+    def _sudden_drop(self, s: VehicleState, out: Output) -> None:
+        """
+        Leave the plan, whatever it was at, for the emergency (4.5, row 2): hold here.
+
+        What was flown of the leg it was on is on the way back; what was not is not.
+        """
+        assert self._target is not None
+        here = self.plan_position(s)
+        skill = self.plan[self.index]
+        reached = self.phase == Phase.RUNNING and self._arrived(s)
+        if reached and isinstance(skill, GoTo):
+            self.flown.append((skill.north, skill.east, skill.altitude))
+        elif reached and isinstance(skill, Takeoff):
+            self.flown.append((self.start[0], self.start[1], skill.altitude))
+        trail = self._trail_home(here, skill, reached)
+        why = f'a sudden battery drop: {self.drop.why}'
+        self.failure = why if self.failure is None else f'{why}; before that: {self.failure}'
+        self._target = self._carrot = self._stop_here(s)
+        self._enter(Phase.EMERGENCY, s, out, f'{why}; stopping here, "{describe(skill)}" and all '
+                                             'that was planned is given up')
+        self.emergency = Emergency(self.board, tuple(trail), here, s.t)
+        out.records.append(('drop', {'what': 'stopping', 'position': here, 'trail': trail,
+                                     'skill': self.index + 1, 'homebound': self._homebound,
+                                     'backing_out': self._backing_out}))
+
+    def _trail_home(self, here: Tuple[float, float, float], skill: Skill, reached: bool
+                    ) -> List[Tuple[float, float, float]]:
+        """
+        Return the points to go back through from here, to above the takeoff point (4.4).
+
+        The last point reached and the way back from it (_way_back). Where the leg the
+        drone is on goes back along that way, the points of it already passed again are
+        left out: told by the leg it is, from that point on along the trail in order,
+        never by what lies near, or crosses it, or would be shorter.
+        """
+        if not self.flown:
+            return []                # still over the takeoff point, going up
+        tol = self.config.tolerance
+        last = self.flown[-1]
+        if math.dist(here, last) < tol and math.hypot(last[0] - self.start[0],
+                                                      last[1] - self.start[1]) < tol:
+            return []                # standing over it: it lands from there, as the plan would
+        way = self._way_back()
+        goal = None
+        if self.phase == Phase.RUNNING and not reached:
+            if isinstance(skill, GoTo):
+                goal = (skill.north, skill.east, skill.altitude)
+            elif isinstance(skill, ReturnHome):
+                goal = (self.start[0], self.start[1], last[2])
+        if goal is None or math.dist(goal, last) < 1e-6:
+            return [last] + way
+        length = math.dist(last, goal)
+        u = [(goal[k] - last[k]) / length for k in range(3)]
+        done = sum((here[k] - last[k]) * u[k] for k in range(3))
+        behind = 0.0
+        for i, p in enumerate(way):
+            along = sum((p[k] - last[k]) * u[k] for k in range(3))
+            off = math.dist(p, [last[k] + along * u[k] for k in range(3)])
+            if along <= behind or off > (tol if math.dist(p, goal) < tol else FLOWN_TOLERANCE):
+                break                # the way back turns off here: the leg is new ground
+            if along >= done:
+                return way[i:]
+            behind = along
+        return [last] + way
+
+    def _fly_emergency(self, s: VehicleState, out: Output) -> None:
+        """Do what the emergency says this tick: its setpoint, and PX4's landing or not."""
+        e = self.emergency
+        assert e is not None and self._target is not None and self._home is not None
+        assert self._carrot is not None
+        if s.connected and s.position_valid:
+            self._at = self.plan_position(s)
+        move: Move = e.step(s.t, self._clock, self._at, s.speed)
+        if move.land and self.phase == Phase.EMERGENCY:
+            self._enter(Phase.LAND, s, out, 'the emergency asks PX4 to land')
+        elif not move.land and self.phase == Phase.LAND:
+            self._enter(Phase.EMERGENCY, s, out, 'PX4 is no longer asked to land')
+        x, y, z = self.to_ned(*move.to)
+        yaw = self._target.yaw
+        if move.hold:
+            yaw = self._carrot.yaw          # as far as it has turned
+        elif move.face is not None:
+            yaw = math.atan2(move.face[1], move.face[0])
+        self._target = Setpoint(x, y, z, yaw)
+        self._speed = move.speed
+        if move.hold:
+            self._carrot = self._target
+
+    def _after_emergency(self, out: Output) -> None:
+        """Tell the emergency how the flight went on without it, and pass on what it said."""
+        e = self.emergency
+        assert e is not None
+        if self.phase == Phase.ABORTED and e.state != State.LANDING:
+            e.end(State.TAKEN_OVER, self.failure or '')
+        elif self.phase == Phase.ABORTED:
+            e.end(State.TAKEN_OVER, f'while PX4 was landing it: {self.failure}')
+        elif self.phase == Phase.BRAKE or (self.phase == Phase.LAND and not e.asking
+                                           and e.state != State.LANDING):
+            e.end(State.TAKEN_OVER, "by the mission's own check in flight")
+        elif self._landing_since is not None and not e.over:
+            e.end(State.LANDING, 'PX4 is landing')
+        out.events += e.events
+        out.records += [('emergency', n) for n in e.notes]
+        e.events, e.notes = [], []
+
+    def _step(self, s: VehicleState) -> Output:
         out = Output()
         cfg = self.config
         self._clock = s.t        # the link's clock, waits and all: the battery's (charge)
@@ -937,9 +1174,15 @@ class Mission:
         if s.armed:
             self._armed_t = self._clock
         at = self._clock if math.isnan(s.battery_t) else s.battery_t
+        flying = self.phase in FLYING_PHASES and s.armed
+        new = False
         if not math.isnan(s.battery) and (s.armed or self._armed_t == -math.inf):
             # The rate: between the samples received flying.
-            self._reading.take(at, s.battery, self.phase in FLYING_PHASES and s.armed)
+            new = self._reading.take(at, s.battery, flying)
+        # While PX4 is not heard it is told on time as well, and acted on once it is heard.
+        unheard = self.phase in FLYING_PHASES and not s.connected
+        dropped = ((flying or unheard) and self.emergency is None
+                   and self._watch_charge(at, s.battery, new, out))
 
         # Safety checks while we are the one flying. 飞行中的安全检查。
         if self.phase in FLYING_PHASES:
@@ -961,13 +1204,19 @@ class Mission:
                 # A pilot or a PX4 failsafe switched modes: never fight it.
                 # 遥控接管或 PX4 失效保护切换了模式：不要抢回控制权。
                 self._abort(s, out, 'left offboard mode, PX4 or pilot in control')
-            elif self.phase == Phase.BRAKE:
+            elif self.phase == Phase.BRAKE and (self._ends_by_check or not dropped):
                 pass
             elif s.resets_missed > self._missed_at_home:
+                self._ends_by_check = True
                 self._brake(s, out, 'PX4 reset its position estimate in a way that could not '
                                     'be followed: the plan and the map no longer line up')
             elif self._land_requested:
+                self._ends_by_check = True
                 self._brake(s, out, 'land requested')
+            elif self.phase == Phase.EMERGENCY:
+                pass            # none of the plan's own reasons counts any more
+            elif dropped:
+                self._sudden_drop(s, out)      # before the budget, though it be due too
             elif self._battery_short(s):
                 self._low_battery(s, out)
             elif self._battery_lost(s):
@@ -1037,6 +1286,13 @@ class Mission:
             elif self._elapsed(s) > cfg.brake_timeout:
                 self._enter(Phase.LAND, s, out, f'brake timed out at {s.speed:.1f} m/s')
 
+        elif self.phase == Phase.EMERGENCY:
+            self._fly_emergency(s, out)
+
+        if self.phase == Phase.LAND:
+            e = self.emergency
+            if e is not None and e.asking and self._landing_since is None and not s.landing:
+                self._fly_emergency(s, out)     # what was found since may take the asking back
         if self.phase == Phase.LAND:
             self._land(s, out, lost_for)
 
@@ -1188,7 +1444,10 @@ class Mission:
     def _run_skill(self, s: VehicleState, out: Output) -> None:
         skill = self.plan[self.index]
         cfg = self.config
-        if isinstance(skill, (Takeoff, GoTo)):
+        if self._measuring:
+            if not self._unmeasured():
+                self._next_skill(s, out)
+        elif isinstance(skill, (Takeoff, GoTo)):
             if self._arrived(s):
                 self.flown.append((skill.north, skill.east, skill.altitude)
                                   if isinstance(skill, GoTo)

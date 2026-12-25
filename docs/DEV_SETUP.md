@@ -683,14 +683,32 @@ with and PX4's worst battery warning.
   `fault.txt`), not as a whole inspection.
 - `BATTERY=1500 BATTERY_STEP='survey done>>skill [0-9]+/[0-9]+: go to'` picks the
   moment: once the log has shown the patterns in order, the charge falls fast (a full
-  charge in `BATTERY_FAST` s, default 40) until the drone turns for home, then at the
-  flight's rate again. The times are in `battery.txt`.
+  charge in `BATTERY_FAST` s, default 150) until the drone turns for home, then at the
+  flight's rate again. The times are in `battery.txt`. Much faster is no drain any more:
+  the mission takes it for a sudden drop, and does right.
+- `BATTERY_DROP=0.4 BATTERY_STEP='survey done>>skill [0-9]+/[0-9]+: go to' OFFLINE=1
+  ./scripts/eval_m2.sh basic`: 40% of a full charge gone within 2 s at that moment. The
+  drone must stop and come down by the soonest way that is good
+  (docs/OBSTACLE_AVOIDANCE.md, L5). The flight is scored on the simulation's truth by
+  `sim/fault_check.py drop <run>/<scene>` (written to `fault.txt`).
+- `BATTERY=1500 BATTERY_DROP=0.4 BATTERY_STEP=turnabout` on `basic`: the drop comes as
+  the drone flies away on a long leg among the photos, so that it is turning about for
+  home when the drop is confirmed (`sim/turnabout.py`). The default battery is too full
+  for its first low reading to turn the drone. A flight that missed the turn is flown again.
+- `KEEPER_STOP=descent` with it: the thread that checks the ways falls silent as the
+  descent begins. The drone stands a second and goes on down the column it had checked.
+  Scored with `sim/fault_check.py drop --keeper-stop`, which the script passes on.
+- `python3 sim/plain_check.py <run>/<scene>` judges a flight with no fault and no model
+  (`OFFLINE=1`): every gutter photographed, the margins, no drop told, and the time of the
+  survey and the decisions against flights from before.
+- `python3 sim/mutation_check.py way_down` (and `battery`): puts some fifty known
+  defects into a copy of the code, one at a time, and says which the tests do not find.
 - `./scripts/eval_battery_routes.sh` flies the ways home an inspection is rarely at when
   the charge runs short (a leg closing a loop, a hover before the plan's return, the
   plan's last leg home, a last leg leading away, a hold for the pilot, the reading
-  stopped just before the budget's line), each with a plan of a few legs south of
-  the takeoff point on `basic`, and scores them (`sim/battery_routes.py`). About two
-  minutes a case; results in `log/eval_battery/`.
+  stopped just before the budget's line, short legs that turn about), each with a plan of
+  a few legs south of the takeoff point on `basic`, and scores them
+  (`sim/battery_routes.py`). About two minutes a case; results in `log/eval_battery/`.
 
 What is known (2026-12-01): every run logs that line about once a minute, many of them on
 the wall clock's minute, with position 0.5 s and status up to 2 s old. The truth-pose

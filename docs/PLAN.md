@@ -360,8 +360,11 @@ owner's):
    waits for the owner's real photos (decided 2026-12-20): how the model judges simulated
    ones is good enough, and real ones may well not have the problem.
 
-Then, not started, in the order of section 13's dates: the injected faults (low battery,
-lost link, lost localization) and wind; lighting; depth noise measured on real data and
+8. The injected faults of the battery: a low one, done 2026-12-21, and a sudden drop of its
+   charge, done 2026-12-25 ([design](designs/sudden-battery-drop.md)).
+
+Then, not started, in the order of section 13's dates: the other injected faults (lost
+link, lost localization) and wind; lighting; depth noise measured on real data and
 the way home under it. Safe landing spots, real-time braking (L3), and the places where
 a model's judgement can be swapped in (with the records of section 1) are needed before
 M7's flights; what of them does not fit before 2027-03-31 moves to M6. Class B (an
@@ -591,7 +594,7 @@ commands to see it.
 
 In the order the owner chooses:
 
-- the rest of M4, by 2027-03-31, in the order of section 13: the injected faults and
+- the rest of M4, by 2027-03-31, in the order of section 13: the other injected faults and
   wind first;
 - the owner's real photos, once there, put to the model: whether it takes shadows and
   branches for debris there too decides what step 7d has to do. With every judgement
@@ -683,7 +686,13 @@ In the order the owner chooses:
   2026-12-14 PX4 falling silent (in Gazebo, the virtual machine stalling) is waited out
   for up to 30 s, which had cut 27 of the 418 flights kept short, and a leg that times
   out (once, 2026-11-21, on a roof it had flown into) holds and goes back the way it
-  came. No nearer safe spot exists yet for a battery that cannot reach home.
+  came.
+- **A battery that cannot reach home.** After a sudden drop of the charge the drone comes
+  down at the soonest place found good from the air (2026-12-25). On a narrow lot there may
+  be none: on the model of the owner's house none was found from any of 96 positions, and
+  the drone goes back the way it came, for as long as the pack lasts. A drain that doubles
+  for good on the way home is no sudden drop, and can land the drone with less than the 15%
+  reserve ([design](designs/sudden-battery-drop.md), section 5).
 - **Ideal sensors.** Depth without noise, no wind, PX4's position from simulation. Every
   rule rests on them until real depth data are measured (M6); the real error at 8 m is
   several times the frozen thresholds.

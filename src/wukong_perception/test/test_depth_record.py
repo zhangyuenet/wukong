@@ -64,3 +64,17 @@ def test_a_frame_of_the_down_camera_converts_again_as_the_down_camera(tmp_path):
     assert not np.array_equal(forward.points(), want)
     with pytest.raises(ValueError):
         rec.add(SCAN, 'x', d, 4, K, pose, True, 'up')
+
+
+def test_frames_taken_between_decisions_are_noted_with_the_next_ones():
+    """The keeper's takes and the decision's are one list to a replay: the map it finds."""
+    rec = DepthRecord()
+    rec.took([0, 1])
+    rec.between = True
+    rec.took([2])
+    rec.took([3, 4])
+    assert rec.taken == [[0, 1]]
+    rec.between = False
+    rec.took([5])
+    rec.took([])
+    assert rec.taken == [[0, 1], [2, 3, 4, 5], []]

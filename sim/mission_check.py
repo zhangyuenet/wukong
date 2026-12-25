@@ -55,6 +55,7 @@ if depth_range_arg(sys.argv[1:]) is not None:
 # (2026-12-14). Set before numpy loads; the processes of --jobs inherit it.
 for _var in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):
     os.environ.setdefault(_var, '1')
+import drop_check  # noqa: E402
 import evaluate  # noqa: E402
 import numpy as np  # noqa: E402
 import outline_check  # noqa: E402
@@ -66,6 +67,7 @@ import trees  # noqa: E402
 
 from wukong_flight.skills import (check_plan, Decide, GoTo, leaves_lot, Limits,  # noqa: E402
                                   ReturnHome, Scan, Skill, Takeoff, TakePhoto)
+from wukong_flight.way_down import Ask, Board  # noqa: E402
 from wukong_mission.classify import TruthClassifier  # noqa: E402
 from wukong_mission.explore import too_steep  # noqa: E402
 from wukong_mission.gutter_task import crop_box, DOWN_LABEL, GutterRequest  # noqa: E402
@@ -73,6 +75,7 @@ from wukong_mission.house_task import (  # noqa: E402
     HouseTask, LOOK_AT, OVERVIEW, OVERVIEW_LEFT, OVERVIEW_RIGHT, TOP_VIEW)
 from wukong_mission.inspection import EAVE_PIECES, OUTLINE_STRETCHES  # noqa: E402
 from wukong_mission.judge import FakeJudge  # noqa: E402
+from wukong_mission.keeper import Keeper  # noqa: E402
 from wukong_mission.prior import load_prior  # noqa: E402
 from wukong_mission.replay import Recorder  # noqa: E402
 from wukong_mission.report import skipped_extra  # noqa: E402
@@ -247,6 +250,70 @@ def _too_close(a, b, tris):
     return (tuple(ned[i]), float(d[i])) if d[i] < CLEARANCE else None
 
 
+# The least share of the positions with a way down, and of the lists that are whole (AC9 of
+# docs/designs/sudden-battery-drop.md), on the scenes the design set them for.
+WAYS_AT_LEAST = {'basic': (0.85, 0.95), 'tree_corner': (0.85, 0.95)}
+
+
+class WaysDown:
+    """
+    The keeper, asked along the flight as in the air, and its ways held to the scene's truth.
+
+    Where a decision is taken, before it, and at the middle of each leg of 2 m or more, on
+    what the map holds as the leg begins.
+    """
+
+    def __init__(self, task: HouseTask, scene: 'drop_check.Scene') -> None:
+        """Make a keeper of the task's map."""
+        self.board, self.scene = Board(), scene
+        self.keeper = Keeper(task, self.board)
+        self.asked = self.whole = self.found = self.given = self.off = self.below = 0
+        self.longest = 0.0
+        self.none: List[tuple] = []
+        self.problems: List[str] = []
+
+    def at(self, p: Tuple[float, float, float]) -> None:
+        """Ask for the ways down from p, and check each."""
+        done = self.keeper.one_round(Ask(0.0, tuple(float(v) for v in p)))
+        if done is None:                             # no map yet
+            return
+        ways = self.board.ways
+        self.asked += 1
+        self.whole += ways.complete
+        self.found += bool(ways.ways)
+        self.longest = max(self.longest, done.work)
+        if not ways.ways:
+            self.none.append((tuple(round(v, 1) for v in p), ways.complete))
+        for w in ways.ways:
+            self.given += 1
+            self.off += w.off_lot
+            self.below += not w.legs
+            for why in drop_check.way_on_truth(self.scene, w.start, w.legs):
+                self.problems.append(f'a way down from N {p[0]:.1f} E {p[1]:.1f} alt {p[2]:.1f} '
+                                     f'to N {w.place[0]:.1f} E {w.place[1]:.1f}: {why}')
+
+    def say(self, name: str, verbose: bool) -> bool:
+        """Print the shares and what is wrong; return whether all is as it must be."""
+        if not self.asked:
+            print('   ways down: never asked')
+            return False
+        found, whole = self.found / self.asked, self.whole / self.asked
+        print(f'   ways down: a way at {self.found} of {self.asked} positions ({found:.0%}), '
+              f'the list whole at {whole:.0%}, {1000 * self.longest:.0f} ms at most; '
+              f'{self.given} ways held to the truth ({self.below} right below, {self.off} off '
+              f'the lot), {len(self.problems)} problem(s)')
+        if verbose:
+            for p, all_tried in self.none:
+                print(f'   no way down from {p}' + ('' if all_tried else ' (not all tried)'))
+        for p in self.problems[:20]:
+            print('   PROBLEM', p)
+        least = WAYS_AT_LEAST.get(name, (0.0, 0.0))
+        if found < least[0] or whole < least[1]:
+            print(f'   PROBLEM too few ways down (at least {least[0]:.0%}, whole {least[1]:.0%})')
+            return False
+        return not self.problems
+
+
 @dataclass
 class Flight:
     """What an ideal vehicle did with a plan."""
@@ -263,14 +330,14 @@ class Flight:
 
 def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: Limits,
         tris: Optional[np.ndarray] = None, trees_: Sequence[tuple] = (),
-        lot: Sequence[Tuple[float, float]] = ()) -> Flight:
+        lot: Sequence[Tuple[float, float]] = (), ways: Optional[WaysDown] = None) -> Flight:
     """
     Execute a plan with an ideal vehicle.
 
     trees_: (name, boxes, envelope) per tree: a leg nearer than the tree margin
     to a branch, or under a crown, is a problem. 每棵树：离枝条不到树木余量、或进入
     树冠下方的航段都算问题。lot: the owner's lot (truth): a leg off it is a problem.
-    业主的地块：离开它的航段是问题。
+    业主的地块：离开它的航段是问题。ways: asked for the ways down along the flight.
     """
     pos = (start[0], start[1], 0.0)
     trail = []                      # the points flown through, as Mission keeps them (.flown)
@@ -309,6 +376,8 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
             # 飞机在这一段开始时转向 look_at。
             if s.look_at is not None:
                 heading = math.atan2(s.look_at[1] - s.east, s.look_at[0] - s.north)
+            if ways is not None and math.dist(pos, new) >= 2.0:
+                ways.at(tuple((a + b) / 2 for a, b in zip(pos, new)))
             task.depth.in_flight(pos, new, heading)
             out.flown += math.dist(pos, new)
             pos = new
@@ -340,6 +409,8 @@ def fly(task: HouseTask, plan: List[Skill], start: Tuple[float, float], limits: 
                         problems.append(f'photo {s.label} from above at {s.gimbal_pitch:.0f} deg: '
                                         'the segment is not in the picture')
         elif isinstance(s, Decide):
+            if ways is not None:
+                ways.at(pos)
             t0 = time.time()
             skills, new_limits, note = task.on_decide(s.label, (*pos, heading))
             dt = time.time() - t0
@@ -463,8 +534,9 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
     plan = task.plan()
     t0 = time.time()
     solid = raycast.load_triangles(os.path.join(gen, f'wukong_{name}.sdf'), skip_debris=True)
+    ways = WaysDown(task, drop_check.Scene(truth, world_sdf))
     flight = fly(task, plan, start, task.world.limits, solid, trees_,
-                 [tuple(p) for p in truth.get('lot', [])])
+                 [tuple(p) for p in truth.get('lot', [])], ways)
     photos, problems = flight.photos, flight.problems
     if recorder is not None:
         where = os.path.join(record, name)
@@ -486,10 +558,11 @@ def check(name: str, verbose: bool = False, drift: float = 0.0, register: bool =
             print(f'   steep: {a} -> {b}')
     for p in problems:
         print('   PROBLEM', p)
+    good_ways = ways.say(name, verbose)
     target = [g for g in truth['gutters'] if g.get('target', True)]
     rows, extra = compare(task.eaves, target)
     missed = [r for r in rows if r[1] == 'MISSED']
-    good = not problems and not missed
+    good = not problems and not missed and good_ways
     if getattr(task, 'refusal', None):
         print(f'   not inspected: {task.refusal}')
     if task.placement is not None:

@@ -198,10 +198,13 @@ is still hard:
 - **The cost of evidence.** A Gazebo flight takes about 10 minutes and the virtual
   machine sometimes stalls, so every finding takes several flights.
 
-After this, M4 goes on with low battery, a lost link and lost localization, wind, the
-light (low sun, backlight, shade, overcast), and depth noise measured on real data and
-the way home under it; before the real flights, also safe landing spots and real-time
-braking. The dates are in the [roadmap](docs/PLAN.md) section 13.
+A low battery and a sudden drop of its charge are handled in simulation since
+2026-12-25: the drone goes home with 15% left, or, when a fault takes the charge for that,
+stops and comes down at the soonest place found good from the air
+([the design and its flights](docs/designs/sudden-battery-drop.md)). M4 goes on with a lost
+link and lost localization, wind, the light (low sun, backlight, shade, overcast), and
+depth noise measured on real data and the way home under it; before the real flights, also
+safe landing spots and real-time braking. The dates are in the [roadmap](docs/PLAN.md) section 13.
 
 The [bilingual guide](docs/GETTING_STARTED.md#project-status) explains the evidence
 behind these results and how to reproduce or diagnose them. The

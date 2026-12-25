@@ -33,6 +33,10 @@ def test_structure_rules():
 
 def test_altitude_and_distance_limits():
     assert not check_plan([Takeoff(40), Land()], LIMITS).ok
+    # A takeoff to 20 m at the most; a climb after it, once the drain is measured, goes on.
+    assert check_plan([Takeoff(20), GoTo(0, 0, 30), Land()], LIMITS).ok
+    assert check_plan([Takeoff(20.1), Land()], LIMITS).errors == [
+        'skill 1 (Takeoff): takeoff to 20.1 m, the limit is 20.0 m; climb on from there']
     assert not check_plan([Takeoff(5), GoTo(0, 0, 0.5), Land()], LIMITS).ok
     assert not check_plan([Takeoff(5), GoTo(60, 0, 5), Land()], LIMITS).ok
     assert not check_plan([Takeoff(5), Hover(600), Land()], LIMITS).ok
