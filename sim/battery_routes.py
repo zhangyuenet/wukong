@@ -61,9 +61,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 BASE = 1500            # s a full charge lasts until the fall
 NEARING = 250          # s, while the charge is brought near the budget's line
+CREEPING = 1000        # s, while it is brought the last CLOSE to the line
 HOLDING = 10000        # s, while it is held there
 FAST = 120             # s, from the place on: 0.8% of a charge a second
 FAR = 0.12             # of a charge above the line, until the plan's last hover before it
+CLOSE = 0.045          # of a charge above the line, from where it is brought nearer slowly
 ON_LEG = 1.0           # m the true drone may be off the leg or point it decides on
 ON_WAY = 2.0           # m, off the way flown after it (a flight's estimate drifts 1.5 m)
 TURN = 'battery at .*%: '
@@ -83,6 +85,12 @@ class Drain:
     figure from its hover before the place on; then hardly at all; and from the place on
     fast until the drone turns. Before the hover the line is reckoned at NEARING's rate at
     the least: the flight measures its own only after its first 20 s.
+
+    Within CLOSE of the line it falls slowly. The simulated battery takes up a change of its
+    drain in about two seconds, and while a slow stretch leaves the minute the rate is
+    measured over, the line rises by up to 0.8% a second. At NEARING's rate the charge fell
+    through the 1.5% it was to stay above the line by, and `home` turned in its hover
+    (log/eval_battery/20261225-011900).
     """
 
     def __init__(self, case: dict) -> None:
@@ -110,7 +118,8 @@ class Drain:
             if mission.index < hover:
                 need, least = max(need, seconds / NEARING), FAR
             line = need + cfg.battery_reserve + cfg.battery_margin
-            now = NEARING if mission.charge(state) - line > least else HOLDING
+            above = mission.charge(state) - line
+            now = HOLDING if above <= least else CREEPING if above < CLOSE else NEARING
         if now == self.rate:
             return None
         self.rate = now

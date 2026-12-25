@@ -27,18 +27,25 @@ from wukong_flight.mission import FLYING_PHASES, Mission  # noqa: E402
 ROUTES = ['loop', 'hover', 'home', 'away', 'hold']
 
 
-def _flown(name, late, tmp):
-    """Fly a case, each change of the drain late by so much; return its trace and poses."""
+def _flown(name, late, tmp, lag=0.0, tick=0, vehicle=FakeVehicle):
+    """
+    Fly a case, each change of the drain late by so much; return its trace and poses.
+
+    lag: s, the time constant the drain takes a change up with. tick: of the 20 in a second,
+    the one the charge is sampled on.
+    """
     case = battery_routes.cases()[name]
-    m, v, policy = Mission(case['plan'], case['config']), FakeVehicle(), battery_routes.Drain(case)
+    m, v, policy = Mission(case['plan'], case['config']), vehicle(), battery_routes.Drain(case)
     left, rate, changes, rows, poses = 1.0, 1.0 / battery_routes.BASE, [], [], []
+    to_be = rate
     for i in range(int(600 / DT)):
         s = v.s
         while changes and changes[0][0] <= s.t:
-            rate = 1.0 / changes.pop(0)[1]
+            to_be = 1.0 / changes.pop(0)[1]
+        rate += (to_be - rate) * min(1.0, DT / lag if lag else 1.0)
         if s.armed:
             left -= rate * DT
-        if i % int(1.0 / DT) == 0:
+        if i == 0 or i % int(1.0 / DT) == tick:
             sample = s.t, left
             if m.phase in FLYING_PHASES and s.armed:
                 rows.append({'k': 'battery', 'at': s.t, 'charge': left, 'armed': True,
@@ -75,6 +82,23 @@ def test_each_route_is_decided_on_its_leg_with_no_sudden_drop(name, late, tmp_pa
     # Two percent of a charge at the least from being told as a drop.
     assert drop_check.expected_drop(drop_check.samples(trace), 1e9)[2] >= 2.0, said
     assert m.battery >= 0.15
+
+
+@pytest.mark.parametrize('tick', range(0, 20, 2))
+@pytest.mark.parametrize('name', ROUTES)
+def test_each_route_is_decided_on_its_leg_on_a_battery_that_lags(name, tick, tmp_path):
+    """
+    The simulated battery takes a change of its drain up over a second or two.
+
+    At 01:25 on 2026-12-25 the charge went on falling after it was to be held, through the
+    line, and `home` turned in its hover (log/eval_battery/20261225-011900).
+    """
+    for lag in (0.7, 1.1, 1.4):
+        case, m, trace, poses = _flown(name, 0.1, tmp_path, lag, tick, SlowVehicle)
+        assert battery_routes.judge_route(case, trace, poses)[1] == [], lag
+        assert drop_check.no_drop(trace)[1] == [] and m.emergency is None, lag
+        assert drop_check.expected_drop(drop_check.samples(trace), 1e9)[2] >= 2.0, lag
+        assert m.battery >= 0.15, lag
 
 
 def test_a_decision_elsewhere_fails(tmp_path):

@@ -915,6 +915,17 @@ use that margin to decide whether the answer was correct. Freeze the plan
 and injection policy for both consecutive runs. If a case cannot be made
 repeatable, report it to the owner and stop as in section 5.
 
+The first round of the route flights (`log/eval_battery/20261225-011900`) did not hold `home`
+to this. Seven of the nine passed. In `hover` PX4's simulated battery had stopped: not valid.
+`home` failed by its input: it is to meet the budget on its last leg, and the charge is held
+1.5% above the line in the hover before. The simulated battery takes up a change of its drain
+over about two seconds, while the line rose by up to 0.8% a second as the measured drain
+did. The charge fell through the line, and the drone turned home from the hover, as the
+rule says, and landed with 55.5%. The last 4.5% above the line are now approached on a drain
+of 1000 s a charge instead of 250 s. Nothing else changed: no rule, no figure of a scorer. The
+offline test had no such lag. It has now, and `home` fails it with the old steering at each of
+the ten sample times. All nine cases are flown again, twice in a row, with the new steering.
+
 **Judging a route.** Identify the expected phase and leg or hold in the test plan
 before flight. Record the time, active leg and phase **before** each decision
 changes the plan. For the first five cases, match the first budget decision to that
