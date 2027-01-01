@@ -211,11 +211,18 @@ WAY_DOWN = [
                 '            return [last] + way\n')),
     Defect('a loop closed by a point only aimed at', 'design review; 6.3', ROWS,
            'interrupted_return',
-           swap(MISSION, '        reached = self.phase == Phase.RUNNING and self._arrived(s)\n'
-                '        if reached and',
-                '        reached = self.phase == Phase.RUNNING and (\n'
-                '            self._arrived(s) or self._flying_out == self.index)\n'
-                '        if reached and')),
+           swap(MISSION, 'self._arrived(s) or self._over_since is not None)\n',
+                'self._arrived(s) or self._flying_out == self.index)\n')),
+    Defect("the plan's return is never taken for flown", 'PR 83, its second review', ROWS,
+           'home_already', swap(MISSION, '        elif reached and isinstance(skill, ReturnHome):\n',
+                                '        elif False:\n')),
+    Defect('home only on the tick it gets there', 'PR 83, its second review', ROWS,
+           'home_already', swap(MISSION, 'self._arrived(s) or self._over_since is not None)\n',
+                                'self._arrived(s))\n')),
+    Defect('round again from where it slid on to', 'PR 83, its second review', ROWS,
+           'home_already', swap(MISSION, '            if isinstance(skill, TERMINAL):\n'
+                                '                return [last]  ',
+                                '            if False:\n                return [last]  ')),
     # The drop and the ordinary budget (6.3).
     Defect('the budget first on a tie', 'design review; 6.3', ROWS, 'priority_of_a_drop',
            swap(MISSION, """            elif dropped:

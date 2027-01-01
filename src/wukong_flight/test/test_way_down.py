@@ -8,6 +8,7 @@ other way out of each state, the ties, the chains, what an ordinary reason may n
 do, and the choice among the keeper's ways. AC5, AC6, AC8a, AC15.
 """
 
+import copy
 from dataclasses import replace
 import math
 from typing import Callable, List, Optional, Sequence, Tuple
@@ -17,7 +18,7 @@ from test_battery import expected
 from wukong_flight.battery import ChargeReading, SuddenDrop
 from wukong_flight.emergency import Emergency, State
 from wukong_flight.mission import Command, Mission, MissionConfig, Phase, VehicleState
-from wukong_flight.skills import Decide, GoTo, Hover, Limits, ReturnHome, Takeoff
+from wukong_flight.skills import Decide, GoTo, Hover, Land, Limits, ReturnHome, Takeoff
 from wukong_flight.way_down import (Ask, Board, COLUMN, FLYING, from_line, NOTHING, RETURN,
                                     ReturnCheck, RouteCheck, STOP, WAY, Way, WayList)
 
@@ -1335,6 +1336,67 @@ def test_priority_interrupted_retrace_after_part_of_a_way() -> None:
     legs = [x['end'] for _, x in notes(f) if x['what'] == 'leg']
     assert [tuple(round(v, 6) for v in p) for p in legs] == [at, (0.0, 0.0, 4.0)]
     assert any(math.dist(p, at) < 0.5 for p in f.path[n:]) and math.hypot(*f.d.at[:2]) < 0.5
+
+
+OUTWARD = [(30.0, 0.0, 4.0), (30.0, 30.0, 4.0)]
+HOMEWARD = {                    # how the plan ends, and the height it comes home at
+    'return home': ([ReturnHome()], 4.0),
+    'return home, higher': ([GoTo(30.0, 30.0, 9.0), ReturnHome()], 9.0),
+    'a last leg, then land': ([GoTo(30.0, 30.0, 9.0), GoTo(0.0, 0.0, 9.0), Land()], 9.0),
+    'a last leg, then return home': ([GoTo(0.0, 0.0, 4.0), ReturnHome()], 4.0)}
+
+
+def coming_home(case: str, slides: bool) -> List[Tuple[Flight, bool]]:
+    """
+    Return the flight at each tick from 1.5 m before home to the landing, each on its own.
+
+    And whether it had arrived over the takeoff point by then: within 0.5 m of it, with the
+    setpoint sent there. One that slides goes on past the point, 0.8 m.
+    """
+    end, _ = HOMEWARD[case]
+    f = Flight([Takeoff(4.0), *(GoTo(*p) for p in OUTWARD), *end])
+    f.k.lists = lambda a: ([], True)
+    f.until(lambda: f.m.index >= len(f.m.plan) - 2 and math.hypot(*f.d.at[:2]) < 1.5)
+    ticks, been, past = [], False, 0.0
+    while f.m.phase == Phase.RUNNING:
+        sp = f.outs[-1].setpoint
+        been = been or math.hypot(*f.d.at[:2]) < 0.5 and math.hypot(sp.x, sp.y) < 1e-6
+        if slides and been and len(ticks) < 60:
+            past = min(0.8, past + 0.1)
+            f.d.s = replace(f.d.s, x=-past, y=-past / 4, speed=1.0)
+        ticks.append((copy.deepcopy(f), been))
+        f.tick()
+    assert f.lands() and len(ticks) < 200
+    return ticks
+
+
+@pytest.mark.parametrize('slides', [False, True])
+@pytest.mark.parametrize('case', sorted(HOMEWARD))
+def test_priority_home_already_it_does_not_leave_again(case: str, slides: bool) -> None:
+    """Told as it stops over the takeoff point, at whatever tick, it lands there (PR 83)."""
+    up = HOMEWARD[case][1]
+    ticks = coming_home(case, slides)
+    home, far = 0, 0
+    for f, been in ticks:
+        f.m.drop.confirmed = f.d.s.t              # told on this tick
+        f.tick()
+        if f.e is None:                           # the landing was asked for on it
+            assert f.lands()
+            continue
+        back = [tuple(round(v, 6) for v in p) for p in f.m.board.ask.back]
+        if not been:
+            assert back[-1][:2] == (0.0, 0.0) and len(back) >= 3, back
+            far += 1
+            continue
+        home += 1
+        assert all(math.hypot(*p[:2]) < 0.5 and p[2] == pytest.approx(up, abs=0.3)
+                   for p in back), back
+        if home in (1, 20, 40):                   # ... and flown to the end
+            n = len(f.path)
+            f.until(lambda f=f: f.m.finished, 30.0)
+            assert max(math.hypot(*p[:2]) for p in f.path[n:]) < 1.0
+            assert f.e.came_by == 'the way back' and f.m.phase == Phase.DONE
+    assert far >= 5 and home >= (40 if slides else 1), (far, home)
 
 
 # -- the mission's choice (AC6) ---------------------------------------------------------------

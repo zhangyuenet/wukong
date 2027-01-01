@@ -1042,11 +1042,15 @@ class Mission:
         assert self._target is not None
         here = self.plan_position(s)
         skill = self.plan[self.index]
-        reached = self.phase == Phase.RUNNING and self._arrived(s)
+        # Where it stops to land (_to_land), from when it first got there: it may slide on.
+        reached = self.phase == Phase.RUNNING and (
+            self._arrived(s) or self._over_since is not None)
         if reached and isinstance(skill, GoTo):
             self.flown.append((skill.north, skill.east, skill.altitude))
         elif reached and isinstance(skill, Takeoff):
             self.flown.append((self.start[0], self.start[1], skill.altitude))
+        elif reached and isinstance(skill, ReturnHome):
+            self.flown.append((self.start[0], self.start[1], self.flown[-1][2]))
         trail = self._trail_home(here, skill, reached)
         why = f'a sudden battery drop: {self.drop.why}'
         self.failure = why if self.failure is None else f'{why}; before that: {self.failure}'
@@ -1072,9 +1076,11 @@ class Mission:
             return []                # still over the takeoff point, going up
         tol = self.config.tolerance
         last = self.flown[-1]
-        if math.dist(here, last) < tol and math.hypot(last[0] - self.start[0],
-                                                      last[1] - self.start[1]) < tol:
-            return []                # standing over it: it lands from there, as the plan would
+        if math.hypot(last[0] - self.start[0], last[1] - self.start[1]) < tol:
+            if math.dist(here, last) < tol:
+                return []            # standing over it: it lands from there, as the plan would
+            if isinstance(skill, TERMINAL):
+                return [last]        # stopping over it to land, and slid on: back to it only
         way = self._way_back()
         goal = None
         if self.phase == Phase.RUNNING and not reached:

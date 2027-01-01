@@ -556,7 +556,10 @@ remaining path home. Preserve the full flight history for reporting.
   home never authorises a shortcut.
 - At confirmation, end the trail at the stop point. If the same tick satisfies
   the arrival test, account for that reached endpoint without starting the
-  next ordinary leg. Omit any zero-length leg. Give the keeper the remaining
+  next ordinary leg. The end of the plan's own return is such an endpoint. The
+  drone stops there before it lands, so it counts from when it was first
+  reached, and a drone that has slid on goes back to that point only. Omit any
+  zero-length leg. Give the keeper the remaining
   trail immediately, even while choosing a way. A planned destination alone
   gives no evidence of traversal.
 
@@ -1180,6 +1183,12 @@ in metres relative to takeoff. A scalar gives north at zero east.
 | Retrace in progress | Fly 0 → 30 → 45. With work left, the budget starts a retrace. Reach 30 and confirm at 15 on the way to 0 | 15 → 0. The remaining horizontal length is 15 m. Going via 30 would cost 45 m and must fail |
 | Unflown planned return | Fly (0,0) → (30,0) → (30,30). Start the direct diagonal home and confirm at (15,15) | (15,15) → (30,30) → (30,0) → (0,0). No continuation down the unflown diagonal |
 | Finishing the leg before returning | Fly (0,0) → (10,0) → (10,30) → (40,30) → (40,0). A hover is planned after returning to (10,0). The budget elects to finish that leg and go home. Confirm at (25,0) before reaching (10,0) | (25,0) → (40,0) → (40,30) → (10,30) → (10,0) → (0,0). The unflown remainder cannot close the loop |
+
+Confirm a drop on every tick from 1.5 m before the takeoff point to the landing
+request, for plans that end with `ReturnHome` and with `Land`, at the takeoff's
+height and above it, stopping at the point and sliding 0.8 m past it. Once the
+drone has passed the arrival test there, the way back holds no point away from
+takeoff.
 
 Repeat the first case with a finding on the remaining 15 m and no safe
 column at the stop. Expect `NoWay` without a command into the blocked leg
