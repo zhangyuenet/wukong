@@ -1206,6 +1206,7 @@ the case explicitly spans a landing request.
 | Reach 1.5 m and receive a closed-column finding, in each of the three descent states. Also test reaching 1.5 m while 0.5 m off the line | Stop, record the column and send no landing command |
 | Reach 1.5 m when the check reaches 2 s of age and the one wait remains available | Hold first |
 | Lose the first landing command and then receive a closed-column finding before PX4 reports landing, both in a descent and over takeoff | Cancel retries and follow row 12 or 18 |
+| With a landing asked for and not taken, in each of the three descent states and over takeoff: receive a finding against the column on the tick the drone leaves Offboard for another mode, is disarmed, or reaches today's limit for PX4 to be seen landing | Row 23: no further command or setpoint. The finding decides nothing |
 | Reach a leg end in `Flying` or `LastFlying` as a check closes the route or reaches 2 s of age without a fresh check | Apply row 7 or 8 before any next leg or descent |
 | At a return waypoint the next leg is blocked but the column is good and the one descent is available | Descend there |
 | Arrive at a return waypoint as the keeper reports the next leg occupied | Do not begin that leg |

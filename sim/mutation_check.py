@@ -163,6 +163,15 @@ WAY_DOWN = [
             return
         if self._closed is not None:                                                # row 12
 """)),
+    Defect('a finding before a lost vehicle while a landing is asked for', 'PR 83, its review',
+           ROWS, 'tie_the_vehicle_lost',
+           swap(MISSION, '        if self.phase == Phase.LAND:\n'
+                '            self._land(s, out, lost_for)\n',
+                '        if (self.phase == Phase.LAND and self._landing_since is None\n'
+                '                and not s.landing):\n'
+                '            self._still_to_land(s, out)\n'
+                '        if self.phase == Phase.LAND:\n'
+                '            self._land(s, out, lost_for)\n')),
     Defect("a leg's end before a finding", '6.4, simultaneous events', ROWS, 'tie_a_legs_end',
            swap(EMERGENCY, '        if self._part_closed():                                '
                 '                     # row 7\n',

@@ -1290,10 +1290,6 @@ class Mission:
             self._fly_emergency(s, out)
 
         if self.phase == Phase.LAND:
-            e = self.emergency
-            if e is not None and e.asking and self._landing_since is None and not s.landing:
-                self._fly_emergency(s, out)     # what was found since may take the asking back
-        if self.phase == Phase.LAND:
             self._land(s, out, lost_for)
 
         # Keep streaming setpoints in every phase where offboard is (or will be)
@@ -1331,7 +1327,8 @@ class Mission:
             if lost_for > cfg.lost_timeout:
                 self._abort(s, out, f'no word from PX4 for {lost_for:.0f} s while '
                                     f'landing; PX4 failsafe in charge')
-            elif self._landing_since is None and self._retry_due(s):
+            elif (self._landing_since is None and self._still_to_land(s, out)
+                  and self._retry_due(s)):
                 out.commands.append(Command.LAND)
             return
         if s.landing and self._landing_since is None:
@@ -1359,10 +1356,22 @@ class Mission:
         elif self._elapsed(s) > cfg.land_confirm_timeout:
             self._abort(s, out, f'PX4 did not start landing within '
                                 f'{cfg.land_confirm_timeout:.0f} s; its failsafe decides')
-        else:
+        elif self._still_to_land(s, out):
             out.setpoint = self._carrot
             if self._retry_due(s):
                 out.commands.append(Command.LAND)
+
+    def _still_to_land(self, s: VehicleState, out: Output) -> bool:
+        """
+        Tell whether PX4 is still to be asked to land: an emergency may take the asking back.
+
+        What was found since is looked at only here, once _land knows that the vehicle is
+        still the mission's (4.5, row 23 before any other). (Regression: a finding on the
+        tick a pilot took over went first, and one more setpoint was sent.)
+        """
+        if self.emergency is not None and self.emergency.asking:
+            self._fly_emergency(s, out)
+        return self.phase == Phase.LAND
 
     def _gimbal_at(self, s: VehicleState, pitch_deg: float) -> bool:
         """Whether the gimbal is measured within tolerance of pitch_deg."""

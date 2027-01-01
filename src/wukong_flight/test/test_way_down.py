@@ -902,6 +902,50 @@ def test_tie_a_lost_landing_command_and_a_finding(state: State) -> None:
         assert not d.tick(d.at).land
 
 
+def asked_and_found(state: State) -> Flight:
+    """Return a flight PX4 has not yet landed, a finding against its column just come."""
+    if state == State.BACK:
+        f = going_back(found=lambda a: ())
+    else:
+        f = down_in(state)
+    f.d.accepts = False
+    f.until(lambda: len(f.lands()) == 2, 60.0)
+    return f
+
+
+def find(f: Flight) -> None:
+    """Put a finding against the column below on the board, for the next tick."""
+    f.k.closed = lambda a: COLUMN
+    if f.state == State.BACK:
+        f.k.found = lambda a: [(0.3, 0.0, 2.0)]
+    f.k.answer(f.m.board.ask)
+
+
+@pytest.mark.parametrize('how', ['left offboard', 'disarmed', 'never taken'])
+@pytest.mark.parametrize('state', DESCENTS + [State.BACK])
+def test_tie_the_vehicle_lost_and_a_finding_while_a_landing_is_asked_for(state: State, how: str
+                                                                         ) -> None:
+    """Row 23 comes first (PR 83): a finding takes back no landing of a drone not its own."""
+    control, f = asked_and_found(state), asked_and_found(state)
+    if how == 'never taken':
+        for x in (control, f):
+            x.until(lambda: x.d.s.t - x.lands()[0] > x.m.config.land_confirm_timeout)
+    else:
+        find(control)                    # the same finding, the drone still the mission's
+        out = control.tick()
+        assert control.m.phase == Phase.EMERGENCY and out.setpoint is not None
+        assert control.state == (State.NO_WAY if state == State.BACK else AFTER[state])
+        f.d.s = replace(f.d.s, offboard=False, armed=how != 'disarmed')
+    find(f)
+    record = f.e.record
+    outs = [f.tick() for _ in range(40)]
+    assert all(o.setpoint is None and o.commands == [] for o in outs), outs[0]
+    assert f.m.phase == Phase.ABORTED and f.state == State.TAKEN_OVER
+    assert f.e.record is record and not f.e.failed       # nothing was decided on it
+    assert {'left offboard': 'left offboard', 'disarmed': 'disarmed',
+            'never taken': 'did not start landing'}[how] in f.m.failure
+
+
 @pytest.mark.parametrize('how', ['closed', '2 s old'])
 @pytest.mark.parametrize('state', LEGS)
 def test_tie_a_legs_end_and_a_check(state: State, how: str) -> None:
