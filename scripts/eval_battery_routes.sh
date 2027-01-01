@@ -3,20 +3,20 @@
 # SPDX-License-Identifier: Apache-2.0
 # Fly and score the ways home a short battery can take (sim/battery_routes.py).
 #
-#   ./scripts/eval_battery_routes.sh              # loop hover home away hold blind early ground
+#   ./scripts/eval_battery_routes.sh              # loop hover home away hold turns blind early ground
 #   ./scripts/eval_battery_routes.sh loop hold    # just these
 #
 # Each case gets a fresh simulation of `basic` (started and stopped here), so no
 # other simulation may be running. No model is asked anything. About two minutes
 # a case. Results in log/eval_battery/<time>/<case>: run.log, truth_poses.jsonl,
-# score.txt.
+# flight_trace.jsonl, score.txt.
 set -eo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
 set -u
 
 OUT="$ROOT/log/eval_battery/$(date +%Y%m%d-%H%M%S)"
-[ $# -gt 0 ] && cases=("$@") || cases=(loop hover home away hold blind early ground)
+[ $# -gt 0 ] && cases=("$@") || cases=(loop hover home away hold turns blind early ground)
 if pidof px4 >/dev/null || pgrep -f '^gz sim' >/dev/null; then
     echo "[eval] a simulation is already running; stop it first" >&2
     exit 1
@@ -53,7 +53,7 @@ for c in "${cases[@]}"; do
     sleep 3
     python3 "$ROOT/sim/truth_pose.py" "$log/truth_poses.jsonl" > "$log/truth_pose.log" 2>&1 &
     recorder=$!
-    timeout 600 python3 "$ROOT/sim/battery_routes.py" fly "$c" > "$log/run.log" 2>&1 || true
+    timeout 600 python3 "$ROOT/sim/battery_routes.py" fly "$c" "$log" > "$log/run.log" 2>&1 || true
     sleep 2
     kill -TERM "$recorder" 2>/dev/null || true
     wait "$recorder" 2>/dev/null || true

@@ -33,6 +33,7 @@ import heapq
 import json
 import math
 import os
+import threading
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import weakref
 
@@ -719,6 +720,10 @@ def roof_not_seen(polygon: Sequence[Sequence[float]], hm: HeightMap, fill: float
     return out
 
 
+class NotWanted(RuntimeError):
+    """A decision given up: a sudden battery drop took the flight over (give_up)."""
+
+
 class HouseTask(GutterTask):
     """State of one inspection in flight; answers MissionNode's callbacks."""
 
@@ -783,6 +788,12 @@ class HouseTask(GutterTask):
         # 三态体素地图，第一次用到时才建立。
         self.voxels: Optional[VoxelMap] = None
         self._voxel_rays = 0
+        # Shared with the keeper (keeper.Site), which takes frames into the map between
+        # decisions and reads it: the map is written under this lock, by one of them.
+        self.map_lock = threading.Lock()
+        self._deciding: Optional[int] = None          # the thread a decision runs on
+        self._unwanted = False
+        self._way_limits: Optional[Limits] = None      # the last a decision gave
         self._ground: Optional[float] = None       # the latest height map's ground level
         # The zones _seen_in_flight made: worked out again from the others each time.
         # _seen_in_flight 生成的禁飞区：每次都从其他禁飞区重新算出。
@@ -911,6 +922,7 @@ class HouseTask(GutterTask):
         只有环视扫描（以及从房屋旁边看过去的站点）能看到。不用它们时，0 附近最高的峰是墙面
         （1.3 米），所有屋檐都低了 1.3 米。
         """
+        self._still_wanted()
         if not self.depth:
             return None
         clouds = list(self.depth.clouds)
@@ -1000,6 +1012,19 @@ class HouseTask(GutterTask):
 
     def on_decide(self, label: str, pose: Sequence[float]
                   ) -> Tuple[Optional[list], Optional[Limits], str]:
+        """Answer a Decide skill; from here to the answer the keeper leaves the map as it is."""
+        with self.map_lock:             # a round of the keeper's that runs ends first
+            self._deciding = threading.get_ident()
+        try:
+            out = self._decided(label, pose)
+            if out[1] is not None:
+                self._way_limits = self._bare_kept_from(out[1])
+        finally:
+            self._deciding = None
+        return out
+
+    def _decided(self, label: str, pose: Sequence[float]
+                 ) -> Tuple[Optional[list], Optional[Limits], str]:
         # Where the drone has been counts as known round it (visit_radius), at the
         # heights it works at; high above the house for the photo from above it says
         # nothing of what stands below.
@@ -1489,6 +1514,23 @@ class HouseTask(GutterTask):
         Made on first use, with the open column above the takeoff point
         counted free. 第一次用到时建立，起飞点上方的开阔竖直通道算空。
         """
+        self._still_wanted()
+        with self.map_lock:
+            return self.frames_to_map(by_decision=True)[0]
+
+    # -- for the keeper (keeper.Site) ----------------------------------------------------
+
+    def frames_to_map(self, by_decision: bool) -> Tuple[VoxelMap, List[tuple]]:
+        """
+        Take the frames since the last time into the map; return it and them.
+
+        The caller holds map_lock. by_decision: False for the keeper's rounds between
+        two decisions, whose frames are recorded with the next decision's
+        (DepthRecord.took), so that a replay finds the same map.
+        """
+        record = getattr(self.depth, 'record', None)
+        if record is not None:
+            record.between = not by_decision
         if self.voxels is None:
             self.voxels = VoxelMap(self.start)
             self.voxels.assume_free(Column(self.start, self.column_radius, 0.0,
@@ -1508,7 +1550,54 @@ class HouseTask(GutterTask):
             self._voxel_rays = n
         for cam, ends, hit, free in frames:
             self.voxels.add_rays(cam, ends, hit, free)
-        return self.voxels
+        return self.voxels, frames
+
+    def way_limits(self) -> Limits:
+        """Return the zones and limits of the last decision; before any, the flight's own."""
+        return self._way_limits if self._way_limits is not None else self.world.limits
+
+    def zones_seen(self) -> bool:
+        """Return whether a decision has made zones of what was seen."""
+        return self._way_limits is not None
+
+    def _bare_kept_from(self, limits: Limits) -> Limits:
+        """
+        Return limits with every bare crown at the margin it has while surveying.
+
+        The photos are planned with less (SurveyConfig.bare_clear), their legs against all
+        that the scans saw of the crown. A way down goes where nobody planned to fly.
+        """
+        wide = self.world.limits.tree_margin + self.survey.bare_clear
+        return dataclasses.replace(limits, no_fly=tuple(
+            HeightField(z.origin, z.res, z.cells, z.name, wide, z.prior)
+            if getattr(z, 'name', '') == SEEN_BARE and margin_of(z, limits) < wide else z
+            for z in limits.no_fly))
+
+    def way_ground(self) -> float:
+        """Return the ground's height, by the latest height map."""
+        return self._ground if self._ground is not None else 0.0
+
+    def flown_at_takeoff(self) -> Column:
+        """Return the part of the open column the drone flew at takeoff (L0)."""
+        return Column(self.start, self.column_radius, 0.0,
+                      self.survey.discovery_altitude + self.explore.half_height)
+
+    def deciding(self) -> bool:
+        """Return whether a decision runs."""
+        return self._deciding is not None
+
+    def give_up(self) -> None:
+        """Have the decision that runs end soon, and no other begin: nobody wants its answer."""
+        self._unwanted = True
+
+    def _still_wanted(self) -> None:
+        """
+        Raise NotWanted in a decision that was given up; called where one spends its time.
+
+        Only on the decision's own thread: the report is still to be made from the same task.
+        """
+        if self._unwanted and self._deciding == threading.get_ident():
+            raise NotWanted('given up: a sudden battery drop')
 
     # -- flying only through space seen free (seen_free_only) ----------------------------
 
@@ -1839,6 +1928,7 @@ class HouseTask(GutterTask):
         跳过。steep_seen_free（只用于测量）时，扫过的空间已全部确认为空的原路线不论多陡
         也可以用。
         """
+        self._still_wanted()
         goal = tuple(goal)
         planned = []
         if abs(goal[2] - cur[2]) > 0.3:
@@ -1993,6 +2083,7 @@ class HouseTask(GutterTask):
 
     def _legal(self, cur: Sequence[float], route: Sequence[Sequence[float]]) -> bool:
         """Return whether route climbs and descends as class A may (see _route)."""
+        self._still_wanted()
         if len(self._legal_part(cur, route)) == len(route):
             return True
         return self.explore.steep_seen_free and self._seen_free(cur, route)
@@ -2141,6 +2232,7 @@ class HouseTask(GutterTask):
         segment: what cannot be photographed then is reported. A stop where several
         segments are photographed (stops_of) comes back as one for each, to be asked in turn.
         """
+        self._still_wanted()
         if self._plan_photos is not None and len(stop.actions) > 1 and not planner.free(stop.goal):
             return [dataclasses.replace(stop, actions=(a,), label=getattr(a, 'label', stop.label))
                     for a in stop.actions]
@@ -3922,6 +4014,7 @@ class HouseTask(GutterTask):
 
     def _free_but_unseen(self, planner: Planner, p: Sequence[float]) -> bool:
         """Return whether p is free on planner but for the building's part not seen yet."""
+        self._still_wanted()
         if planner.free(tuple(p)):
             return True
         lim = planner.limits

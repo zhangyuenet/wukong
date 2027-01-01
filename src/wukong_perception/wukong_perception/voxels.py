@@ -27,7 +27,7 @@ Pure numpy, no ROS. Points are (north, east, height), as in geometry.py.
 
 from dataclasses import dataclass
 import math
-from typing import Optional, Sequence, Tuple, Union
+from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -68,10 +68,11 @@ class VoxelMap:
         self.frees = np.zeros(self.shape, np.uint8)
         self.scans = 0
         self._mark: Optional[np.ndarray] = None   # scratch, one flag per voxel
+        self._assumed: List[np.ndarray] = []      # the voxels each assume_free counted
 
     # -- indexing ------------------------------------------------------------------------
 
-    def _index(self, points: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    def index(self, points: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """Return (flat index, inside) of the voxels holding points (N, 3)."""
         ijk = np.floor((np.asarray(points, np.float64) - self.origin) / self.res).astype(np.int64)
         inside = np.all((ijk >= 0) & (ijk < np.array(self.shape)), axis=1)
@@ -149,7 +150,7 @@ class VoxelMap:
                 ok &= (i >= 0) & (i < self.shape[a])
                 flat = flat * self.shape[a] + i
             free = flat[ok]
-        hit_flat, inside = self._index(ends[hit])
+        hit_flat, inside = self.index(ends[hit])
         return free, np.unique(hit_flat[inside])
 
     def assume_free(self, inside: 'Region') -> None:
@@ -162,7 +163,23 @@ class VoxelMap:
         用于不靠深度射线也知道是空的空间：操作员确认开阔的起飞点上方竖直通道、飞机机体
         到过的地方。之后若被击中，照样变成占据。
         """
-        _bump(self.frees, self._voxels_in(inside))
+        flat = self._voxels_in(inside)
+        self._assumed.append(flat)
+        _bump(self.frees, flat)
+
+    def assumed_but(self, inside: 'Region') -> np.ndarray:
+        """
+        Return which voxels assume_free counted, those of the region inside left out.
+
+        An array of the map's shape. Such a voxel was crossed by a ray only where it
+        has more than min_free crossings (one is the assumption's, until a hit drops
+        it): what needs a camera to have looked asks for that.
+        """
+        out = np.zeros(self.hits.size, bool)
+        for flat in self._assumed:
+            out[flat] = True
+        out[self._voxels_in(inside)] = False
+        return out.reshape(self.shape)
 
     def _voxels_in(self, region: 'Region') -> np.ndarray:
         lo = np.floor((np.asarray(region.low) - self.origin) / self.res).astype(np.int64)
@@ -183,13 +200,13 @@ class VoxelMap:
 
     def states(self, points: np.ndarray) -> np.ndarray:
         """Return UNKNOWN, FREE or OCCUPIED for each point (N, 3); outside the map: UNKNOWN."""
-        flat, inside = self._index(np.atleast_2d(points))
-        return np.where(inside, self._state(flat), UNKNOWN)
+        flat, inside = self.index(np.atleast_2d(points))
+        return np.where(inside, self.state_at(flat), UNKNOWN)
 
     def occupied(self) -> np.ndarray:
         """Return the centres of the occupied voxels (N, 3)."""
         hit = np.flatnonzero(self.hits)
-        flat = hit[self._state(hit) == OCCUPIED]
+        flat = hit[self.state_at(hit) == OCCUPIED]
         return self.origin + (np.array(np.unravel_index(flat, self.shape)).T + 0.5) * self.res
 
     def open_down_from(self, north: float, east: float, height: float) -> float:
@@ -210,13 +227,14 @@ class VoxelMap:
         if not (0 <= i < self.shape[0] and 0 <= j < self.shape[1] and 0 <= k < self.shape[2]):
             return math.inf
         base = (i * self.shape[1] + j) * self.shape[2]
-        free = self._state(base + np.arange(k + 1)) == FREE
+        free = self.state_at(base + np.arange(k + 1)) == FREE
         if not free[k]:
             return math.inf
         broken = np.nonzero(~free[:k])[0]
         return float(self.origin[2] + (broken[-1] + 1 if len(broken) else 0) * self.res)
 
-    def _state(self, flat: np.ndarray) -> np.ndarray:
+    def state_at(self, flat: np.ndarray) -> np.ndarray:
+        """Return UNKNOWN, FREE or OCCUPIED for each flat index (index)."""
         h = self.hits.ravel()[flat].astype(np.int32)
         f = self.frees.ravel()[flat].astype(np.int32)
         occupied = (h > 0) & (f < self.cfg.clear_ratio * h)

@@ -140,7 +140,7 @@ def _one_hit(voxel):
     """Return a small map, free all round CAM except one occupied voxel."""
     m = VoxelMap((0.0, 0.0), VoxelConfig(size=20.0, top=12.0))
     m.assume_free(Ball(CAM, 7.0))
-    flat, _ = m._index(np.array([voxel]))
+    flat, _ = m.index(np.array([voxel]))
     m.hits.reshape(-1)[flat] = 1
     m.frees.reshape(-1)[flat] = 0
     return m
@@ -189,7 +189,7 @@ def _first_blocked_sample_by_sample(m, a, b, radius, half_height):
     inside = np.all((cells >= 0) & (cells < np.array(m.shape)), axis=2)
     flat = np.ravel_multi_index(
         tuple(np.clip(cells, 0, np.array(m.shape) - 1).reshape(-1, 3).T), m.shape)
-    ok = ~near | ((m._state(flat).reshape(near.shape) == FREE) & inside)
+    ok = ~near | ((m.state_at(flat).reshape(near.shape) == FREE) & inside)
     if length > 0:
         ok |= ((mid - a) @ ((b - a) / length)) < -m.res / 2
     bad = np.flatnonzero(~ok.all(axis=1))
@@ -276,3 +276,16 @@ def test_open_down_from_counts_only_a_run_reaching_up_to_the_height_asked():
     assert m.open_down_from(5.0, 0.0, 1.0) == pytest.approx(1.0, abs=m.res)
     assert m.open_down_from(5.0, 0.0, 6.0) == math.inf   # the roof's height: not seen
     assert m.open_down_from(80.0, 0.0, 1.0) == math.inf  # off the map
+
+
+def test_what_was_only_assumed_free_can_be_told_from_what_a_ray_crossed():
+    """assumed_but gives what assume_free counted, less a region; a ray's crossing shows."""
+    m = VoxelMap((0.0, 0.0), VoxelConfig(size=20.0, top=12.0))
+    m.assume_free(Column((0.0, 0.0), 2.0, 0.0, 10.0))
+    only = m.assumed_but(Column((0.0, 0.0), 2.0, 0.0, 4.0))
+    flat, _ = m.index(np.array([[0.1, 0.1, 2.0], [0.1, 0.1, 8.0], [5.0, 5.0, 8.0]]))
+    assert list(only.reshape(-1)[flat]) == [False, True, False]
+    seen = m.frees > m.cfg.min_free
+    assert not (seen & only).any()                     # no camera has looked yet
+    m.add_rays((0.1, 0.1, 9.0), np.array([[0.1, 0.1, 6.0]]), np.array([False]))
+    assert ((m.frees > m.cfg.min_free) & only).reshape(-1)[flat[1]]

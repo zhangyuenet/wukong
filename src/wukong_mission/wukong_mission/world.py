@@ -131,7 +131,8 @@ class WorldMap:
         lim = self.limits
         lines.append(
             f'Flight limits: altitude {lim.min_altitude:g}..{lim.max_altitude:g} m above the '
-            f'takeoff point, at most {lim.max_distance:g} m horizontally from the takeoff '
+            f'takeoff point (the takeoff itself to {lim.max_takeoff:g} m at most), at most '
+            f'{lim.max_distance:g} m horizontally from the takeoff '
             f'point, and at least {lim.margin:g} m from every house (including its overhang, '
             f'and above its ridge). Paths between points are straight lines and must keep '
             f'that distance too.')

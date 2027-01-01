@@ -79,6 +79,16 @@ class ChargeReading:
                  if t1 - t0 >= self.measure]
         return max(rates, default=0.0)
 
+    def timed(self) -> bool:
+        """
+        Whether samples of the flight lie measure seconds apart: its rate is its own now.
+
+        Not whether a rate came of them: a charge told in whole percent may not have
+        fallen yet, and is then one that is spent slowly.
+        """
+        return (self._first is not None
+                and self._samples[-1][0] - self._first[0] >= self.measure)
+
     def rate(self) -> float:
         """Return the rate a sample is reckoned on with: the highest there is a reason for."""
         return max(self.top, self.default)
@@ -130,3 +140,95 @@ class ChargeReading:
         if self.lost(now):
             return self.charge(now), STOP
         return self.charge(now), READING if self.fresh(now) else RECKONED
+
+
+class SuddenDrop:
+    """
+    Tells a charge that falls away at once from one that is spent.
+
+    docs/designs/sudden-battery-drop.md, 4.4. A sample of the flight is held against what
+    the charge of about ten seconds before leads to expect; one that far below it raises
+    a suspicion, and the next sample, or none within wait seconds, settles it. Nothing
+    here looks at the budget, and nothing the budget does changes what this says.
+    """
+
+    def __init__(self, rate: float = 1.0 / 900.0, loss: float = 0.10, before: float = 10.0,
+                 measure: float = 20.0, wait: float = 2.0) -> None:
+        """
+        Set what is a drop: loss, of a full charge, below what was to be expected.
+
+        rate: of a full charge, a second, until the flight has shown its own over measure
+        seconds. before: how long before a sample the ones it is held against end. wait:
+        s for the sample that settles a suspicion.
+        """
+        self.default, self.loss = rate, loss
+        self.before, self.measure, self.wait = before, measure, wait
+        self.confirmed: Optional[float] = None       # when, on the clock of the samples
+        # The suspicion: when its sample was received, and the line the next is held to,
+        # both as they were then.
+        self.suspect: Optional[Tuple[float, float]] = None
+        self.why = ''                                # what was seen, for the log
+        self.closest = math.inf      # the least any sample lay above its line, of a charge
+        self._samples: List[Tuple[float, float]] = []
+        self._first: List[Tuple[float, float]] = []
+
+    @staticmethod
+    def _middle(three: List[Tuple[float, float]]) -> Tuple[float, float]:
+        """Return the sample with the middle charge; of equal ones, by when they came."""
+        return sorted(three, key=lambda s: s[1])[1]
+
+    def line(self, at: float) -> Optional[Tuple[float, float]]:
+        """Return (the charge a sample at the time at must be above, its reference's time)."""
+        old = [s for s in self._samples if at - s[0] >= self.before - 1e-9]
+        if len(old) < 3:
+            return None
+        t, q = self._middle(old[-3:])
+        t0, q0 = self._middle(self._first)
+        rate = (q0 - q) / (t - t0) if t - t0 >= self.measure - 1e-9 else self.default
+        return q - rate * (at - t) - self.loss, t
+
+    def take(self, at: float, charge: float) -> bool:
+        """
+        Take a new sample of the flight, in the order received; return whether it settles it.
+
+        A sample that settles a suspicion as nothing is then held to its own line.
+        """
+        if self.confirmed is not None:
+            return False
+        if self.suspect is not None:
+            since, line = self.suspect
+            if at > since + self.wait + 1e-9:
+                return self.tick(at)            # too late to clear it
+            if charge <= line + 1e-9:
+                self.confirmed = at
+                self.why += f', then {100 * charge:.1f}% after {at - since:.1f} s'
+                return True
+            self.suspect = None
+        last = self._samples[-1][0] if self._samples else at
+        if len(self._first) < 3:
+            self._first.append((at, charge))
+        self._samples.append((at, charge))
+        limit = self.line(at)
+        if limit is not None:
+            self.closest = min(self.closest, charge - limit[0])
+            if charge <= limit[0] + 1e-9:
+                self.suspect = (at, limit[0])
+                self.why = (f'{100 * charge:.1f}% where {100 * (limit[0] + self.loss):.1f}% was '
+                            f'to be expected, by the charge of {at - limit[1]:.0f} s before')
+                if at - last > 2.0:
+                    self.why += f' (no reading for {at - last:.0f} s before it)'
+        # What no line needs any more: older than three that are old enough already.
+        while len(self._samples) > 3 and at - self._samples[3][0] >= self.before + 1e-6:
+            self._samples.pop(0)
+        return False
+
+    def tick(self, now: float) -> bool:
+        """Return whether a suspicion nothing followed is confirmed now; after take()."""
+        if self.confirmed is not None or self.suspect is None:
+            return False
+        since = self.suspect[0]
+        if now < since + self.wait - 1e-9:
+            return False
+        self.confirmed = now
+        self.why += f', then no reading for {now - since:.1f} s'
+        return True

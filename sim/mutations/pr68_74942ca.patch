@@ -1,0 +1,30 @@
+The ways home as PR 68 had them at 74942ca, in the code of today: a leg that ends over the
+takeoff point counts as the plan's way home, whatever the plan has after it.
+For sim/mutation_check.py battery (docs/designs/sudden-battery-drop.md, AC7).
+
+--- a/src/wukong_flight/wukong_flight/mission.py
++++ b/src/wukong_flight/wukong_flight/mission.py
+@@ -591,8 +591,11 @@
+             # the takeoff point is the way home only if the plan lands from it (Codex,
+             # PR 68: with work and legs after it, it was taken for the plan's way home,
+             # the plan was flown on unbudgeted, and the drone landed with 11.9%).
+-            self._ways = (key, self._legs_through(goal, self._way_back(self.flown + [goal])),
+-                          self._rest_home(goal))
++            home = (math.hypot(goal[0] - self.start[0], goal[1] - self.start[1])
++                    < self.config.tolerance)
++            self._ways = (key, self._legs_through(goal, [] if home else
++                                                  self._way_back(self.flown + [goal])),
++                          [] if home else self._rest_home(goal))
+         _, on, rest = self._ways
+         there = self._leg_time(here, goal, self._carrot.yaw, t.yaw)
+         ways = {'back': self._time_back(s), 'on': there + self._way_time(goal, t.yaw, on)}
+@@ -655,8 +658,7 @@
+                 legs.append(skill)
+                 at = (skill.north, skill.east, skill.altitude)
+             elif isinstance(skill, ReturnHome):
+-                if over >= self.config.tolerance:      # else it only lands from there
+-                    legs.append(GoTo(self.start[0], self.start[1], at[2]))
++                legs.append(GoTo(self.start[0], self.start[1], at[2]))
+                 return legs
+             elif isinstance(skill, Land):
+                 return legs if over < self.config.tolerance else None

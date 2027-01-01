@@ -75,6 +75,10 @@ class DepthRecord:
         self.depth_range = geometry.DEPTH_RANGE if depth_range is None else depth_range
         self.frames: List[Frame] = []
         self.taken: List[List[int]] = []
+        # Frames also go into the map between decisions (the keeper's rounds): those
+        # takes are noted with the next decision's, which finds them all in the map.
+        self.between = False
+        self._since: List[int] = []
 
     def add(self, kind: str, label: str, depth: np.ndarray, stride: int, k: Intrinsics,
             pose: Sequence[float], free: bool, camera: str = 'forward') -> int:
@@ -88,8 +92,11 @@ class DepthRecord:
         return len(self.frames) - 1
 
     def took(self, numbers: Sequence[int]) -> None:
-        """Note the frames one take_frames() returned."""
-        self.taken.append([int(n) for n in numbers])
+        """Note the frames one take_frames() returned (while between: with the next)."""
+        self._since += [int(n) for n in numbers]
+        if not self.between:
+            self.taken.append(self._since)
+            self._since = []
 
     def check_range(self) -> None:
         """Raise ValueError unless this process converts with the record's depth range."""

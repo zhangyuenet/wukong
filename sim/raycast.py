@@ -26,7 +26,7 @@ import argparse
 import math
 import re
 import sys
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -53,9 +53,16 @@ def _rot(roll, pitch, yaw):
 
 def load_triangles(world_sdf: str, skip_debris: bool = False) -> np.ndarray:
     """All visual triangles of static models but trees, in ENU world coordinates: (T, 3, 3)."""
+    tris = list(load_models(world_sdf, skip_debris).values())
+    return np.concatenate(tris) if tris else np.zeros((0, 3, 3))
+
+
+def load_models(world_sdf: str, skip_debris: bool = False) -> Dict[str, np.ndarray]:
+    """Return the triangles of load_triangles by the model they belong to, in its order."""
     root = ET.parse(world_sdf).getroot()
-    tris: List[np.ndarray] = []
+    out: Dict[str, np.ndarray] = {}
     for model in root.iter('model'):
+        tris: List[np.ndarray] = []
         if model.findtext('static', '').strip() != 'true':
             continue
         if model.get('name') == 'ground_plane' or model.get('name', '').startswith(TREE_PREFIX):
@@ -87,7 +94,10 @@ def load_triangles(world_sdf: str, skip_debris: bool = False) -> np.ndarray:
             else:
                 continue
             tris.append(t @ mr.T + mpose[:3])
-    return np.concatenate(tris) if tris else np.zeros((0, 3, 3))
+        if tris:
+            name = model.get('name', '')
+            out[name if name not in out else f'{name} {len(out)}'] = np.concatenate(tris)
+    return out
 
 
 def hit_triangles(o: np.ndarray, d: np.ndarray, tris: np.ndarray) -> np.ndarray:

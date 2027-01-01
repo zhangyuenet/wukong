@@ -42,11 +42,16 @@ from .classify import Classification, ModelClassifier, RecordedClassifier, Truth
 from .house_task import HouseTask
 from .inspection import WHOLE_HOME
 from .judge import FakeJudge, ModelJudge, Verdict
+from .keeper import Keeper
 from .planner import (GutterPlanner, ModelPlanner, OfflineGutterPlanner, Plan, PlanningError,
                       ScriptedPlanner)
 from .replay import Recorder
 from .report import skipped_extra, summary_line, write_report
 from .world import load_world
+
+
+# The flight's record for its scorer (wukong_flight.flight_trace), beside the report.
+FLIGHT_TRACE = 'flight_trace.jsonl'
 
 
 def _default_world() -> str:
@@ -137,6 +142,9 @@ def _parse_args(argv):
     p.add_argument('--time-out-at-leg', type=int, default=0, metavar='N',
                    help='sim: time the N-th go-to leg of 2 m or more out once halfway '
                         'along, to fly what follows a leg that times out (default: never)')
+    p.add_argument('--keeper-stop', default=None, choices=['descent'],
+                   help='simulation only: the thread that checks the ways down falls silent '
+                        'as a descent begins, to test that the drone goes on down')
     p.add_argument('--depth-clock', default=PX4_CLOCK, choices=CLOCKS,
                    help=f'clock the depth images are stamped with: {PX4_CLOCK} for Gazebo '
                         f'(the simulation clock PX4 runs on), {COMPANION_CLOCK} for a real '
@@ -229,7 +237,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
         node = MissionNode(skills, MissionConfig(hold_at_decision=args.hold_at_decision,
                                                  time_out_at_leg=args.time_out_at_leg),
                            task.world.limits, out_dir,
-                           name='run_task', frame='local', start=start)
+                           name='run_task', frame='local', start=start,
+                           trace=os.path.join(out_dir, FLIGHT_TRACE))
     except PlanRejected as e:
         say(f'[run_task] no takeoff: {e}')
         return 2
@@ -237,7 +246,13 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     # 记录每次决策的输入，以便离线重做（sim/decision_replay.py）。
     recorder = Recorder(task, args.map_path)
     task.attach(node, record_depth=True)
+    # The ways down, kept ready for a sudden battery drop (keeper.py).
+    keeper = Keeper(task, node.mission.board, log=node.get_logger().warn,
+                    on_round=lambda r: node.note('keeper', **dataclasses.asdict(r)))
+    keeper.silent_at_descent = args.keeper_stop == 'descent'
+    keeper.start()
     flight_ok = spin_mission(node)
+    keeper.close()
     mission = node.mission
     say(f"[run_task] PX4's messages: {node.link.describe_arrivals()}")
     _save_flight_frames(task.depth, out_dir, say)
@@ -248,6 +263,8 @@ def _run_gutters(args, world, start, facing, out_dir, say) -> int:
     except OSError as e:
         say(f'[run_task] could not save the decisions for replay: {e}')
     note = mission.failure or ''
+    if mission.emergency is not None:
+        note += '; ' + mission.emergency.outcome()
     for label, accepted, errors in mission.decisions:
         if not accepted:
             note = (note + '; ' if note else '') + f'{label}: ' + '; '.join(errors[:3])
