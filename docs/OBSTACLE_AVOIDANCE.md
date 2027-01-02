@@ -1361,8 +1361,9 @@ could work out, the model works out. While the model can be reached it is told w
 happened and what is left (battery, way home, sections not yet photographed, the wind),
 and chooses among what geometry allows: go on, go on with less, come home now, land at a
 safe spot. Geometry sets the floor it cannot go under: the battery budget, the margins,
-space seen free. When the model cannot be reached, a fixed fallback is flown, the most
-careful of those options: back the way it came.
+space seen free. When the model cannot be reached, a fixed fallback is flown: home by the
+way the plan holds. That is the planned way where all of it was seen free, and back the
+way it came otherwise (the owner's, 2027-01-01).
 
 **For every case**, judged on the simulation's truth:
 
@@ -1390,8 +1391,13 @@ careful of those options: back the way it came.
   true poses: it stands still within 5 s and enters no margin while it stops, and from
   where it stood still it drifts no more than 1 m to the end. The case ends there; the
   test then lands the drone by command, as the pilot would, and that landing is not
-  judged (condition 2 does not apply). How it ends with no pilot is left for the real
-  drone.
+  judged (condition 2 does not apply). A dead process writes no report, so condition 3
+  does not apply either; the photos and the log stay on disk (the owner's, 2027-01-01).
+  How it ends with no pilot is left for the real drone.
+
+The connection between the mission and PX4 can also break and come back, with both alive.
+The drone must never be told to land where it happens to be, which may be over a roof (the
+owner's, 2027-01-01; [design](designs/lost-link.md), 4.4).
 
 A satellite terminal at the site (a Starlink Mini, the owner's, 2026-12-20) gives the
 drone's computer a way to the model where the house's own network does not reach. It makes a lost link rarer.
