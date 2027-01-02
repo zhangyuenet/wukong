@@ -1,13 +1,14 @@
 # Holding or coming home when the link is lost
 
-**M4 simulation. Proposed on 2027-01-01, reviewed three times and revised the same day; no code
+**M4 simulation. Proposed on 2027-01-01, reviewed four times and revised the same day; no code
 written.** The owner answered its first questions (section 7), and one answer added a fault
-to the scope: the connection to PX4 that breaks and comes back. Three reviews followed. After
+to the scope: the connection to PX4 that breaks and comes back. Four reviews followed. After
 the first, PX4 holds after 3 s instead of 4 (section 4.1). After the second, the mission
 sends nothing over a gap and flies on only after its checks, and a frozen process follows
 the same rule (section 4.4). After the third, that silence is kept where the messages go out,
-and the checks go on until PX4 is back in Offboard. Open: the owner's decisions a to e in
-section 7, and then the go-ahead to write code.
+and the checks go on until PX4 is back in Offboard. After the fourth, the mission must be able
+to tell why PX4 holds, and no message it relies on may be old. Open: the owner's decisions a
+to e in section 7, and then the go-ahead to write code.
 
 The standard it meets is the owner's of 2026-12-20, in
 [OBSTACLE_AVOIDANCE.md](../OBSTACLE_AVOIDANCE.md), "Injected faults and wind: what
@@ -314,10 +315,11 @@ does not fly if they are not the ones asked for.
 - **The order after a gap**, of any length from 1 s. The flight's trace (`flight_trace.py`)
   gets a record for each of these: a gap begins, and why; a message goes out to PX4, written
   by the link as it sends it, with its place and its stamp; a step's messages are dropped for
-  their age; the checks, with each value and where the drone is; PX4 is back in Offboard, with
-  the time of that status; the plan goes on. The scorer wants this order:
+  their age; the checks, with each value, the age of each message and where the drone is;
+  PX4 is back in Offboard, with the time of that status; the plan goes on. The scorer wants
+  this order:
   1. The gap begins. Nothing goes out to PX4 until step 4 below.
-  2. All four messages are in, each newer than the gap.
+  2. All four messages are in, each newer than the gap and none too old.
   3. The checks pass.
   4. The first setpoint that goes out is the place recorded with the checks, to within 1 cm.
      So are all others until the plan goes on.
@@ -348,37 +350,76 @@ the first two change nothing. Longer waits for PX4 are rare: 10, in 7 of 649 kep
 | Step | What the mission does | At most |
 |---|---|---|
 | 1. Silence | Sends PX4 nothing: no heartbeat, no setpoint, no command. PX4 flies to the last setpoint it has, and holds after 3 s | 60 s from the start of the gap to the first message |
-| 2. New messages | Still silent. Waits for PX4's status, its failsafe flags, the position and the charge, each received 1 s or more after the first message. What comes sooner may have waited in a queue. What was known before the gap does not count | Steps 2 to 4 end 10 s after the first message or 60 s after the start of the gap, whichever is later |
+| 2. New messages | Still silent. Waits for PX4's status, its failsafe flags, the position and the charge, each received 1 s or more after the first message, and none too old (below). What comes sooner may have waited in a queue. What was known before the gap does not count | 10 s from the first message to the end of step 4 |
 | 3. Checks | Still silent. Makes the checks below on these messages | |
 | 4. Takes up again | Sends heartbeats with one setpoint: the place where the drone was at step 3, never the old one. PX4 returns to Offboard by itself; the mission does not ask for the mode. **Every step makes the checks again**, on the latest messages | |
 | 5. Goes on | Once a status received after the first of these setpoints says Offboard. First what every step checks: a sudden drop, the battery budget. Then it flies home, or on with the plan from where it is | |
 
 If PX4 is not heard for 1 s, or the loop stops for 1 s, during steps 2 to 4, step 1 begins
-again. The start of the gap stays, so after 60 s another silence ends the mission.
+again. The start of the gap stays: the 60 s run on, and the next first message must come
+within them. It then opens 10 s of its own. So no gap lasts longer than 70 s.
+
+**How old a message may be.** At step 3 and at every step of 4, counted on the companion's
+clock from the message's arrival. PX4's own stamps do not serve: in a slowed simulation they
+jump by seconds.
+
+| Message | PX4 sends it | At most this old |
+|---|---|---|
+| Position | 50 times a second | 0.5 s, as today |
+| Status | At each change, and every 0.5 s | 1 s |
+| Failsafe flags | At each change, and every 0.5 s | 1 s |
+| Charge | Once a second | 5 s, as today; it falls slowly |
+
+With one of them too old the mission is silent at that same step and waits for a new one,
+as in step 2. The 10 s run on. So no setpoint goes out on evidence older than this.
 
 **The checks.** All must hold, at step 3 and at every step of 4:
 
 - The drone is armed and its position is valid. No reset of the position estimate was missed
   in the gap. The drone is within 1 m of the leg it was flying.
 - The mode the user intends is Offboard. Any other is a pilot's choice.
-- PX4 is in Offboard, or holds by its own failsafe as above. If it holds at step 3,
-  `offboard_control_signal_lost` must be set. Later it need not be: it clears when PX4 hears
-  the mission again, which may be told before the mode changes.
-- There is no other cause. The flags are PX4's own list of causes
-  (`/fmu/out/failsafe_flags`, a topic the mission does not read today); the status alone says
-  that a failsafe acts, and not which. Every other flag must be clear, except those on a
-  fixed list. In the simulation these are `manual_control_signal_lost`,
-  `gcs_connection_lost` and `auto_mission_missing`, which are always set there. The real
-  drone gets a list of its own. `battery_warning` is a level and not a flag: it must not be
-  higher than in the last message before the gap.
+- `failsafe_and_user_took_over` is clear.
+- PX4 is in Offboard, or holds by its own failsafe as above, for want of the mission's
+  setpoints and for nothing else. How that is told comes next.
+
+**Why PX4 holds.** The status says that a failsafe acts, and not which. PX4 lists its causes
+in `/fmu/out/failsafe_flags`, a topic the mission does not read today. Three rules:
+
+1. *Nothing seen is forgotten.* From the last step that heard PX4 in Offboard on, every
+   status and every flags message is judged as it comes, the queued ones too. One that shows
+   a pilot, a disarm, another mode or another cause ends the mission, whatever later ones
+   say. Another cause is any flag but `offboard_control_signal_lost` and those on a fixed
+   list. In the simulation the list is `manual_control_signal_lost`, `gcs_connection_lost`
+   and `auto_mission_missing`, which are always set there. The real drone gets its own.
+   `battery_warning` is a level and not a flag: one higher than in the last message before
+   the gap is another cause.
+2. *The loss must be older than the mission's own silence.* Silence makes PX4 hold 3 s after
+   the last heartbeat, and no sooner. If PX4 first says Hold before that, something else did
+   it: a link that already failed, or another failsafe. Then a message that arrives no later than
+   2.5 s after the last heartbeat must have `offboard_control_signal_lost` set. Set later, it
+   may come from the silence itself and proves nothing. Without it the cause is not known,
+   and the mission gives up.
+3. *PX4 settles it.* Once the flags say in step 4 that PX4 hears the mission again,
+   `offboard_control_signal_lost` being clear, PX4 must be in Offboard within 1 s. If it
+   still holds, something else holds it, and the mission gives up.
+
+The third rule is for a gap in which PX4 or the loop was silent for 3 s or more. The gap
+then explains the Hold, but another cause may have come and gone unseen. Some of PX4's holds
+outlast their cause. The one for high wind, where it is switched on, lasts until the mode is
+changed, while its flag clears with the gust. (The geofence's flag stays set as long as its
+hold does, so the first rule sees it.) In that case the mission sends the drone's own place
+for about 1 s, and then gives up.
 
 **Otherwise it gives up, at that step.** A limit reached or a check failed ends the mission:
 it sends nothing more, from the same step on, and asks for no landing. PX4 keeps doing what
-it does. PX4 tells of a change of its mode as it happens, at most 5 times a second, so a
-pilot who takes over in step 4 is heard of within a fraction of a second. This matters.
-PX4's position controller takes a setpoint from outside in any mode: 3 s of setpoints 6 m
-below a drone in Hold, without a heartbeat, pulled it down by 0.17 m. They would disturb a
-pilot in the same way.
+it does.
+
+How soon a pilot is noticed in step 4 hangs on the link, which may drop messages. Waits of
+2.3 s between two statuses have been seen in the simulation. That is why a status may be 1 s
+old at most: if the one that tells of the pilot is lost, the mission is silent after 1 s all
+the same. This matters. PX4's position controller takes a setpoint from outside in any mode:
+3 s of setpoints 6 m below a drone in Hold, without a heartbeat, pulled it down by 0.17 m.
+They would disturb a pilot in the same way.
 
 The report gives PX4's last message, with its time, and apart from that what PX4 should do
 by its parameters: hold. It does not say that the drone holds, since the mission cannot
@@ -427,7 +468,8 @@ back". The first half stays. The second needs this exception, which is the owner
 > reason. After the checks of docs/designs/lost-link.md, 4.4, the node may send the place
 > where the drone is as its setpoint, and makes the checks again at every step until PX4 is
 > back in Offboard. At the first sign of a pilot, of another failsafe or of a disarm it
-> stops at once and for good. It never asks for the mode.
+> stops at once and for good. It does not begin where the reason cannot be told. It never
+> asks for the mode.
 
 **Measured first**, on `basic`, without the model, with the parameters of section 4.1:
 
@@ -456,6 +498,20 @@ What PX4 in its own Hold does with a late target, 6 m below the drone, in one mo
 So the stamp keeps PX4 from flying to an old target, and only silence keeps the drone still.
 (A stamp from before PX4 was started counts as new. The time of a state heard from PX4 never
 is one.)
+
+How PX4 tells why it holds, in two more flights, each a hover with PX4 heard all along:
+
+| What was done | What PX4 told | Times |
+|---|---|---|
+| The setpoints stopped | `offboard_control_signal_lost` 3.06 to 3.09 s after the last heartbeat, and the status with Hold within 0.02 s of it | 4 |
+| The drone's place was sent again | The flag cleared after 0.03 to 0.05 s, and Offboard came after 0.03 to 0.19 s | 6 |
+| A geofence was breached while the setpoints went on; silence from that Hold on | `geofence_breached` just before the Hold. `offboard_control_signal_lost` 3.0 s after the last heartbeat, from the silence alone | 2 |
+| Then the drone's place was sent for 5 s | `offboard_control_signal_lost` cleared after 0.04 s at most. PX4 stayed in Hold, and the drone moved by 0.08 m at most | 2 |
+
+So a flag that the silence sets comes no sooner than 3 s, which the second rule uses. A hold
+with another cause stays when PX4 hears the mission again, which the third rule uses. The
+longest waits in these hovers were 0.53 s for a status and 0.60 s for the flags. That a hold
+outlasts a flag that has cleared is read from PX4's source and was not flown.
 
 The mission hears PX4 about 6 s after the connection is back, which makes about 54 s the
 longest break it survives.
@@ -491,10 +547,17 @@ longest break it survives.
 9. **Giving up where going on was possible.** A failsafe flag that is set for another
    reason, a battery that stays silent, or a connection that stays one-sided ends the mission.
    The drone then hovers for the pilot. That is the safe side, and with a gap it is a second
-   fault.
+   fault. A link that fails only from the mission to PX4 is survived for about 13 s: 3 s until
+   PX4 holds, and the 10 s of steps 2 to 4.
 10. **Silence where today's code keeps sending.** If PX4 hears the mission and the mission
    does not hear PX4, the drone holds 3 s after the silence begins. Today it flies on to the
    last setpoint and waits there. Either way it stands on its checked leg.
+11. **One old setpoint may still go out.** If the process freezes in the instant between the
+   last comparison and the sending, one setpoint goes out when it wakes, with its old stamp.
+   Its heartbeat is too old to bring Offboard back. But PX4 takes a setpoint in any mode, and
+   may follow this one until its own next setpoint, a small part of a second later. 3 s of
+   such setpoints moved the drone by 0.10 to 0.17 m, so a single one moves it by less.
+   Nothing within the process can close this gap.
 
 ## 6. Acceptance
 
@@ -518,12 +581,12 @@ as section 4.3 says.
 | AC12 | **`run_task` is frozen** for 2 s at `leg-end`, for 10 s at `descent`, and for 40 s on the way back. The trace shows the order of section 4.3 each time, the true poses agree, no margin is entered, the inspection goes on to its end, and the only landing is at the takeoff point. | 3 flights on `basic`, without the model. | Pending |
 | AC13 | Without a fault the inspection is as before: on both scenes without the model, and on `basic` with it. `tree_corner` with the model and without a fault is not flown; until the cut, the flights of AC11 show it. | One flight each without the model, scored by `sim/plain_check.py`. One on `basic` with it, scored by `sim/evaluate.py` and `drop_check.built`. | Pending |
 | AC14 | The whole check passes. | `./scripts/check.sh` | Pending |
-| AC15 | **Section 4.4, each rule.** (a) Over a gap the mission sends PX4 nothing until all checks have passed, and its first setpoint then is where the drone is. (b) Nothing known before the gap is used after it. (c) The mission asks for no landing that was not already decided. (d) It goes on only if each check holds, at every step until PX4 is back in Offboard. At the step that hears otherwise it stops sending, for good. (e) The mission's clock leaves the gap out, and the battery's does not. | Mission, link and node together, with publishers that keep what they are given. The cases are listed below the table. Then random orders of messages, freezes and takeovers, held to (a) to (e). | Pending |
+| AC15 | **Section 4.4, each rule.** (a) Over a gap the mission sends PX4 nothing until all checks have passed, and its first setpoint then is where the drone is. (b) It relies on no message from before the gap, and on none older than section 4.4 allows. (c) The mission asks for no landing that was not already decided. (d) It goes on only if each check holds, at every step until PX4 is back in Offboard. At the step that hears otherwise it stops sending, for good. (e) The mission's clock leaves the gap out, and the battery's does not. | Mission, link and node together, with publishers that keep what they are given. The cases are listed below the table. Then random orders of messages, freezes and takeovers, held to (a) to (e). | Pending |
 | AC16 | **The connection to PX4 is gone for 40 s.** The trace shows the order of section 4.3, the true poses agree, PX4 is back in Offboard by itself, the inspection goes on to its end, no margin is entered, and the only landing is at the takeoff point. | 6 flights without the model: on `basic` one in each phase, on `tree_corner` the survey and the return. The moments are those of AC9. | Pending |
 | AC17 | **The connection does not come back.** The mission asks for no landing and gives up after 60 s. Its report gives PX4's last message with its time and, apart from that, what PX4 should do by its parameters. That PX4 holds, as in AC9, is told by the scorer from the true poses. | One flight on `basic`, in the long descent. | Pending |
 | AC18 | **The stop on each kind of leg**, with the parameters `scripts/sim.sh` sets: level, climb, descent, and 18° up and down. Killed midway and 3 m before the end, the drone stands still within 5 s and stays within 0.8 m of its leg. | 10 flights of `fly_mission`, of about a minute each, by a small script, `sim/stop_check.py`. | Pending; measured once for this design (section 4.1) |
 | AC19 | **The scorer of photos without an answer** passes a photo that was never asked about and shows its section. It fails one that is gone from the disk, one that does not open, one that by its true pose misses its section, and one without time, pose or crop on record. | Scorer tests, each on a flight's record with that one fault put in, and each asserting the reason. | Pending |
-| AC20 | **The scorer of the order after a gap** passes a right record. It fails one in which a message goes out before the checks have passed, even if it is the place where the drone is; one whose first setpoint is 0.3 m off that place; one that goes on before a new status says Offboard, or on a status from before the first setpoint; one with a value missing or older than the gap; and one in which the gap has no record. The records are true to what goes out. | Scorer tests on made-up records with that one fault each, and each asserting the reason. In the tests of AC15 the records are compared with what the publishers were given. | Pending |
+| AC20 | **The scorer of the order after a gap** passes a right record. It fails one in which a message goes out before the checks have passed, even if it is the place where the drone is; one whose first setpoint is 0.3 m off that place; one that goes on before a new status says Offboard, or on a status from before the first setpoint; one with a value missing, from before the gap or too old; and one in which the gap has no record. The records are true to what goes out. | Scorer tests on made-up records with that one fault each, and each asserting the reason. In the tests of AC15 the records are compared with what the publishers were given. | Pending |
 
 **The cases of AC15:**
 
@@ -535,15 +598,28 @@ as section 4.3 says.
   command due. Nothing of that step goes out. In a freeze after the last comparison what goes
   out has the old stamp.
 - *One direction only, from beginning to end.* PX4 does not hear the mission while the mission
-  hears PX4: the gap begins at the status that says Hold, and not 1 s later. The mission does
-  not hear PX4 while PX4 hears the mission. Each comes back after 20 s, and each never does.
+  hears PX4: the gap begins at the status that says Hold, and not 1 s later. Heard again
+  after 6 s the mission goes on, and after 20 s or never it has given up. The mission does not
+  hear PX4 while PX4 hears the mission: heard again after 20 s it goes on, and never, it gives
+  up.
 - *What comes back first*: the position first and the rest later; an old status left over; the
-  charge after 3 s and never; a connection that breaks again in each of the steps 2 to 4.
+  charge after 3 s and never.
+- *Messages that stop again*: the flags come once and no more; the status stops and the
+  position goes on; the same in step 4, where the mission must be silent once the last one is
+  1 s old. A recovery that would take longer than 10 s from an early first message. The
+  connection breaks again in each of the steps 2 to 4. The first message exactly at 60 s and
+  just after; all done exactly at 10 s and just after.
 - *Another hand or another cause*: a pilot who chose Hold or Position, a disarm, a low
   battery, a geofence, a lost position, a reset missed, the drone 1.2 m off its leg. Each in
   the gap, and each again just after the first setpoint of step 4.
-- *The levels of `battery_warning`*: a rise from low to critical ends the mission; the same
-  level as before the gap does not.
+- *A cause that goes away*, with PX4 heard all along: another failsafe makes PX4 hold, its flag
+  clears after 1 s, and 3 s after the last heartbeat `offboard_control_signal_lost` is set by
+  the mission's own silence. All four messages then look right, and the mission must give up.
+  Also with the message lost that had the other flag; with the flag clearing before the four
+  messages are in; with a pilot who takes over and gives back; and after a gap in which the
+  cause came and went unseen, with PX4 holding on in step 4.
+- *The levels of `battery_warning`*: a rise from low to critical ends the mission, also if it
+  falls again; the same level as before the gap does not.
 - *The charge*: an ordinary drain over the gap, and a sudden drop in it. A break in a long
   descent, where the old setpoint is far below.
 
@@ -582,8 +658,8 @@ AC7); the flights with the model come last.
 5. **A connection to PX4 that breaks and comes back.** Staying on a roof is not acceptable,
    and it is to be solved soon. It is part of this change (section 4.4).
 
-**Still to be made.** The third review agrees with a, b, d and e, and with c under the rules
-that section 4.4 now has.
+**Still to be made.** The fourth review agrees with a, b, d and e, and with c on conditions
+that section 4.4 now takes up.
 
 - **a. The wait is 3 s** instead of 4, and standing still is defined as in section 1. For
   the simulation only.
